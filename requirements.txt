@@ -1,0 +1,3 @@
+# What the app needs. It runs in the browser too (build_site.py), where stlite brings
+# Streamlit: everything here has to install on Pyodide.
+streamlit>=1.40
