@@ -1,0 +1,9 @@
+# What pytest --cov measures: the app's own code, not its tests.
+[run]
+source = .
+omit =
+    tests/*
+    .venv/*
+
+[report]
+show_missing = true

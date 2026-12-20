@@ -1,0 +1,29 @@
+# Streamlit reads this from the folder it runs in: the root of the repository.
+# build_site.py hands the same settings to the site on GitHub Pages.
+
+# The theme comes in a light and a dark version: a visitor gets the one their system
+# asks for, and can switch in the menu. tests/test_theme.py checks that text in each
+# keeps the contrast WCAG AA asks for.
+[theme]
+headingFont = "serif"
+baseRadius = "medium"
+showSidebarBorder = true
+
+[theme.light]
+primaryColor = "#0b6e75"
+backgroundColor = "#fbfbf9"
+secondaryBackgroundColor = "#edf3f3"
+textColor = "#1b2a2e"
+codeBackgroundColor = "#f0f5f5"
+borderColor = "#d2dddd"
+
+[theme.dark]
+primaryColor = "#4fc1c8"
+backgroundColor = "#0d1719"
+secondaryBackgroundColor = "#142326"
+textColor = "#e2ecec"
+codeBackgroundColor = "#182a2d"
+borderColor = "#28403f"
+
+[browser]
+gatherUsageStats = false
