@@ -64,6 +64,16 @@ nothing in it:
 julia --project=julia julia/check_references.jl julia/references.txt
 ```
 
+CI runs the Julia scripts of the setups on a coarse grid, for a few steps: those of the
+examples, and enough others that between them they hold every line any script has. Each
+script defines a problem type of its own, which Julia compiles anew, so the thousands of
+distinct scripts would take an hour:
+
+```sh
+python julia/write_scripts.py scripts
+julia --project=julia julia/run_scripts.jl scripts
+```
+
 ## The site
 
 `build_site.py` builds the app into a static site that runs it with
