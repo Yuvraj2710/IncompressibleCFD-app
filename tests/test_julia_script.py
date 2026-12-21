@@ -193,3 +193,27 @@ def test_ci_writes_and_runs_the_scripts():
     assert "python julia/write_scripts.py scripts" in workflow
     assert "julia --project=julia julia/run_scripts.jl scripts" in workflow
     assert "! julia --project=julia julia/run_scripts.jl broken" in workflow
+
+
+@pytest.mark.parametrize("name, cells, expected", [
+    ("mac4", 64, "MAC4(64)"), ("dgsem", 64, "DGSEM(8, 8, 4)"), ("dgsem", 16, "DGSEM(2, 2, 4)"),
+])
+def test_each_discretization_is_built_in_the_script(name, cells, expected):
+    code = js.script(me.Options(discretization=name), cells=cells)
+    assert f"disc = {expected}\n" in code
+    assert "beyond" not in code
+
+
+def test_a_setup_beyond_its_discretization_says_so_in_its_script():
+    options = me.Options(discretization="mac4", north="free_slip", scalar=True)
+    code = js.script(options)
+    before = code.split("disc = ", 1)[0]
+    comment = before[before.index("# This setup is beyond"):].splitlines()
+    assert " ".join(line.removeprefix("# ") for line in comment) == (
+        "This setup is beyond the discretization: " + " ".join(me.unsupported(options)))
+
+
+def test_ci_runs_no_setup_beyond_its_discretization():
+    assert not any(me.unsupported(options) for options in write_scripts.selected())
+    assert {options.discretization for options in write_scripts.selected()} == set(
+        me.DISCRETIZATIONS)

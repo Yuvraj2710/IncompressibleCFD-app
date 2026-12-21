@@ -9,6 +9,9 @@ Carreau:infinite_shear
 Carreau:time
 Carreau:zero_shear
 ClusteredSpacing.β
+DGSEM.Kx
+DGSEM.Ky
+DGSEM.p
 Dirichlet.value
 IncompressibleCFD.cell_faces
 IncompressibleCFD.lid_speed

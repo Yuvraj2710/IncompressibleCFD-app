@@ -26,7 +26,8 @@ TEND = 0.05
 
 def candidates() -> list[me.Options]:
     """Setups whose scripts hold every line of the page's scripts: every flow, with and
-    without a scalar of each kind, and each model and spacing."""
+    without a scalar of each kind, and each model, spacing and discretization that takes
+    it."""
     flows = list(me.all_options(scalar=False, viscosity="constant", density="constant",
                                 x_spacing="uniform", y_spacing="uniform"))
     neumann = {f"scalar_{side}": "neumann" for side in me.SIDES}
@@ -39,7 +40,11 @@ def candidates() -> list[me.Options]:
     found += [me.Options(scalar=True, density=model) for model in me.DENSITIES]
     found += [me.Options(x_spacing=x, y_spacing=y) for x in me.SPACINGS["x"]
               for y in me.SPACINGS["y"]]
-    return [me.normalise(options) for options in found]
+    found += [me.Options(discretization=name, **changes) for name in me.DISCRETIZATIONS
+              for changes in ({}, {"scalar": True, "buoyancy": True},
+                              {"east": "periodic", "west": "periodic", "north": "free_slip"})]
+    # simulate refuses a setup beyond its discretization
+    return [me.normalise(options) for options in found if not me.unsupported(options)]
 
 
 def lines(options: me.Options) -> set[str]:

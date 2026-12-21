@@ -22,6 +22,7 @@ SIDEBAR = (
     ("Scalar", ("scalar", "scalar_south", "scalar_east", "scalar_north", "scalar_west",
                 "source", "initial", "buoyancy")),
     ("Fluid", ("viscosity", "density")),
+    ("Discretization", ("discretization",)),
     ("Grid", ("x_spacing", "y_spacing")),
 )
 LABELS = {
@@ -32,6 +33,7 @@ LABELS = {
     "ramp": "Speed the lid up from rest",
     "viscosity": "Viscosity",
     "density": "Density",
+    "discretization": "Discretization",
     "x_spacing": "Cells along x",
     "y_spacing": "Cells along y",
     "scalar": "Carry a scalar",
@@ -55,6 +57,9 @@ HELP = {
     "density": "A constant density, or one that varies: prescribed in space and time, or a "
                "function of the scalar, which carries it. The density stays constant where "
                "the scalar's buoyancy pushes the flow, as the Boussinesq approximation has it.",
+    "discretization": "How the package discretizes the equations in space. MAC4 and the "
+                      "DGSEM take fewer setups than MAC2: the page says when one is beyond "
+                      "them.",
     "x_spacing": "How MAC2 lays out its cells along x: uniform, or stretched to resolve a thin "
                  "layer with fewer cells. The equations do not change; the page adds the map "
                  "of the faces.",
@@ -200,6 +205,9 @@ st.title("Model equations")
 st.caption("Pick a setup in the sidebar. The page sets out the equations the package solves "
            "for it, and the symbols with the Julia keyword, field or method that sets each.")
 st.markdown(me.summary(options))
+if reasons := me.unsupported(options):
+    st.warning("This setup is beyond the discretization: " + " ".join(reasons),
+               icon=":material/warning:")
 
 # What a visitor takes away, at the top rather than at the end of a long page. A row
 # that wraps, rather than columns, which squash on a narrow screen.

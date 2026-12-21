@@ -32,7 +32,8 @@ def setups():
     add the grid (test_stretched_cells_only_add_the_grid), so the tests check them on
     model_setups()."""
     return tuple(me.all_options(viscosity="constant", density="constant",
-                                x_spacing="uniform", y_spacing="uniform"))
+                                discretization="mac2", x_spacing="uniform",
+                                y_spacing="uniform"))
 
 
 MODELS = [name for name in me.VISCOSITIES if name != "constant"]
@@ -56,7 +57,14 @@ def model_setups():
     grids += [me.Options(east="periodic", west="periodic", x_spacing="east"),
               me.Options(south="periodic", north="periodic", y_spacing="south",
                          x_spacing="both")]
-    return tuple(me.normalise(options) for options in viscous + dense + grids)
+    # Each discretization alone, with a scalar, beside periodic sides, and beyond itself
+    discretized = [me.Options(discretization=name, **changes)
+                   for name in ("mac4", "dgsem")
+                   for changes in ({}, {"scalar": True, "buoyancy": True, "source": True},
+                                   {"east": "periodic", "north": "free_slip"},
+                                   {"viscosity": "bingham", "density": "prescribed",
+                                    "x_spacing": "both"})]
+    return tuple(me.normalise(options) for options in viscous + dense + grids + discretized)
 
 
 @lru_cache(maxsize=None)
@@ -137,23 +145,28 @@ def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
     # with a scalar that does not push the flow, a function of it
     buoyant = sum(options.buoyancy for options in setups())
     densities = 2 * flows + 3 * (with_scalar - buoyant) + buoyant
-    on_uniform_cells = me.all_options(x_spacing="uniform", y_spacing="uniform")
+    on_uniform_cells = me.all_options(x_spacing="uniform", y_spacing="uniform",
+                                      discretization="mac2")
     assert sum(1 for _ in on_uniform_cells) == len(me.VISCOSITIES) * densities
+    # by each discretization
     # and on any of the five spacings along each direction, whatever the rest
     for options in model_setups():
         assert me.choices("x_spacing", options) == me.SPACINGS["x"]
         assert me.choices("y_spacing", options) == me.SPACINGS["y"]
+        assert me.choices("discretization", options) == me.DISCRETIZATIONS
 
 
 def test_all_options_fixes_the_options_it_is_given_where_they_apply():
     fixed = list(me.all_options(south="periodic", east="periodic", scalar=False,
                                 viscosity="constant", density="constant",
+                                discretization="mac2",
                                 x_spacing="uniform", y_spacing="uniform"))
     assert fixed == [me.Options(south="periodic", east="periodic", north="periodic",
                                 west="periodic")]
     # An option fixed where it does not apply keeps its default; a value ruled out, none
     assert list(me.all_options(north="free_slip", ramp=True, scalar=False,
                                viscosity="constant", density="constant",
+                               discretization="mac2",
                                x_spacing="uniform", y_spacing="uniform", south="no_slip",
                                east="no_slip", west="no_slip")) == [
         me.Options(north="free_slip")]
@@ -325,7 +338,8 @@ def test_a_julia_reference_reads_as_it_is_written_in_julia(reference, shown):
 
 def test_the_default_setup_is_the_cavity_with_its_lid():
     titles = [found.title for found in me.sections(me.Options())]
-    assert titles == ["Mass and momentum", "Initial condition", "Boundary conditions", "Lid speed"]
+    assert titles == ["Mass and momentum", "Initial condition", "Boundary conditions", "Lid speed",
+                      "Discretization"]
     walls = section(me.Options(), "Boundary conditions")
     assert walls.equations[2].startswith("u = U(t), \\quad v = 0")
     assert "the cavity's walls, which `LidDrivenCavity` has" in walls.text
@@ -416,7 +430,9 @@ def test_a_model_of_the_fluid_changes_only_the_momentum_balance():
         return [replace(section, text=re.sub(r"\(\d+\)", "(N)", section.text),
                         after=re.sub(r"\(\d+\)", "(N)", section.after)) for section in found]
     for options in covering():
-        if (options.viscosity, options.density) != ("constant", "constant"):
+        # MAC2 takes every model; another discretization says what is beyond it
+        if (options.viscosity, options.density, options.discretization) != (
+                "constant", "constant", "mac2"):
             continue
         constant = without_numbers(me.sections(options))
         changed = [{"viscosity": model} for model in MODELS] + [
@@ -509,7 +525,8 @@ def test_the_assumptions_follow_the_viscosity():
 
 def test_stretched_cells_only_add_the_grid():
     for options in covering():
-        if (options.x_spacing, options.y_spacing) != ("uniform", "uniform"):
+        if (options.x_spacing, options.y_spacing, options.discretization) != (
+                "uniform", "uniform", "mac2"):
             continue
         uniform = me.sections(options)
         for x, y in (("west", "uniform"), ("uniform", "mapped"), ("both", "north")):
@@ -571,6 +588,62 @@ def test_one_sided_cells_across_periodic_sides_are_flagged():
 def test_the_summary_names_stretched_cells(options, text):
     assert me.summary(options).endswith(text)
     assert "cells" not in me.summary(me.Options())
+
+
+# ── the discretization ───────────────────────────────────────────────────────
+
+def test_the_discretization_comes_before_the_grid():
+    titles = [found.title for found in me.sections(me.Options(x_spacing="both"))]
+    assert titles[-2:] == ["Discretization", "Grid"]
+    assert [found.title for found in me.sections(me.Options())][-1] == "Discretization"
+
+
+@pytest.mark.parametrize("name, unknowns, order, references", [
+    ("mac2", r"p_{i,j} \approx p(x_{i-1/2}, y_{j-1/2})",
+     r"\Vert \mathbf{u}_h - \mathbf{u} \Vert = O(h^2)",
+     {"N_x": "MAC2.Nx", "N_y": "MAC2.Ny", "x_i": "IncompressibleCFD.cell_faces"}),
+    ("mac4", r"u_{i,j} \approx u(x_i, y_{j-1/2})",
+     r"\Vert \mathbf{u}_h - \mathbf{u} \Vert = O(h^4)", {"N": ""}),
+    ("dgsem", r"\mathbf{u}_h \vert_{\Omega_e} \in Q_k(\Omega_e)^2, \quad "
+              r"p_h \vert_{\Omega_e} \in Q_{k-1}(\Omega_e)",
+     r"\Vert \mathbf{u}_h - \mathbf{u} \Vert = O(h^{k+1}), \quad "
+     r"\Vert p_h - p \Vert \approx O(h^k)",
+     {"K_x": "DGSEM.Kx", "K_y": "DGSEM.Ky", "k": "DGSEM.p"}),
+])
+def test_each_discretization_sets_out_its_unknowns_and_order(name, unknowns, order, references):
+    found = section(me.Options(discretization=name), "Discretization")
+    assert unknowns in found.equations[0]
+    assert found.equations[-1] == order
+    julia = {symbol.tex: symbol.julia for symbol in found.symbols}
+    assert references.items() <= julia.items()
+    constructor = {"mac2": "`MAC2(Nx, Ny)`", "mac4": "`MAC4(N)`", "dgsem": "`DGSEM(Kx, Ky, p)`"}
+    assert found.text.startswith(constructor[name])
+
+
+@pytest.mark.parametrize("options, reasons", [
+    (me.Options(scalar=True, viscosity="bingham", density="scalar", x_spacing="both"), []),
+    (me.Options(discretization="mac4"), []),
+    (me.Options(discretization="mac4", north="free_slip", scalar=True),
+     ["MAC4 imposes the cavity's walls only.", "MAC4 carries no scalar."]),
+    (me.Options(discretization="mac4", viscosity="carreau", y_spacing="mapped"),
+     ["MAC4 refuses a variable viscosity.", "MAC4 has uniform cells only."]),
+    (me.Options(discretization="dgsem", east="outflow", west="inflow", scalar=True,
+                buoyancy=True), []),
+    (me.Options(discretization="dgsem", density="prescribed", x_spacing="west"),
+     ["The DGSEM refuses a variable density.", "The DGSEM has uniform elements only."]),
+])
+def test_a_setup_beyond_its_discretization_says_why(options, reasons):
+    assert me.unsupported(options) == reasons
+    text = section(options, "Discretization").text
+    assert (("This setup is beyond it: " + " ".join(reasons)) in text) == bool(reasons)
+
+
+@pytest.mark.parametrize("name, text", [
+    ("mac2", ""), ("mac4", " MAC4 discretizes it."), ("dgsem", " The DGSEM discretizes it."),
+])
+def test_the_summary_names_a_discretization_but_the_default(name, text):
+    plain = me.summary(me.Options())
+    assert me.summary(me.Options(discretization=name)) == plain + text
 
 
 # ── the density ──────────────────────────────────────────────────────────────
@@ -647,7 +720,8 @@ def test_the_scalar_is_carried_by_the_flow_and_diffuses():
     options = me.Options(scalar=True)
     titles = [found.title for found in me.sections(options)]
     assert titles == ["Mass and momentum", "Scalar transport", "Initial condition",
-                      "Boundary conditions", "Scalar boundary conditions", "Lid speed"]
+                      "Boundary conditions", "Scalar boundary conditions", "Lid speed",
+                      "Discretization"]
     (equation,) = section(options, "Scalar transport").equations
     assert equation == (r"\frac{\partial c}{\partial t} + \nabla \cdot (\mathbf{u}\, c) "
                         r"= \kappa \nabla^2 c")

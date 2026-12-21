@@ -144,10 +144,10 @@ def test_periodic_sides_come_in_opposite_pairs_in_the_sidebar():
 def test_the_ramp_shows_only_with_the_lid():
     at = equations_page()
     assert options_shown(at) == {"south", "east", "north", "west", "ramp", "viscosity", "density",
-                                 "scalar", "x_spacing", "y_spacing"}
+                                 "scalar", "discretization", "x_spacing", "y_spacing"}
     choose(at, "north", "free_slip")
     assert options_shown(at) == {"south", "east", "north", "west", "viscosity", "density",
-                                 "scalar", "x_spacing", "y_spacing"}
+                                 "scalar", "discretization", "x_spacing", "y_spacing"}
 
 
 SCALAR_OPTIONS = {"scalar_south", "scalar_east", "scalar_north", "scalar_west", "source",
@@ -234,6 +234,18 @@ def test_a_file_that_is_not_a_setup_says_so_and_keeps_the_setup():
     assert equations(at) == expected_equations(me.Options(east="outflow"))
     at.sidebar.button(key="reset_setup").click().run()
     assert not at.sidebar.error
+
+
+def test_a_setup_beyond_its_discretization_says_why():
+    at = equations_page()
+    assert not at.main.warning
+    choose(at, "discretization", "mac4")
+    assert not at.main.warning
+    assert [subheader.value for subheader in at.main.subheader][-1] == "Discretization"
+    choose(at, "north", "free_slip")
+    assert not at.exception
+    assert at.main.warning[0].value == ("This setup is beyond the discretization: MAC4 "
+                                        "imposes the cavity's walls only.")
 
 
 def test_a_scalar_setup_opens_from_its_address():
