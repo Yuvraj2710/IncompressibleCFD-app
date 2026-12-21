@@ -78,6 +78,13 @@ jobs:
         run: |
           mkdir broken && echo 'error("a script that fails")' > broken/failing.jl
           ! julia --project=julia julia/run_scripts.jl broken
+      - name: Check that the committed results are current, the fast ones run again
+        run: julia --project=julia julia/results/check.jl
+      - name: Check that the check fails on a result that is not
+        run: |
+          cp -r data altered
+          sed -i 's/^MAC2 N=16,0\.0/MAC2 N=16,0.1/' altered/cavity_re100_deviations.csv
+          ! julia --project=julia julia/results/check.jl altered
 
   site:
     name: Build the site

@@ -1,0 +1,4 @@
+# Centreline extrema at Re = 1000 from Papadopoulos's benchmark (acenumerics.com), which
+# agrees with Botella & Peyret (1998) to about 1e-7
+umin,umin_y,vmax,vmax_x,vmin,vmin_x
+-0.3885698,0.1716968,0.3769447,0.1578365,-0.5270773,0.909247
