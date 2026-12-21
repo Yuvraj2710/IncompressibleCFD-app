@@ -62,10 +62,11 @@ def test_each_result_is_a_table_of_numbers_with_a_header_and_comments(name):
     assert path.read_text().startswith("# ")
     header, found = rows(path)
     assert found and all(len(row) == len(header) for row in found)
-    assert all(re.fullmatch(r"[A-Za-z_]+", column) for column in header)
+    assert all(re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", column) for column in header)
     for row in found:
         numbers = row[1:] if header[0] == "solution" else row
-        assert all(float(cell) == float(cell) for cell in numbers)
+        for cell in numbers:
+            float(cell)          # a number, or NaN where a reference gives none
 
 
 @pytest.mark.parametrize("name, source", [

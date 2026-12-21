@@ -32,7 +32,7 @@ end
 function same(a, b)
     (ha, ra), (hb, rb) = read_csv(a), read_csv(b)
     ha == hb && length(ra) == length(rb) || return false
-    near(x::Float64, y::Float64) = isapprox(x, y; rtol = 1e-6, atol = 1e-9)
+    near(x::Float64, y::Float64) = isapprox(x, y; rtol = 1e-6, atol = 1e-9) || (isnan(x) && isnan(y))
     near(x, y) = x == y
     return all(length(r) == length(s) && all(near.(r, s)) for (r, s) in zip(ra, rb))
 end
