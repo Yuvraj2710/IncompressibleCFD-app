@@ -13,8 +13,9 @@ picked in the sidebar, a lid-driven cavity with a condition on each side, of a c
 or varying viscosity and density, that may carry a scalar, passive or buoyant, on
 uniform or stretched cells, with each symbol's Julia keyword, field or method, and
 downloads them as LaTeX, as a PDF that the browser makes, or as the Julia script that
-runs the setup. The solver is Julia, which does not run in the browser: the pages that
-show its results will show results worked out beforehand.
+runs the setup, and saves the setup as a JSON file that it opens again. The solver is
+Julia, which does not run in the browser: the pages that show its results will show
+results worked out beforehand.
 
 ## Running it locally
 
