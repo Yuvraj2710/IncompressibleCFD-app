@@ -78,6 +78,13 @@ jobs:
         run: |
           mkdir broken && echo 'error("a script that fails")' > broken/failing.jl
           ! julia --project=julia julia/run_scripts.jl broken
+      - name: Check that the dump of the package's API is current
+        run: julia --project=julia julia/dump_api.jl check
+      - name: Check that the check fails on a dump that is not
+        run: |
+          sed 's/"version": "/"version": "0./' data/api.json > stale.json
+          ! cmp -s data/api.json stale.json
+          ! julia --project=julia julia/dump_api.jl check stale.json
       - name: Check that the committed results are current, the fast ones run again
         run: julia --project=julia julia/results/check.jl
       - name: Check that the check fails on a result that is not
