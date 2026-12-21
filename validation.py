@@ -138,3 +138,55 @@ def richardson(coarse: float, medium: float, fine: float, ratio: float = 2) -> t
     value extrapolated at second order, fine + (fine − medium)/(ratio² − 1)."""
     order = math.log(abs((coarse - medium) / (medium - fine))) / math.log(ratio)
     return order, fine + (fine - medium) / (ratio ** 2 - 1)
+
+
+
+def extrapolate(coarse: float, medium: float, fine: float) -> tuple[float, float | None]:
+    """A quantity's value extrapolated at second order from three grids, each twice as fine
+    as the one before, and the order they show; the order is None where the three do not
+    converge monotonically, as a position on the grid's points may not."""
+    if (coarse - medium) * (medium - fine) <= 0:
+        return fine + (fine - medium) / 3, None
+    order, limit = richardson(coarse, medium, fine)
+    return limit, order
+
+def rows(table: Table, **match) -> list[dict]:
+    """The rows of a table as dictionaries, those whose columns hold the values given."""
+    found = [dict(zip(table.header, row)) for row in table.rows]
+    return [row for row in found if all(row[name] == value for name, value in match.items())]
+
+
+def value(table: Table, column: str = "value", **match) -> float:
+    """The one value of a column in the row the columns given pick out."""
+    picked = rows(table, **match)
+    if len(picked) != 1:
+        raise KeyError(f"{len(picked)} rows match {match}")
+    return picked[0][column]
+
+
+def relative(found: float, reference: float) -> float:
+    """The difference of a value from a reference, as a fraction of the reference."""
+    return (found - reference) / abs(reference)
+
+
+#: The heated cavity's references, the most accurate first: Le Quéré's spectral solution,
+#: Hortmann et al.'s extrapolated multigrid one, then de Vahl Davis's coarser grids.
+HEATED_CAVITY_SOURCES = ("Le Quéré (1991)", "Hortmann et al. (1990)", "de Vahl Davis (1983)")
+
+
+def best_reference(references: Table, ra: float, quantity: str,
+                   sources: tuple[str, ...] = HEATED_CAVITY_SOURCES) -> tuple[str, float] | None:
+    """The most accurate reference value of a quantity at Ra, and its source; None if no
+    source gives one."""
+    for name in sources:
+        picked = rows(references, Ra=ra, source=name, quantity=quantity)
+        if picked:
+            return name, picked[0]["value"]
+    return None
+
+#: The critical Rayleigh number of a layer between rigid plates, from linear theory
+#: (Chandrasekhar 1961, §15).
+RA_C = 1707.762
+#: The period of the tall cavity's oscillation in Xin & Le Quéré's solution (Christon,
+#: Gresho & Sutton 2002, Table III).
+TALL_CAVITY_PERIOD = 3.4115

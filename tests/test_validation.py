@@ -108,3 +108,110 @@ def test_the_step_eddies_approach_gartlings_as_the_grid_is_refined():
                        va.read("step_re800_dgsem_points.csv").rows[-1]]))
     assert abs(dgsem["x1"] - 6.10) < 5e-3 and abs(dgsem["x3"] - 10.48) < 5e-3
     assert dgsem["omega_gartling_lower"] == pytest.approx(-2.283, abs=1e-3)
+
+
+# ── natural and mixed convection ─────────────────────────────────────────────
+
+def test_rows_and_value_pick_out_rows_by_their_columns():
+    table = va.Table((), ("Ra", "quantity", "value"),
+                     ((1000.0, "Nu", 1.1), (1000.0, "psi_mid", 1.2), (10000.0, "Nu", 2.2)))
+    assert va.rows(table, quantity="Nu") == [{"Ra": 1000.0, "quantity": "Nu", "value": 1.1},
+                                             {"Ra": 10000.0, "quantity": "Nu", "value": 2.2}]
+    assert va.value(table, Ra=1e4, quantity="Nu") == 2.2
+    with pytest.raises(KeyError):
+        va.value(table, Ra=1e3)
+    assert va.relative(1.01, -1.0) == pytest.approx(2.01)
+
+
+def test_extrapolation_gives_no_order_where_the_grids_do_not_converge_monotonically():
+    limit, order = va.extrapolate(*(3 + 4 / N ** 2 for N in (16, 32, 64)))
+    assert order == pytest.approx(2.0) and limit == pytest.approx(3.0)
+    assert va.extrapolate(1.0, 2.0, 1.5) == (pytest.approx(1.5 - 0.5 / 3), None)
+    assert va.extrapolate(0.5, 0.5, 0.5) == (0.5, None)
+
+
+def test_the_best_reference_is_the_most_accurate_source_that_gives_one():
+    references = va.read("heated_cavity_references.csv")
+    assert va.best_reference(references, 1e3, "Nu")[0] == "de Vahl Davis (1983)"
+    assert va.best_reference(references, 1e5, "Nu")[0] == "Hortmann et al. (1990)"
+    assert va.best_reference(references, 1e6, "Nu") == ("Le Quéré (1991)", 8.825)
+    assert va.best_reference(references, 1e3, "no such quantity") is None
+
+
+def heated(table, ra, quantity):
+    grids = list(dict.fromkeys(row["solution"] for row in va.rows(table, Ra=ra)))
+    return [va.value(table, Ra=ra, solution=grid, quantity=quantity) for grid in grids]
+
+
+@pytest.mark.parametrize("ra", [1e4, 1e5, 1e6])
+def test_the_heated_cavity_extrapolates_to_hortmanns_nusselt_numbers(ra):
+    # The package's README: to four or five digits, on MAC2 and on the DGSEM's degree 8
+    references = va.read("heated_cavity_references.csv")
+    for quantity in ("Nu", "Nu_max"):
+        hortmann = va.value(references, Ra=ra, source="Hortmann et al. (1990)", quantity=quantity)
+        limit, order = va.extrapolate(*heated(va.read("heated_cavity.csv"), ra, quantity))
+        assert abs(va.relative(limit, hortmann)) < 1e-4 and 1.7 < order < 2.1
+        dgsem = heated(va.read("heated_cavity_dgsem.csv"), ra, quantity)[-1]
+        assert abs(va.relative(dgsem, hortmann)) < 1e-4
+
+
+def test_the_heated_cavity_temperature_runs_from_the_hot_wall_to_the_cold():
+    table = va.read("heated_cavity_temperature.csv")
+    for ra in (1e3, 1e4, 1e5, 1e6):
+        found = va.rows(table, Ra=ra)
+        assert len(found) == 32 * 32
+        assert all(-0.5 <= row["theta"] <= 0.5 for row in found)
+        west = [row["theta"] for row in found if row["x"] < 1 / 32]
+        east = [row["theta"] for row in found if row["x"] > 31 / 32]
+        assert min(west) > max(east)
+
+
+def test_the_onset_of_convection_converges_to_the_linear_theory():
+    found = {row["solution"]: row["Ra_c"] for row in va.rows(va.read("rayleigh_benard_onset.csv"))}
+    mac2 = [value for name, value in found.items() if name.startswith("MAC2")]
+    errors = [va.RA_C - value for value in mac2]
+    assert all(error > 0 for error in errors)        # below the theory on every grid
+    assert all(3.5 < a / b < 4.5 for a, b in zip(errors, errors[1:]))
+    assert abs(found["DGSEM 2x1 p=7"] - va.RA_C) < 0.005
+    assert abs(found["DGSEM 2x1 p=8"] - va.RA_C) < 0.005
+
+
+@pytest.mark.parametrize("ra, within", [(1e4, 2e-4), (1e5, 2e-4), (1e6, 1e-3)])
+def test_the_box_heated_from_below_carries_ouertatanis_heat(ra, within):
+    box, references = va.read("rayleigh_benard_box.csv"), va.read("rayleigh_benard_box_references.csv")
+    finest = va.rows(box, Ra=ra)[-1]["solution"]
+    for quantity in ("Nu_floor", "Nu_ceiling"):
+        found = va.value(box, Ra=ra, solution=finest, quantity=quantity)
+        assert abs(va.relative(found, va.value(references, Ra=ra, quantity=quantity))) < within
+
+
+def test_the_cavity_with_a_hot_lid_agrees_with_the_later_studies():
+    mixed, references = va.read("mixed_convection.csv"), va.read("mixed_convection_references.csv")
+    grids = list(dict.fromkeys(mixed.column("solution")))
+    for row in va.rows(references, source="Sharif (2007)"):
+        values = [va.value(mixed, "Nu", Re=row["Re"], Gr=row["Gr"], solution=g) for g in grids]
+        limit, _ = va.extrapolate(*values)
+        thinnest = (row["Re"], row["Gr"]) == (1000, 1e6)
+        assert abs(va.relative(limit, row["Nu"])) < (0.02 if thinnest else 0.013)
+    dgsem = va.read("mixed_convection_dgsem.csv")
+    finest = dgsem.rows[-1][dgsem.header.index("solution")]
+    for re, gr in [(100, 1e2), (100, 1e4), (100, 1e6)]:
+        values = [va.value(mixed, "Nu", Re=re, Gr=gr, solution=g) for g in grids]
+        found = va.value(dgsem, "Nu", Re=re, Gr=gr, solution=finest)
+        assert abs(va.relative(found, va.extrapolate(*values)[0])) < 1e-4
+
+
+def test_the_tall_cavity_oscillates_with_xin_and_le_queres_period():
+    tall, references = va.read("tall_cavity.csv"), va.read("tall_cavity_references.csv")
+    theta = va.rows(tall, quantity="theta1")[0]
+    assert abs(va.relative(theta["period"], va.TALL_CAVITY_PERIOD)) < 5e-3
+    for quantity in ("theta1", "Nu"):
+        found = va.rows(tall, quantity=quantity)[0]
+        reference = va.rows(references, quantity=quantity)[0]
+        assert abs(va.relative(found["mean"], reference["mean"])) < 1e-3
+        assert 0.8 < found["amplitude"] / reference["amplitude"] <= 1
+    history = va.read("tall_cavity_history.csv")
+    times = [row["t"] for row in va.rows(history, series="run")]
+    assert times == sorted(times) and times[0] < 1 and times[-1] == pytest.approx(1200, abs=1)
+    last = [row["t"] for row in va.rows(history, series="last 20")]
+    assert last[0] == pytest.approx(1180, abs=0.1)
