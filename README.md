@@ -15,8 +15,11 @@ or stretched cells, discretized by MAC2, with central, blended or TVD-limited co
 by MAC4 or by the DGSEM, and stepped in time by Euler, AB2, RK3 or RK3CN, with each
 symbol's Julia keyword, field or method, and downloads them as LaTeX, as a PDF that the
 browser makes, or as the Julia script that runs the setup, and saves the setup as a JSON
-file that it opens again. The solver is Julia, which does not run in the browser: the
-pages that show its results will show results worked out beforehand.
+file that it opens again. The **Lid-driven cavity** page of the validation gallery sets
+the package's centreline profiles against Ghia, Ghia & Shin (1982) at Re = 100 and
+Botella & Peyret (1998) at Re = 1000, with their errors in L∞ and the order at which they
+fall. The solver is Julia, which does not run in the browser: the gallery shows results
+worked out beforehand (see Precomputed results).
 
 ## Running it locally
 
@@ -40,10 +43,11 @@ offers, and compiles their LaTeX when pdflatex is installed; `test_julia_script.
 checks the Julia script of each, which Julia parses where it is installed; `test_app.py`
 drives the pages through Streamlit's testing API, `test_app_site.py` reads back the
 static build, `test_theme.py` checks the contrast of the theme's colours,
-`test_feedback.py` the links to the app's issues, and `test_results.py` the precomputed
-results. CI sends the coverage to Codecov, which checks each pull request: the coverage
-of the whole app may not fall by more than 1%, and 90% of the lines a pull request adds
-or changes have to be covered (`codecov.yml`).
+`test_feedback.py` the links to the app's issues, `test_results.py` the precomputed
+results, and `test_validation.py` how the gallery reads them, scoring the profiles again
+to find the errors Julia wrote. CI sends the coverage to Codecov, which checks each pull
+request: the coverage of the whole app may not fall by more than 1%, and 90% of the lines
+a pull request adds or changes have to be covered (`codecov.yml`).
 
 ## The Julia project
 
