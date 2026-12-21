@@ -32,7 +32,7 @@ def setups():
     add the grid (test_stretched_cells_only_add_the_grid), so the tests check them on
     model_setups()."""
     return tuple(me.all_options(viscosity="constant", density="constant",
-                                discretization="mac2", time_scheme="rk3cn",
+                                discretization="mac2", convection="central", time_scheme="rk3cn",
                                 x_spacing="uniform", y_spacing="uniform"))
 
 
@@ -68,8 +68,12 @@ def model_setups():
     stepped = [me.Options(time_scheme=scheme, **changes) for scheme in me.TIME_SCHEMES
                for changes in ({}, {"scalar": True, "viscosity": "power_law", "density": "scalar"},
                                {"discretization": "dgsem"})]
+    # Each convection scheme, with a scalar and on stretched cells, and beyond MAC4 and the DGSEM
+    convected = [me.Options(convection=scheme, **changes) for scheme in me.CONVECTIONS
+                 for changes in ({}, {"scalar": True, "x_spacing": "both"},
+                                 {"discretization": "mac4"}, {"discretization": "dgsem"})]
     return tuple(me.normalise(options)
-                 for options in viscous + dense + grids + discretized + stepped)
+                 for options in viscous + dense + grids + discretized + stepped + convected)
 
 
 @lru_cache(maxsize=None)
@@ -151,7 +155,7 @@ def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
     buoyant = sum(options.buoyancy for options in setups())
     densities = 2 * flows + 3 * (with_scalar - buoyant) + buoyant
     on_uniform_cells = me.all_options(x_spacing="uniform", y_spacing="uniform",
-                                      discretization="mac2", time_scheme="rk3cn")
+                                      discretization="mac2", convection="central", time_scheme="rk3cn")
     assert sum(1 for _ in on_uniform_cells) == len(me.VISCOSITIES) * densities
     # by each discretization
     # and on any of the five spacings along each direction, whatever the rest
@@ -160,19 +164,20 @@ def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
         assert me.choices("y_spacing", options) == me.SPACINGS["y"]
         assert me.choices("discretization", options) == me.DISCRETIZATIONS
         assert me.choices("time_scheme", options) == me.TIME_SCHEMES
+        assert me.choices("convection", options) == me.CONVECTIONS
 
 
 def test_all_options_fixes_the_options_it_is_given_where_they_apply():
     fixed = list(me.all_options(south="periodic", east="periodic", scalar=False,
                                 viscosity="constant", density="constant",
-                                discretization="mac2", time_scheme="rk3cn",
+                                discretization="mac2", convection="central", time_scheme="rk3cn",
                                 x_spacing="uniform", y_spacing="uniform"))
     assert fixed == [me.Options(south="periodic", east="periodic", north="periodic",
                                 west="periodic")]
     # An option fixed where it does not apply keeps its default; a value ruled out, none
     assert list(me.all_options(north="free_slip", ramp=True, scalar=False,
                                viscosity="constant", density="constant",
-                               discretization="mac2", time_scheme="rk3cn",
+                               discretization="mac2", convection="central", time_scheme="rk3cn",
                                x_spacing="uniform", y_spacing="uniform", south="no_slip",
                                east="no_slip", west="no_slip")) == [
         me.Options(north="free_slip")]
@@ -345,7 +350,7 @@ def test_a_julia_reference_reads_as_it_is_written_in_julia(reference, shown):
 def test_the_default_setup_is_the_cavity_with_its_lid():
     titles = [found.title for found in me.sections(me.Options())]
     assert titles == ["Mass and momentum", "Initial condition", "Boundary conditions", "Lid speed",
-                      "Discretization", "Time stepping"]
+                      "Discretization", "Convection", "Time stepping"]
     walls = section(me.Options(), "Boundary conditions")
     assert walls.equations[2].startswith("u = U(t), \\quad v = 0")
     assert "the cavity's walls, which `LidDrivenCavity` has" in walls.text
@@ -437,8 +442,8 @@ def test_a_model_of_the_fluid_changes_only_the_momentum_balance():
                         after=re.sub(r"\(\d+\)", "(N)", section.after)) for section in found]
     for options in covering():
         # MAC2 takes every model; another discretization says what is beyond it
-        if (options.viscosity, options.density, options.discretization,
-                options.time_scheme) != ("constant", "constant", "mac2", "rk3cn"):
+        if (options.viscosity, options.density, options.discretization, options.convection,
+                options.time_scheme) != ("constant", "constant", "mac2", "central", "rk3cn"):
             continue
         constant = without_numbers(me.sections(options))
         changed = [{"viscosity": model} for model in MODELS] + [
@@ -605,8 +610,8 @@ def test_the_summary_names_stretched_cells(options, text):
 
 def test_the_discretization_comes_before_the_grid():
     titles = [found.title for found in me.sections(me.Options(x_spacing="both"))]
-    assert titles[-3:] == ["Discretization", "Time stepping", "Grid"]
-    assert [found.title for found in me.sections(me.Options())][-2] == "Discretization"
+    assert titles[-4:] == ["Discretization", "Convection", "Time stepping", "Grid"]
+    assert [found.title for found in me.sections(me.Options())][-3] == "Discretization"
 
 
 @pytest.mark.parametrize("name, unknowns, order, references", [
@@ -657,6 +662,78 @@ def test_the_summary_names_a_discretization_but_the_default(name, text):
     assert me.summary(me.Options(discretization=name)) == plain + text
 
 
+# ── the convection scheme ────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("scheme, face", [
+    ("central", r"\hat{\theta}_f = \frac{\theta_L + \theta_R}{2}"),
+    ("blend", r"\hat{\theta}_f = \frac{\theta_L + \theta_R}{2} - \frac{\gamma}{2}\, "
+              r"\mathrm{sign}(\bar{u}_f) (\theta_R - \theta_L)"),
+])
+def test_central_and_blended_convection_take_the_values_either_side(scheme, face):
+    found = section(me.Options(convection=scheme), "Convection")
+    assert found.equations[0].startswith(r"\nabla \cdot (\mathbf{u}\, \theta) \approx ")
+    assert found.equations[1:] == (face,)
+    julia = {symbol.tex: symbol.julia for symbol in found.symbols}
+    assert julia[r"\hat{\theta}_f"] == "MAC2:scheme"
+    assert julia.get(r"\gamma") == ("Blend.γ" if scheme == "blend" else None)
+
+
+@pytest.mark.parametrize("scheme, limiter", [
+    ("van_leer", r"\frac{r + |r|}{1 + |r|}"),
+    ("koren", r"\min\left(2r, \frac{1 + 2r}{3}, 2\right)"),
+    ("minmod", r"\max\left(0, \min(1, r)\right)"),
+    ("superbee", r"\min(2r, 1), \min(r, 2)"),
+    ("mc", r"\min\left(2r, \frac{1 + r}{2}, 2\right)"),
+])
+def test_each_limiter_bounds_the_upwind_slope(scheme, limiter):
+    found = section(me.Options(convection=scheme), "Convection")
+    assert found.equations[1].startswith(r"\hat{\theta}_f = \theta_U + \frac{1}{2}\, \psi(r)")
+    assert found.equations[2].startswith(r"\psi(r) = ") and limiter in found.equations[2]
+    julia = {symbol.tex: symbol.julia for symbol in found.symbols}
+    assert julia[r"\psi(r)"] == "IncompressibleCFD.limiter"
+    assert "beyond a wall or an inflow" in found.after
+
+
+def test_each_limiter_is_zero_for_a_new_extremum_and_central_on_a_smooth_slope():
+    # The limiters as the page writes them, read back in Python
+    python = {name: tex.split(" = ", 1)[1] for name, tex in me.LIMITERS.items()}
+    for name, tex in python.items():
+        tex = (tex.replace(r"\left", "").replace(r"\right", "").replace(r"\max", "max")
+               .replace(r"\min", "min").replace("2r", "2*r"))
+        tex = re.sub(r"\\frac\{(.+?)\}\{(.+?)\}", r"((\1)/(\2))", tex)
+        tex = re.sub(r"\|r\|", "abs(r)", tex)
+        def psi(r, tex=tex):
+            return eval(tex, {"max": max, "min": min, "abs": abs, "r": r})
+        assert psi(1.0) == pytest.approx(1.0), name
+        assert psi(-0.5) == 0 and psi(0.0) == 0, name
+        assert 0 <= psi(10.0) <= 2, name
+
+
+def test_the_scalar_takes_the_convection_of_the_velocity():
+    assert "scalar_scheme" in section(me.Options(scalar=True), "Convection").after
+    assert "scalar" not in section(me.Options(), "Convection").after
+
+
+@pytest.mark.parametrize("discretization, reason", [
+    ("mac4", "MAC4 convects by central differences only."),
+    ("dgsem", "The DGSEM convects with an upwind flux, not a scheme of MAC2's."),
+])
+def test_convection_schemes_are_mac2s(discretization, reason):
+    options = me.Options(discretization=discretization)
+    assert "Convection" not in [found.title for found in me.sections(options)]
+    assert me.unsupported(options) == []
+    for scheme in set(me.CONVECTIONS) - {"central"}:
+        assert me.unsupported(replace(options, convection=scheme)) == [reason]
+
+
+@pytest.mark.parametrize("scheme, text", [
+    ("central", ""), ("blend", " A blend of central and upwind differences convects it."),
+    ("van_leer", " The VanLeer limiter convects it."), ("mc", " The MC limiter convects it."),
+])
+def test_the_summary_names_a_convection_scheme_but_central(scheme, text):
+    assert me.summary(me.Options(convection=scheme)) == me.summary(me.Options()) + text
+
+
 # ── the time scheme ──────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("scheme, predictor, update, step", [
@@ -689,6 +766,9 @@ def test_the_runge_kutta_schemes_name_their_coefficients_and_safety():
         assert r"\left(\frac{8}{15}, 0\right)" in found.equations[2]
         assert found.after.startswith(f"$\\sigma$ is {central} with central convection and "
                                       f"{biased} with an upwind-biased scheme.")
+        limited = section(me.Options(time_scheme=scheme, convection="koren"), "Time stepping")
+        assert limited.after.startswith(f"$\\sigma$ is {biased} with an upwind-biased scheme, "
+                                        f"as here, and {central} with central convection.")
 
 
 def test_the_time_stepping_notes_follow_the_models():
@@ -785,7 +865,7 @@ def test_the_scalar_is_carried_by_the_flow_and_diffuses():
     titles = [found.title for found in me.sections(options)]
     assert titles == ["Mass and momentum", "Scalar transport", "Initial condition",
                       "Boundary conditions", "Scalar boundary conditions", "Lid speed",
-                      "Discretization", "Time stepping"]
+                      "Discretization", "Convection", "Time stepping"]
     (equation,) = section(options, "Scalar transport").equations
     assert equation == (r"\frac{\partial c}{\partial t} + \nabla \cdot (\mathbf{u}\, c) "
                         r"= \kappa \nabla^2 c")

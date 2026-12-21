@@ -144,11 +144,11 @@ def test_periodic_sides_come_in_opposite_pairs_in_the_sidebar():
 def test_the_ramp_shows_only_with_the_lid():
     at = equations_page()
     assert options_shown(at) == {"south", "east", "north", "west", "ramp", "viscosity", "density",
-                                 "scalar", "discretization", "time_scheme", "x_spacing",
+                                 "scalar", "discretization", "convection", "time_scheme", "x_spacing",
                                  "y_spacing"}
     choose(at, "north", "free_slip")
     assert options_shown(at) == {"south", "east", "north", "west", "viscosity", "density",
-                                 "scalar", "discretization", "time_scheme", "x_spacing",
+                                 "scalar", "discretization", "convection", "time_scheme", "x_spacing",
                                  "y_spacing"}
 
 
@@ -236,6 +236,13 @@ def test_a_file_that_is_not_a_setup_says_so_and_keeps_the_setup():
     assert equations(at) == expected_equations(me.Options(east="outflow"))
     at.sidebar.button(key="reset_setup").click().run()
     assert not at.sidebar.error
+
+
+@pytest.mark.parametrize("scheme", ["blend", "superbee"])
+def test_each_convection_scheme_renders_its_equations(scheme):
+    at = choose(equations_page(), "convection", scheme)
+    assert not at.exception
+    assert equations(at) == expected_equations(me.Options(convection=scheme))
 
 
 @pytest.mark.parametrize("scheme", ["euler", "ab2", "rk3"])

@@ -63,6 +63,17 @@ DISCRETIZATIONS = {
     "mac4": "MAC4: staggered grid, fourth order",
     "dgsem": "DGSEM: spectral elements",
 }
+#: MAC2's convection schemes: central differences, the central and upwind blend, and the
+#: TVD limiters.
+CONVECTIONS = {
+    "central": "Central: second order",
+    "blend": "Blend: central and upwind",
+    "van_leer": "VanLeer: TVD limiter",
+    "koren": "Koren: TVD limiter",
+    "minmod": "Minmod: TVD limiter",
+    "superbee": "Superbee: TVD limiter",
+    "mc": "MC: monotonized central limiter",
+}
 #: The package's time schemes. simulate's own default is AB2; the page and its script take
 #: RK3CN, as the package's README does.
 TIME_SCHEMES = {
@@ -98,6 +109,7 @@ class Options:
     buoyancy: bool = False
     density: str = "constant"
     discretization: str = "mac2"
+    convection: str = "central"
     time_scheme: str = "rk3cn"
     x_spacing: str = "uniform"
     y_spacing: str = "uniform"
@@ -190,6 +202,8 @@ def choices(name: str, options: Options) -> Optional[dict]:
         return DISCRETIZATIONS
     if name == "time_scheme":
         return TIME_SCHEMES
+    if name == "convection":
+        return CONVECTIONS
     if name in ("x_spacing", "y_spacing"):
         return SPACINGS[name[0]]
     if name in ("source", "initial", "buoyancy"):
@@ -221,6 +235,7 @@ _TRUE, _FALSE = "yes", "no"
 #: Every value each option that is not yes or no can take, in any setup.
 _ALL_VALUES = {side: CONDITIONS for side in SIDES} | {
     "viscosity": VISCOSITIES, "density": DENSITIES, "discretization": DISCRETIZATIONS,
+    "convection": CONVECTIONS,
     "time_scheme": TIME_SCHEMES,
     "x_spacing": SPACINGS["x"], "y_spacing": SPACINGS["y"]} | {
     f"scalar_{side}": SCALAR_CONDITIONS for side in SIDES}
@@ -774,6 +789,10 @@ def unsupported(options: Options) -> list[str]:
             reasons.append(f"{name} refuses a variable viscosity.")
         if o.density != "constant":
             reasons.append(f"{name} refuses a variable density.")
+        if o.convection != "central":
+            reasons.append("MAC4 convects by central differences only."
+                           if o.discretization == "mac4"
+                           else f"{name} convects with an upwind flux, not a scheme of MAC2's.")
         if (o.x_spacing, o.y_spacing) != ("uniform", "uniform"):
             reasons.append(f"{name} has uniform cells only." if o.discretization == "mac4"
                            else f"{name} has uniform elements only.")
@@ -852,6 +871,75 @@ def _discretization(o: Options) -> Section:
          Symbol(r"\mathbf{u}_h, p_h", "discrete velocity and pressure"), SYMBOL_H),
         after,
     )
+
+
+#: Each TVD limiter of the upwind ratio r: no new extrema for r ≤ 0, central for r = 1.
+LIMITERS = {
+    "van_leer": r"\psi(r) = \frac{r + |r|}{1 + |r|}",
+    "koren": r"\psi(r) = \max\left(0, \min\left(2r, \frac{1 + 2r}{3}, 2\right)\right)",
+    "minmod": r"\psi(r) = \max\left(0, \min(1, r)\right)",
+    "superbee": r"\psi(r) = \max\left(0, \min(2r, 1), \min(r, 2)\right)",
+    "mc": r"\psi(r) = \max\left(0, \min\left(2r, \frac{1 + r}{2}, 2\right)\right)",
+}
+_LIMITER_NAMES = {"van_leer": "`VanLeer()`", "koren": "`Koren()`", "minmod": "`Minmod()`",
+                  "superbee": "`Superbee()`", "mc": "`MC()`"}
+
+
+def _convection(o: Options) -> Section:
+    flux = (r"\nabla \cdot (\mathbf{u}\, \theta) \approx \frac{J_e - J_w}{\Delta x} + "
+            r"\frac{J_n - J_s}{\Delta y}, \quad J_f = \bar{u}_f\, \hat{\theta}_f")
+    symbols = [
+        Symbol(r"\theta", "convected quantity: $u$ or $v$ on its control volume, or a "
+               "scalar on its cell"),
+        Symbol(r"\Delta x, \Delta y", "widths of the control volume"),
+        Symbol("J_e, J_w, J_n, J_s", "fluxes through its east, west, north and south sides"),
+        Symbol(r"\bar{u}_f", "velocity normal to side $f$, the mean of the faces either side"),
+        Symbol(r"\hat{\theta}_f", "value of $\theta$ on side $f$, from the convection scheme",
+               "MAC2:scheme"),
+    ]
+    scheme = o.convection
+    if scheme in ("central", "blend"):
+        sides = Symbol(r"\theta_L, \theta_R", "values either side of side $f$, $L$ on the "
+                       "side of lower $x$ or $y$")
+        if scheme == "central":
+            equations = (flux, r"\hat{\theta}_f = \frac{\theta_L + \theta_R}{2}")
+            symbols.append(sides)
+            text = ("`Central()` takes the mean of the values either side of each face: "
+                    "second order, and it conserves the kinetic energy, on stretched cells "
+                    "too. Where the cell Reynolds number $|u| h / \\nu$ passes about 2 it "
+                    "oscillates.")
+        else:
+            equations = (flux, r"\hat{\theta}_f = \frac{\theta_L + \theta_R}{2} - "
+                               r"\frac{\gamma}{2}\, \mathrm{sign}(\bar{u}_f) "
+                               r"(\theta_R - \theta_L)")
+            symbols += [sides, Symbol(r"\gamma", "weight of the upwind differences, from 0, "
+                                      "central, to 1, first-order upwind", "Blend.γ")]
+            text = ("`Blend(γ)` mixes central and upwind differences (Hirt's blend): "
+                    "first order for any $\\gamma > 0$, and bounded at $\\gamma = 1$.")
+    else:
+        equations = (flux, r"\hat{\theta}_f = \theta_U + \frac{1}{2}\, \psi(r)\, "
+                           r"(\theta_D - \theta_U), \quad r = \frac{\theta_U - \theta_{UU}}"
+                           r"{\theta_D - \theta_U}", LIMITERS[scheme])
+        symbols += [
+            Symbol(r"\theta_U, \theta_D, \theta_{UU}", "values upwind and downwind of side "
+                   "$f$, and one further upwind"),
+            Symbol("r", "ratio of the upwind difference to the local one"),
+            Symbol(r"\psi(r)", "limiter of the slope", "IncompressibleCFD.limiter"),
+        ]
+        text = (f"{_LIMITER_NAMES[scheme]} limits the slope of a second-order upwind "
+                "value: second order where the solution is smooth, and bounded "
+                "(total-variation diminishing) across sharp layers, so the flow stays "
+                "free of oscillations at high cell Reynolds numbers $|u| h / \\nu$.")
+    after = ("Each velocity component is convected in flux form on its own control volume, "
+             "which spans halves of the cells either side of its face.")
+    if scheme not in ("central", "blend"):
+        after += (" Where the further upwind value lies beyond a wall or an inflow, the "
+                  "face takes the upwind value $\\theta_U$; where the two nearest are "
+                  "equal, too.")
+    if o.scalar:
+        after += (" The scalar is convected by the same scheme, which "
+                  "`MAC2(...; scalar_scheme)` can change.")
+    return Section("Convection", text, equations, tuple(symbols), after)
 
 
 #: The predictor of each time scheme, from the velocity and pressure before the (sub)step.
@@ -940,8 +1028,13 @@ def _time_stepping(o: Options) -> Section:
              "spectral radii of its operators.")
     if runge_kutta:
         central, biased = _SAFETY[scheme]
-        after = (f"$\\sigma$ is {central} with central convection and {biased} with an "
-                 "upwind-biased scheme. " + after)
+        if o.discretization == "mac2" and o.convection != "central":
+            safety = (f"$\\sigma$ is {biased} with an upwind-biased scheme, as here, and "
+                      f"{central} with central convection. ")
+        else:
+            safety = (f"$\\sigma$ is {central} with central convection and {biased} with an "
+                      "upwind-biased scheme. ")
+        after = safety + after
     if scheme == "rk3cn" and o.viscosity != "constant":
         after += (" With a variable viscosity, RK3CN takes $\\nu_0 \\nabla^2 \\mathbf{u}$ "
                   "implicitly, $\\nu_0$ being 1.2 times the largest viscosity at the "
@@ -964,6 +1057,8 @@ def sections(options: Options) -> list[Section]:
     if o.lid:
         found.append(_lid_speed(o))
     found.append(_discretization(o))
+    if o.discretization == "mac2":
+        found.append(_convection(o))
     found.append(_time_stepping(o))
     if (o.x_spacing, o.y_spacing) != ("uniform", "uniform"):
         found.append(_grid(o))
@@ -1107,9 +1202,16 @@ def summary(options: Options) -> str:
     return (f"{head}, with {_and(phrases)}." + _VISCOSITY_SUMMARY.get(o.viscosity, "")
             + (" " + _scalar_summary(o) if o.scalar else "") + _DENSITY_SUMMARY.get(o.density, "")
             + _grid_summary(o) + _DISCRETIZATION_SUMMARY[o.discretization]
-            + _TIME_SCHEME_SUMMARY[o.time_scheme])
+            + _CONVECTION_SUMMARY[o.convection] + _TIME_SCHEME_SUMMARY[o.time_scheme])
 
 
+#: How the summary names the convection scheme, but the default.
+_CONVECTION_SUMMARY = {"central": "", "blend": " A blend of central and upwind differences "
+                       "convects it.", "van_leer": " The VanLeer limiter convects it.",
+                       "koren": " The Koren limiter convects it.",
+                       "minmod": " The Minmod limiter convects it.",
+                       "superbee": " The Superbee limiter convects it.",
+                       "mc": " The MC limiter convects it."}
 #: How the summary names the time scheme, but the default.
 _TIME_SCHEME_SUMMARY = {"euler": " Euler steps it in time.", "ab2": " AB2 steps it in time.",
                         "rk3": " RK3 steps it in time.", "rk3cn": ""}
@@ -1226,7 +1328,8 @@ def assumptions(options: Options) -> list[str]:
 
 _TEX_SPECIAL = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "#": r"\#", "_": r"\_",
                 "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}",
-                "$": r"\$", "β": r"\ensuremath{\beta}"}
+                "$": r"\$", "β": r"\ensuremath{\beta}",
+                "γ": r"\ensuremath{\gamma}"}
 
 
 def _tex_escape(text: str) -> str:

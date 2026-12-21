@@ -22,7 +22,7 @@ SIDEBAR = (
     ("Scalar", ("scalar", "scalar_south", "scalar_east", "scalar_north", "scalar_west",
                 "source", "initial", "buoyancy")),
     ("Fluid", ("viscosity", "density")),
-    ("Discretization", ("discretization", "time_scheme")),
+    ("Discretization", ("discretization", "convection", "time_scheme")),
     ("Grid", ("x_spacing", "y_spacing")),
 )
 LABELS = {
@@ -34,6 +34,7 @@ LABELS = {
     "viscosity": "Viscosity",
     "density": "Density",
     "discretization": "Discretization",
+    "convection": "Convection",
     "time_scheme": "Time scheme",
     "x_spacing": "Cells along x",
     "y_spacing": "Cells along y",
@@ -61,6 +62,9 @@ HELP = {
     "discretization": "How the package discretizes the equations in space. MAC4 and the "
                       "DGSEM take fewer setups than MAC2: the page says when one is beyond "
                       "them.",
+    "convection": "How MAC2 takes the values of the convected velocity, and scalar, on "
+                  "the faces of the cells. MAC4 convects by central differences and the "
+                  "DGSEM with an upwind flux.",
     "time_scheme": "How the package steps the equations in time. `simulate` takes AB2 "
                    "unless told otherwise; the page and its script take RK3CN, as the "
                    "package's README does.",

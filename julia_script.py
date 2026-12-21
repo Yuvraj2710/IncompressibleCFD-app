@@ -132,8 +132,15 @@ def _discretization(o: me.Options, cells: int) -> str:
         return f"DGSEM({elements}, {elements}, 4)"
     spacings = [f"{d} = {_spacing(o, d)}" for d in ("x", "y")
                 if getattr(o, f"{d}_spacing") != "uniform"]
+    if o.convection != "central":
+        spacings.insert(0, f"scheme = {_CONVECTIONS[o.convection]}")
     mac = f"MAC2({cells}, {cells}"
     return mac + ("; " + ",\n            ".join(spacings) if spacings else "") + ")"
+
+
+#: Blend's weight is an example, between central (0) and upwind (1).
+_CONVECTIONS = {"blend": "Blend(0.5)", "van_leer": "VanLeer()", "koren": "Koren()",
+                "minmod": "Minmod()", "superbee": "Superbee()", "mc": "MC()"}
 
 
 _SCHEMES = {"euler": "Euler()", "ab2": "AB2()", "rk3": "RK3()", "rk3cn": "RK3CN()"}
