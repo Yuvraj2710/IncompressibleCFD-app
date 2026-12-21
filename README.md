@@ -11,12 +11,12 @@ The **Getting started** page explains what the package solves and how to install
 it. The **Model equations** page sets out the equations the package solves for a setup
 picked in the sidebar, a lid-driven cavity with a condition on each side, of a constant
 or varying viscosity and density, that may carry a scalar, passive or buoyant, on uniform
-or stretched cells, discretized by MAC2, MAC4 or the DGSEM and stepped in time by Euler,
-AB2, RK3 or RK3CN, with each symbol's Julia keyword, field or method, and downloads them
-as LaTeX, as a PDF that the browser makes, or as the Julia script that runs the setup,
-and saves the setup as a JSON file that it opens again. The solver is Julia, which does
-not run in the browser: the pages that show its results will show results worked out
-beforehand.
+or stretched cells, discretized by MAC2, with central, blended or TVD-limited convection,
+by MAC4 or by the DGSEM, and stepped in time by Euler, AB2, RK3 or RK3CN, with each
+symbol's Julia keyword, field or method, and downloads them as LaTeX, as a PDF that the
+browser makes, or as the Julia script that runs the setup, and saves the setup as a JSON
+file that it opens again. The solver is Julia, which does not run in the browser: the
+pages that show its results will show results worked out beforehand.
 
 ## Running it locally
 
