@@ -18,6 +18,8 @@ import model_equations as me
 SIDEBAR = (
     ("Boundary conditions", ("south", "east", "north", "west")),
     ("Lid", ("ramp",)),
+    ("Scalar", ("scalar", "scalar_south", "scalar_east", "scalar_north", "scalar_west",
+                "source", "initial")),
 )
 LABELS = {
     "south": "South side, y = 0",
@@ -25,6 +27,13 @@ LABELS = {
     "north": "North side, y = Ly",
     "west": "West side, x = 0",
     "ramp": "Speed the lid up from rest",
+    "scalar": "Carry a scalar",
+    "scalar_south": "Scalar on the south side",
+    "scalar_east": "Scalar on the east side",
+    "scalar_north": "Scalar on the north side",
+    "scalar_west": "Scalar on the west side",
+    "source": "Source of the scalar",
+    "initial": "Initial value of the scalar",
 }
 HELP = {
     "north": "A moving north wall is the cavity's lid. Periodic sides come in opposite pairs: "
@@ -32,6 +41,11 @@ HELP = {
     "west": "Periodic sides come in opposite pairs: the west side is periodic when the east "
             "side is, and only then.",
     "ramp": "Speed the lid up smoothly over the time tramp, rather than start it at full speed.",
+    "scalar": "A passive scalar, such as a temperature or a concentration, that the flow "
+              "carries and that diffuses.",
+    "scalar_south": "The scalar is periodic on a side where the flow is, and only there.",
+    "source": "A source s(x, y, t) of the scalar, rather than none.",
+    "initial": "An initial value c₀(x, y) of the scalar, rather than zero.",
 }
 
 

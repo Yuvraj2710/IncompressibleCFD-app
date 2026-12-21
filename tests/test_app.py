@@ -141,9 +141,38 @@ def test_periodic_sides_come_in_opposite_pairs_in_the_sidebar():
 
 def test_the_ramp_shows_only_with_the_lid():
     at = equations_page()
-    assert options_shown(at) == {"south", "east", "north", "west", "ramp"}
+    assert options_shown(at) == {"south", "east", "north", "west", "ramp", "scalar"}
     choose(at, "north", "free_slip")
-    assert options_shown(at) == {"south", "east", "north", "west"}
+    assert options_shown(at) == {"south", "east", "north", "west", "scalar"}
+
+
+SCALAR_OPTIONS = {"scalar_south", "scalar_east", "scalar_north", "scalar_west", "source",
+                  "initial"}
+
+
+def test_the_scalar_options_show_only_with_the_scalar():
+    at = equations_page()
+    assert not SCALAR_OPTIONS & options_shown(at)
+    at.sidebar.toggle(key="option_scalar").set_value(True).run()
+    assert SCALAR_OPTIONS <= options_shown(at)
+    assert equations(at) == expected_equations(me.Options(scalar=True))
+
+
+def test_the_scalar_is_periodic_with_the_flow_in_the_sidebar():
+    at = equations_page()
+    at.sidebar.toggle(key="option_scalar").set_value(True).run()
+    choose(at, "east", "periodic")
+    west = at.sidebar.selectbox(key="option_scalar_west")
+    assert west.value == "periodic" and west.disabled
+
+
+def test_a_scalar_setup_opens_from_its_address():
+    options = me.Options(scalar=True, scalar_east="neumann", source=True)
+    at = equations_page(**me.to_query(options))
+    assert not at.exception
+    assert equations(at) == expected_equations(options)
+    choose(at, "scalar_north", "neumann")
+    assert at.query_params["scalar_north"] == "neumann"
 
 
 def test_a_choice_ruled_out_comes_back_when_it_is_allowed_again():
