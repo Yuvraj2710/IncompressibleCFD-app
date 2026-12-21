@@ -47,6 +47,15 @@ DENSITIES = {
     "prescribed": "Prescribed in space and time",
     "scalar": "A function of the scalar",
 }
+#: How the cells lie along each direction: uniform, clustered by a hyperbolic tangent toward
+#: both sides or toward one, which ClusteredSpacing's toward names, or by a map of one's own.
+SPACINGS = {
+    direction: {"uniform": "Uniform",
+                "both": "Clustered toward both sides",
+                low: f"Clustered toward the {low} side",
+                high: f"Clustered toward the {high} side",
+                "mapped": "Mapped by a function of one's own"}
+    for direction, (low, high) in {"x": ("west", "east"), "y": ("south", "north")}.items()}
 BOOLEAN = {False: "No", True: "Yes"}
 
 
@@ -73,6 +82,8 @@ class Options:
     initial: bool = False
     buoyancy: bool = False
     density: str = "constant"
+    x_spacing: str = "uniform"
+    y_spacing: str = "uniform"
 
     @property
     def lid(self) -> bool:
@@ -158,6 +169,8 @@ def choices(name: str, options: Options) -> Optional[dict]:
         if options.buoyancy:
             return {"constant": DENSITIES["constant"]}
         return DENSITIES if options.scalar else _without(DENSITIES, "scalar")
+    if name in ("x_spacing", "y_spacing"):
+        return SPACINGS[name[0]]
     if name in ("source", "initial", "buoyancy"):
         return BOOLEAN if options.scalar else None
     raise ValueError(f"No option is called {name!r}")
@@ -186,7 +199,8 @@ def normalise(options: Options) -> Options:
 _TRUE, _FALSE = "yes", "no"
 #: Every value each option that is not yes or no can take, in any setup.
 _ALL_VALUES = {side: CONDITIONS for side in SIDES} | {
-    "viscosity": VISCOSITIES, "density": DENSITIES} | {
+    "viscosity": VISCOSITIES, "density": DENSITIES,
+    "x_spacing": SPACINGS["x"], "y_spacing": SPACINGS["y"]} | {
     f"scalar_{side}": SCALAR_CONDITIONS for side in SIDES}
 
 
@@ -218,8 +232,9 @@ def from_query(query: dict[str, str]) -> dict:
     return found
 
 
-def all_options() -> Iterator[Options]:
-    """Every distinct setup the choices allow."""
+def all_options(**fixed) -> Iterator[Options]:
+    """Every distinct setup the choices allow, with the options named in fixed at the
+    values given where they apply."""
     defaults = Options()
 
     def extend(values: dict, index: int) -> Iterator[Options]:
@@ -228,7 +243,11 @@ def all_options() -> Iterator[Options]:
             return
         name = OPTION_NAMES[index]
         allowed = choices(name, replace(defaults, **values))
-        for value in (allowed if allowed is not None else [getattr(defaults, name)]):
+        if allowed is None:
+            allowed = [getattr(defaults, name)]
+        elif name in fixed:
+            allowed = [fixed[name]] if fixed[name] in allowed else []
+        for value in allowed:
             yield from extend({**values, name: value}, index + 1)
 
     yield from extend({}, 0)
@@ -604,6 +623,72 @@ def _lid_speed(o: Options) -> Section:
     )
 
 
+#: The map of each clustering, for the direction x or y: toward both sides, toward the low
+#: side and toward the high side.
+_CLUSTERED = {
+    "both": r"s_{d}(\xi) = \frac{1}{2} \left(1 + \frac{\tanh(\beta_{d} (2 \xi - 1))}"
+            r"{\tanh \beta_{d}}\right)",
+    "low": r"s_{d}(\xi) = 1 + \frac{\tanh(\beta_{d} (\xi - 1))}{\tanh \beta_{d}}",
+    "high": r"s_{d}(\xi) = \frac{\tanh(\beta_{d} \xi)}{\tanh \beta_{d}}",
+}
+_ENDS = {"x": ("west", "east"), "y": ("south", "north")}
+
+
+def _grid_direction(o: Options, d: str) -> tuple[list[str], list[Symbol], str]:
+    """The equations, symbols and Julia spacing of the faces along the direction d."""
+    spacing = getattr(o, f"{d}_spacing")
+    low, high = _ENDS[d]
+    faces = [Symbol(f"{d}_i", f"positions of the cell faces along ${d}$",
+                    "IncompressibleCFD.cell_faces"),
+             Symbol(f"N_{d}", f"number of cells along ${d}$, even", f"MAC2.N{d}"),
+             Symbol(f"L_{d}", "width of the rectangle" if d == "x" else "height of the rectangle",
+                    f"LidDrivenCavity:L{d}")]
+    count = rf"\quad i = 1, \ldots, N_{d} + 1"
+    if spacing == "uniform":
+        return ([rf"{d}_i = L_{d}\, \frac{{i - 1}}{{N_{d}}}, {count}"], faces, "UniformSpacing()")
+    equations = [rf"{d}_i = L_{d}\, s_{d}\left(\frac{{i - 1}}{{N_{d}}}\right), {count}"]
+    symbols = faces + [Symbol(rf"s_{d}(\xi)", f"map that lays out the faces along ${d}$, "
+                              "increasing from $s(0) = 0$ to $s(1) = 1$", f"MAC2:{d}")]
+    if spacing == "mapped":
+        return equations, symbols, "MappedSpacing(s)"
+    side = "both" if spacing == "both" else "low" if spacing == low else "high"
+    equations.append(_CLUSTERED[side].replace("{d}", d))
+    symbols.append(Symbol(rf"\beta_{d}", f"strength of the clustering along ${d}$; each unit "
+                          "shrinks the cells next to a side about $e^2$-fold",
+                          "ClusteredSpacing.β"))
+    toward = "" if spacing == "both" else f"; toward = :{spacing}"
+    return equations, symbols, f"ClusteredSpacing(β{toward})"
+
+
+def _grid(o: Options) -> Section:
+    equations, symbols, spacings = [], [Symbol(r"\xi", "position along a direction as a "
+                                               "fraction of its cells")], {}
+    for d in ("x", "y"):
+        found, found_symbols, spacings[d] = _grid_direction(o, d)
+        equations += found
+        symbols += [symbol for symbol in found_symbols if symbol not in symbols]
+    after = ("Second order needs a smooth map. The default time step follows the narrowest "
+             "cells, and the solves along a stretched direction are dense. With "
+             "`psolver = :cg` the cells must be uniform, and `MAC4` and the DGSEM have "
+             "uniform cells only.")
+    one_sided = [d for d in ("x", "y") if getattr(o, f"{d}_spacing") in _ENDS[d]
+                 and o.condition(_ENDS[d][1]) == "periodic"]
+    if one_sided:
+        after += (" Across periodic sides the cells at the two ends should match, as they do "
+                  "toward both sides: where the widths jump along "
+                  + " and ".join(f"${d}$" for d in one_sided) + ", the TVD limiters clip.")
+    # xi appears only in the map of a clustering
+    if not any(r"\xi" in equation for equation in equations):
+        symbols = symbols[1:]
+    return Section(
+        "Grid",
+        "The equations hold at every point; `MAC2(Nx, Ny; x = …, y = …)` solves them on "
+        f"$N_x \\times N_y$ cells, laid out along $x$ by `{spacings['x']}` and along $y$ by "
+        f"`{spacings['y']}`, to resolve thin layers with fewer cells. The faces of the cells "
+        "lie at",
+        tuple(equations), tuple(symbols), after)
+
+
 def sections(options: Options) -> list[Section]:
     """The equations of a setup, from the balances to the conditions on the sides."""
     o = normalise(options)
@@ -615,6 +700,8 @@ def sections(options: Options) -> list[Section]:
         found.append(_scalar_boundary_conditions(o))
     if o.lid:
         found.append(_lid_speed(o))
+    if (o.x_spacing, o.y_spacing) != ("uniform", "uniform"):
+        found.append(_grid(o))
     return _referred(found)
 
 
@@ -753,7 +840,20 @@ def summary(options: Options) -> str:
             phrases.append((one if len(sides) == 1 else several).format(_and(sides)))
     head = "A lid-driven cavity" if o.cavity_walls else "A flow in a rectangle"
     return (f"{head}, with {_and(phrases)}." + _VISCOSITY_SUMMARY.get(o.viscosity, "")
-            + (" " + _scalar_summary(o) if o.scalar else "") + _DENSITY_SUMMARY.get(o.density, ""))
+            + (" " + _scalar_summary(o) if o.scalar else "") + _DENSITY_SUMMARY.get(o.density, "")
+            + _grid_summary(o))
+
+
+def _grid_summary(o: Options) -> str:
+    """The sentence that names stretched cells, or nothing where they are uniform."""
+    spacings = {d: getattr(o, f"{d}_spacing") for d in ("x", "y")}
+    if set(spacings.values()) == {"uniform"}:
+        return ""
+    how = {"uniform": "uniform", "both": "clustered toward both sides",
+           "mapped": "laid out by a map of one's own"}
+    return " Its cells are " + _and([
+        how.get(spacing, f"clustered toward the {spacing} side") + f" along ${d}$"
+        for d, spacing in spacings.items()]) + "."
 
 
 #: How the summary names a fluid whose density varies.
@@ -852,7 +952,7 @@ def assumptions(options: Options) -> list[str]:
 
 _TEX_SPECIAL = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "#": r"\#", "_": r"\_",
                 "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}",
-                "$": r"\$"}
+                "$": r"\$", "β": r"\ensuremath{\beta}"}
 
 
 def _tex_escape(text: str) -> str:

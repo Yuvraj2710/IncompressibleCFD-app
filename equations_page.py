@@ -21,6 +21,7 @@ SIDEBAR = (
     ("Scalar", ("scalar", "scalar_south", "scalar_east", "scalar_north", "scalar_west",
                 "source", "initial", "buoyancy")),
     ("Fluid", ("viscosity", "density")),
+    ("Grid", ("x_spacing", "y_spacing")),
 )
 LABELS = {
     "south": "South side, y = 0",
@@ -30,6 +31,8 @@ LABELS = {
     "ramp": "Speed the lid up from rest",
     "viscosity": "Viscosity",
     "density": "Density",
+    "x_spacing": "Cells along x",
+    "y_spacing": "Cells along y",
     "scalar": "Carry a scalar",
     "scalar_south": "Scalar on the south side",
     "scalar_east": "Scalar on the east side",
@@ -51,6 +54,11 @@ HELP = {
     "density": "A constant density, or one that varies: prescribed in space and time, or a "
                "function of the scalar, which carries it. The density stays constant where "
                "the scalar's buoyancy pushes the flow, as the Boussinesq approximation has it.",
+    "x_spacing": "How MAC2 lays out its cells along x: uniform, or stretched to resolve a thin "
+                 "layer with fewer cells. The equations do not change; the page adds the map "
+                 "of the faces.",
+    "y_spacing": "How MAC2 lays out its cells along y: uniform, or stretched to resolve a thin "
+                 "layer with fewer cells.",
     "scalar": "A passive scalar, such as a temperature or a concentration, that the flow "
               "carries and that diffuses.",
     "scalar_south": "The scalar is periodic on a side where the flow is, and only there.",
