@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 
 import streamlit as st
 
+import julia_script as js
 import model_equations as me
 
 # The sidebar under its headings. The choices for an option depend only on those above it.
@@ -186,8 +187,11 @@ with st.container(horizontal=True, vertical_alignment="center"):
                        file_name="model_equations.tex", mime="application/x-tex",
                        icon=":material/download:", key="download_tex")
     pdf_download(options)
+    st.download_button("Julia script", js.script(options), file_name="setup.jl",
+                       mime="text/x-julia", icon=":material/code:", key="download_jl")
 
-equations_tab, symbols_tab = st.tabs([":material/function: Equations", ":material/table: Symbols"])
+equations_tab, symbols_tab, script_tab = st.tabs(
+    [":material/function: Equations", ":material/table: Symbols", ":material/code: Julia script"])
 
 with equations_tab:
     with st.container(horizontal=True, gap="medium"):
@@ -216,3 +220,9 @@ with symbols_tab:
     st.caption("Each symbol of the equations, with the Julia keyword, field or method that "
                "sets it.")
     st.markdown(me.symbol_table(options))
+
+with script_tab:
+    st.caption("The setup as IncompressibleCFD.jl builds and runs it. The values are examples "
+               "to change; the script runs in the app's Julia project, or wherever the package "
+               "is installed.")
+    st.code(js.script(options), language="julia")

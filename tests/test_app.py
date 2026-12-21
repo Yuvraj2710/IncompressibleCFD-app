@@ -19,6 +19,7 @@ APP = Path(__file__).resolve().parent.parent
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
 
+import julia_script as js
 import model_equations as me
 
 
@@ -112,7 +113,8 @@ def test_the_default_setup_renders_its_equations():
     titles = [subheader.value for subheader in at.main.subheader]
     assert titles == [section.title for section in me.sections(options)]
     assert equations(at) == expected_equations(options)
-    assert [button.proto.label for button in at.get("download_button")] == ["Equations as LaTeX"]
+    assert [button.proto.label for button in at.get("download_button")] == [
+        "Equations as LaTeX", "Julia script"]
     assert at.button(key="make_pdf").label == "Equations as PDF"
 
 
@@ -253,13 +255,15 @@ def test_each_equation_shows_its_number():
 
 def test_the_page_comes_in_tabs_with_the_downloads_above_them():
     at = equations_page()
-    assert [tab.label.split(" ", 1)[1] for tab in at.tabs] == ["Equations", "Symbols"]
-    equations_tab, symbols_tab = at.tabs
+    assert [tab.label.split(" ", 1)[1] for tab in at.tabs] == ["Equations", "Symbols",
+                                                               "Julia script"]
+    equations_tab, symbols_tab, script_tab = at.tabs
     shown = [latex.value for latex in at.main.latex]
     assert [latex.value for latex in equations_tab.latex] == shown
     table = next(markdown.value for markdown in symbols_tab.markdown
                  if markdown.value.startswith("|"))
     assert table == me.symbol_table(me.Options())
+    assert [code.value for code in script_tab.code] == [js.script(me.Options()).rstrip("\n")]
     # The downloads come before the tabs, so they show without scrolling
     assert not any(tab.get("download_button") for tab in at.tabs)
 
@@ -284,11 +288,11 @@ def test_one_button_makes_the_pdf_and_another_downloads_it(monkeypatch):
     assert not at.exception
     assert made == [me.Options()]
     labels = [button.proto.label for button in at.get("download_button")]
-    assert labels == ["Equations as LaTeX", "Download the PDF"]
+    assert labels == ["Equations as LaTeX", "Download the PDF", "Julia script"]
     # Another setup has no PDF yet
     choose(at, "east", "outflow")
     assert at.button(key="make_pdf")
-    assert len(at.get("download_button")) == 1
+    assert len(at.get("download_button")) == 2
 
 
 def test_a_link_opens_the_page_at_its_setup():
