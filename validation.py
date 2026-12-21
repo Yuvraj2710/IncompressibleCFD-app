@@ -190,3 +190,33 @@ RA_C = 1707.762
 #: The period of the tall cavity's oscillation in Xin & Le Quéré's solution (Christon,
 #: Gresho & Sutton 2002, Table III).
 TALL_CAVITY_PERIOD = 3.4115
+
+
+# ── non-Newtonian fluids ─────────────────────────────────────────────────────
+
+def largest_difference(values: list[float], reference: list[float]) -> float:
+    """The L∞ distance between two profiles at the same points: their largest difference."""
+    return max(abs(a - b) for a, b in zip(values, reference, strict=True))
+
+
+def at_heights(reference: Table, ys: list[float]) -> dict[str, list]:
+    """The columns of a reference table at the heights ys, the walls' rows dropped."""
+    picked = {row["y"]: row for row in rows(reference) if 0 < row["y"] < 1}
+    return {name: [picked[y][name] for y in ys] for name in reference.header}
+
+
+def their_errors(reference: Table, ys: list[float]) -> dict[int, float]:
+    """The largest error of Syrakos et al.'s (2014) own solutions on 256, 512 and 1024 cells,
+    from the errors in percent of u that their Table 2 gives against their 2048 × 2048 one."""
+    found = at_heights(reference, ys)
+    return {N: max(abs(e * u) / 100 for e, u in zip(found[f"err{N}"], found["u"]))
+            for N in (256, 512, 1024)}
+
+
+def offset(x: float, y: float, reference_x: float, reference_y: float) -> float:
+    """How far a vortex's centre lies from a reference's, in L∞: the larger of the two."""
+    return max(abs(x - reference_x), abs(y - reference_y))
+
+
+#: Syrakos et al.'s (2014) averages of |u| and |v| over their 2048 × 2048 cells (Table 1).
+SYRAKOS_NORMS = {"u": 5.555e-2, "v": 3.260e-2}

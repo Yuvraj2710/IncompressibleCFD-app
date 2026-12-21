@@ -215,3 +215,54 @@ def test_the_tall_cavity_oscillates_with_xin_and_le_queres_period():
     assert times == sorted(times) and times[0] < 1 and times[-1] == pytest.approx(1200, abs=1)
     last = [row["t"] for row in va.rows(history, series="last 20")]
     assert last[0] == pytest.approx(1180, abs=0.1)
+
+
+# ── non-Newtonian fluids ─────────────────────────────────────────────────────
+
+def test_the_largest_difference_is_the_l_infinity_distance():
+    assert va.largest_difference([1.0, 2.0, 3.0], [1.5, 2.0, 2.0]) == 1.0
+    with pytest.raises(ValueError):
+        va.largest_difference([1.0], [1.0, 2.0])
+    assert va.offset(0.5, 0.7, 0.52, 0.69) == pytest.approx(0.02)
+
+
+def test_a_reference_is_read_at_the_heights_of_a_solution_and_their_errors_from_percentages():
+    table = va.Table((), ("y", "u", "err256", "err512", "err1024"),
+                     ((1.0, 1.0, 0.0, 0.0, 0.0), (0.9, 0.5, 2.0, 1.0, 0.5),
+                      (0.5, -0.2, 10.0, 1.0, 0.0), (0.0, 0.0, 0.0, 0.0, 0.0)))
+    assert va.at_heights(table, [0.5, 0.9])["u"] == [-0.2, 0.5]
+    assert va.their_errors(table, [0.9, 0.5]) == pytest.approx({256: 0.02, 512: 0.005, 1024: 0.0025})
+
+
+def test_the_creeping_bingham_flow_closes_on_syrakos_grid_by_grid():
+    # The package's README: at most 6.5e-3 on 64², 2.5e-3 on 128² and 9.7e-4 on 256²
+    found = va.read("bingham_creeping.csv")
+    theirs = va.at_heights(va.read("syrakos2013_bn2.csv"), found.column("y"))
+    gaps = [va.largest_difference(found.column(f"u{N}"), theirs[f"u{N}"]) for N in (64, 128, 256)]
+    assert gaps == sorted(gaps, reverse=True) and gaps[-1] < 1e-3
+
+
+def test_the_bingham_flow_at_re_1000_beats_syrakos_finer_grid():
+    found, reference = va.read("bingham_re1000.csv"), va.read("syrakos2014_re1000_bn10.csv")
+    ys = found.column("y")
+    errors = [va.largest_difference(found.column(f"u{N}"), va.at_heights(reference, ys)["u"])
+              for N in (64, 128, 256)]
+    assert errors == sorted(errors, reverse=True)
+    theirs = va.their_errors(reference, ys)
+    assert errors[1] < 1.2 * theirs[256] and errors[2] < theirs[512]
+    norms = va.rows(va.read("bingham_re1000_norms.csv"), N=256)[0]
+    for name in ("u", "v"):
+        assert abs(va.relative(norms[name], va.SYRAKOS_NORMS[name])) < 4e-3
+
+
+def test_the_power_law_vortices_lie_where_neofytou_and_li_put_them():
+    found, references = va.read("power_law.csv"), va.read("power_law_references.csv")
+    finest = va.rows(found, N=256)
+    assert len(finest) == 7
+    for row in finest:
+        for source, within in (("Neofytou (2005)", 0.007), ("Li et al. (2014)", 0.004)):
+            given, = va.rows(references, Re=row["Re"], n=row["n"], source=source)
+            assert va.offset(row["x"], row["y"], given["x"], given["y"]) < within
+        li, = va.rows(references, Re=row["Re"], n=row["n"], source="Li et al. (2014)")
+        if li["psi"] == li["psi"]:                       # NaN where they give none
+            assert 0.01 < va.relative(row["psi"], li["psi"]) * -1 < 0.025
