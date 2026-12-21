@@ -13,6 +13,7 @@ if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
 
 import feedback
+from test_model_equations import distinct_symbols
 
 PROJECT = tomllib.loads((APP / "julia" / "Project.toml").read_text())
 #: The package's UUID, from its own Project.toml.
@@ -34,3 +35,16 @@ def test_the_project_needs_a_julia_that_reads_its_sources():
 def test_the_manifest_stays_out_of_git_so_each_install_takes_the_newest_commit():
     ignored = (APP / ".gitignore").read_text().splitlines()
     assert "julia/Manifest.toml" in ignored
+
+
+def test_the_references_the_julia_job_checks_are_those_of_the_symbols():
+    # CI's Julia job checks each against the package (julia/check_references.jl). To write
+    # the file anew: the references of distinct_symbols(), sorted, one a line.
+    listed = (APP / "julia" / "references.txt").read_text().splitlines()
+    assert listed == sorted({symbol.julia for symbol in distinct_symbols() if symbol.julia})
+
+
+def test_ci_checks_the_references_and_that_the_check_can_fail():
+    workflow = (APP / ".github" / "workflows" / "ci.yml").read_text()
+    assert "julia --project=julia julia/check_references.jl julia/references.txt" in workflow
+    assert "! julia --project=julia julia/check_references.jl nothing.txt" in workflow

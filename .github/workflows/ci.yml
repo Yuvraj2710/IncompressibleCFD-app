@@ -60,6 +60,12 @@ jobs:
         run: julia --project=julia -e 'using Pkg; Pkg.instantiate(); Pkg.status()'
       - name: Load it
         run: julia --project=julia -e 'using IncompressibleCFD; println(pkgversion(IncompressibleCFD))'
+      - name: Check that each symbol's Julia reference names something in the package
+        run: julia --project=julia julia/check_references.jl julia/references.txt
+      - name: Check that the check fails on a reference that names nothing
+        run: |
+          echo "LidDrivenCavity:no_such_keyword" > nothing.txt
+          ! julia --project=julia julia/check_references.jl nothing.txt
 
   site:
     name: Build the site
