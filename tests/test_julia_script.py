@@ -221,6 +221,18 @@ def test_the_script_steps_with_the_time_scheme(scheme, constructor):
     assert f"s = simulate(pb, disc, {constructor}; tol = 1e-6)" in code
 
 
+@pytest.mark.parametrize("scheme, constructor", [
+    ("blend", "Blend(0.5)"), ("van_leer", "VanLeer()"), ("koren", "Koren()"),
+    ("minmod", "Minmod()"), ("superbee", "Superbee()"), ("mc", "MC()"),
+])
+def test_mac2_convects_with_the_scheme(scheme, constructor):
+    code = js.script(me.Options(convection=scheme))
+    assert f"disc = MAC2(64, 64; scheme = {constructor})" in code
+    stretched = js.script(me.Options(convection=scheme, y_spacing="south"))
+    assert f"disc = MAC2(64, 64; scheme = {constructor},\n            y = " in stretched
+    assert "scheme" not in js.script(me.Options()).split("disc = ")[1].split("\n")[0]
+
+
 def test_ci_runs_no_setup_beyond_its_discretization():
     assert not any(me.unsupported(options) for options in write_scripts.selected())
     assert {options.discretization for options in write_scripts.selected()} == set(

@@ -1,6 +1,7 @@
 Bingham:regularization
 Bingham:viscosity
 Bingham:yield_stress
+Blend.γ
 Buoyancy:expansion
 Buoyancy:gravity
 Buoyancy:reference
@@ -15,6 +16,7 @@ DGSEM.p
 Dirichlet.value
 IncompressibleCFD.cell_faces
 IncompressibleCFD.lid_speed
+IncompressibleCFD.limiter
 IncompressibleCFD.velocity_scale
 IncompressibleCFD.viscosity
 Inflow.velocity
@@ -25,6 +27,7 @@ LidDrivenCavity:tramp
 LidDrivenCavity:ulid
 MAC2.Nx
 MAC2.Ny
+MAC2:scheme
 MAC2:x
 MAC2:y
 Neumann.derivative
