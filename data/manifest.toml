@@ -68,6 +68,56 @@ package_version = "0.6.0"
 script = "fast/cavity_re100.jl"
 sources_sha256 = "c4fed2d948adf29c8a47b61d0ed16bf93228ffb2eaf1288d24d57ede41aca0d6"
 
+["heated_cavity.csv"]
+package_version = "0.6.0"
+script = "slow/heated_cavity.jl"
+sources_sha256 = "93e4147b8dbe7f6275109487cb9556eefd01dd1782b42d0eab1af6e17331564a"
+
+["heated_cavity_dgsem.csv"]
+package_version = "0.6.0"
+script = "slow/heated_cavity_dgsem.jl"
+sources_sha256 = "6aa7dca5ac704228a0018c7fac8dfa094d829ff6f4e5f70c4f21f60ee6171045"
+
+["heated_cavity_references.csv"]
+package_version = "0.6.0"
+script = "slow/heated_cavity.jl"
+sources_sha256 = "93e4147b8dbe7f6275109487cb9556eefd01dd1782b42d0eab1af6e17331564a"
+
+["heated_cavity_temperature.csv"]
+package_version = "0.6.0"
+script = "slow/heated_cavity.jl"
+sources_sha256 = "93e4147b8dbe7f6275109487cb9556eefd01dd1782b42d0eab1af6e17331564a"
+
+["mixed_convection.csv"]
+package_version = "0.6.0"
+script = "slow/mixed_convection.jl"
+sources_sha256 = "0b869f2ce57138e02663d96bf11f6b53c9212dcf424c64ce8f11f3482108b0a0"
+
+["mixed_convection_dgsem.csv"]
+package_version = "0.6.0"
+script = "slow/mixed_convection_dgsem.jl"
+sources_sha256 = "ef22758be2b80591274f2e4e38d431a548d00a151d3abb31054bd96acc921991"
+
+["mixed_convection_references.csv"]
+package_version = "0.6.0"
+script = "slow/mixed_convection.jl"
+sources_sha256 = "0b869f2ce57138e02663d96bf11f6b53c9212dcf424c64ce8f11f3482108b0a0"
+
+["rayleigh_benard_box.csv"]
+package_version = "0.6.0"
+script = "slow/rayleigh_benard_box.jl"
+sources_sha256 = "175eba6034f9b3fdb1730074dd688fae73fddaca0a9ac0b6ceb5a5d6dd4728d0"
+
+["rayleigh_benard_box_references.csv"]
+package_version = "0.6.0"
+script = "slow/rayleigh_benard_box.jl"
+sources_sha256 = "175eba6034f9b3fdb1730074dd688fae73fddaca0a9ac0b6ceb5a5d6dd4728d0"
+
+["rayleigh_benard_onset.csv"]
+package_version = "0.6.0"
+script = "fast/rayleigh_benard_onset.jl"
+sources_sha256 = "9bd9e705ee2f545beedd66550416e1889e0696d8b030483779599c9fbf0166d1"
+
 ["step_re800_dgsem_points.csv"]
 package_version = "0.6.0"
 script = "slow/step_re800_dgsem.jl"
@@ -122,3 +172,18 @@ sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee
 package_version = "0.6.0"
 script = "slow/step_re800.jl"
 sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee05"
+
+["tall_cavity.csv"]
+package_version = "0.6.0"
+script = "slow/tall_cavity.jl"
+sources_sha256 = "f04debda56e3cb801f83af251cb3c2c7e4268b8c38c089155ae0ca4515a2b048"
+
+["tall_cavity_history.csv"]
+package_version = "0.6.0"
+script = "slow/tall_cavity.jl"
+sources_sha256 = "f04debda56e3cb801f83af251cb3c2c7e4268b8c38c089155ae0ca4515a2b048"
+
+["tall_cavity_references.csv"]
+package_version = "0.6.0"
+script = "slow/tall_cavity.jl"
+sources_sha256 = "f04debda56e3cb801f83af251cb3c2c7e4268b8c38c089155ae0ca4515a2b048"

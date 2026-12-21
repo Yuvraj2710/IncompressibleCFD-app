@@ -1,0 +1,21 @@
+# The lid's average Nusselt number: Iwatsu, Hyun & Kuwahara (1993), Int. J. Heat Mass Transfer 36,
+# 1601-1608; Sharif (2007), Appl. Therm. Eng. 27, 1036-1042; Abu-Nada & Chamkha (2010), Eur. J. Mech.
+# B Fluids 29, 472-482; as the package's example quotes them
+Re,Gr,source,Nu
+100.0,100.0,Iwatsu et al. (1993),1.94
+400.0,100.0,Iwatsu et al. (1993),3.84
+1000.0,100.0,Iwatsu et al. (1993),6.33
+100.0,10000.0,Iwatsu et al. (1993),1.34
+400.0,10000.0,Iwatsu et al. (1993),3.62
+1000.0,10000.0,Iwatsu et al. (1993),6.29
+400.0,1.0e6,Iwatsu et al. (1993),1.22
+1000.0,1.0e6,Iwatsu et al. (1993),1.77
+400.0,100.0,Sharif (2007),4.05
+1000.0,100.0,Sharif (2007),6.55
+400.0,10000.0,Sharif (2007),3.82
+1000.0,10000.0,Sharif (2007),6.5
+400.0,1.0e6,Sharif (2007),1.17
+1000.0,1.0e6,Sharif (2007),1.81
+100.0,100.0,Abu-Nada & Chamkha (2010),2.09
+400.0,100.0,Abu-Nada & Chamkha (2010),4.16
+1000.0,100.0,Abu-Nada & Chamkha (2010),6.55

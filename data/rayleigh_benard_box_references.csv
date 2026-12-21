@@ -1,0 +1,27 @@
+# Ouertatani, Ben Cheikh, Ben Beya & Lili (2008), C. R. Mécanique 336, 464-470, Tables 4 and 5:
+# finite volumes with multigrid on a non-uniform 256 x 256 grid
+Ra,quantity,value
+10000.0,Nu_floor,2.1581
+10000.0,Nu_ceiling,2.158
+10000.0,u_max,0.25228
+10000.0,u_max_y,0.8023
+10000.0,v_max,0.26369
+10000.0,v_max_x,0.8263
+10000.0,Nu_max,3.023
+10000.0,Nu_max_x,0.7183
+100000.0,Nu_floor,3.9103
+100000.0,Nu_ceiling,3.9103
+100000.0,u_max,0.34434
+100000.0,u_max_y,0.8636
+100000.0,v_max,0.37569
+100000.0,v_max_x,0.8973
+100000.0,Nu_max,6.065
+100000.0,Nu_max_x,0.6993
+1.0e6,Nu_floor,6.3092
+1.0e6,Nu_ceiling,6.3092
+1.0e6,u_max,0.37088
+1.0e6,u_max_y,0.9036
+1.0e6,v_max,0.406
+1.0e6,v_max_x,0.9359
+1.0e6,Nu_max,11.69
+1.0e6,Nu_max_x,0.6448
