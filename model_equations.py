@@ -10,6 +10,7 @@ latex_document() and pdf_document() turn them into the downloads.
 from __future__ import annotations
 
 import io
+import logging
 import re
 from dataclasses import dataclass, fields, replace
 from typing import Iterator, Optional
@@ -792,6 +793,8 @@ def _pdf(summary_text: str, assumption_texts: list[str],
     import matplotlib
     from matplotlib.backends.backend_pdf import PdfPages
 
+    # fontTools reports each font it subsets, which the browser's console shows
+    logging.getLogger("fontTools").setLevel(logging.WARNING)
     with matplotlib.rc_context(_STYLE):
         layout = _Layout()
         layout.y -= _SIZES["title"]
