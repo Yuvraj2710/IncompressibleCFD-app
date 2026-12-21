@@ -14,7 +14,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass, fields, replace
-from typing import Iterator, Optional
+from typing import Callable, Iterator, Optional
 
 #: The sides of the rectangle [0, Lx] x [0, Ly], in the package's order.
 SIDES = ("south", "east", "north", "west")
@@ -1149,13 +1149,17 @@ def julia_name(reference: str) -> str:
     return reference if name == PACKAGE else f"{name}({field})"
 
 
-def symbol_table(options: Options) -> str:
-    """The symbols as a Markdown table."""
+def symbol_table(options: Options, link: Callable[[str], str | None] | None = None) -> str:
+    """The symbols as a Markdown table. With link, each Julia name links to the address link
+    gives for its reference, where it gives one."""
     o = normalise(options)
     rows = ["| Symbol | Meaning | Julia | Used in |", "|---|---|---|---|"]
     where = used_in(o)
     for symbol in symbols(o):
         julia = f"`{julia_name(symbol.julia)}`" if symbol.julia else ""
+        address = link(symbol.julia) if link and symbol.julia else None
+        if address:
+            julia = f"[{julia}]({address})"
         rows.append(f"| ${symbol.tex}$ | {symbol.meaning} | {julia} | "
                     f"{numbers_text(where[symbol.tex])} |")
     return "\n".join(rows)
