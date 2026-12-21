@@ -37,7 +37,8 @@ def mounted(page: str) -> dict:
 
 def test_site_mounts_every_script_and_result(site):
     files = mounted((site / "index.html").read_text())["files"]
-    scripts = {p.name: p for p in APP.glob("*.py") if p.name != "build_site.py"}
+    scripts = {p.name: p for p in APP.glob("*.py")
+               if p.name != "build_site.py" and p.name not in build_site.LOCAL_ONLY}
     scripts |= {f"data/{p.name}": p for p in (APP / "data").iterdir()}
     assert "data/manifest.toml" in scripts
     assert set(files) == set(scripts) | {build_site.BUILD_INFO}
@@ -54,10 +55,22 @@ def test_site_mounts_every_script_and_result(site):
 
 def test_each_page_has_an_address(site):
     addresses = re.findall(r'url_path="([^"]+)"', (APP / "streamlit_app.py").read_text())
+    addresses.remove("run-simulation")          # which runs only locally
     page = (site / "index.html").read_text()
     assert re.search(r"const pages = (\[.*\]);", page)[1] == json.dumps(addresses)
     for address in addresses:
         assert (site / f"{address}.html").read_text() == page
+
+
+def test_the_site_leaves_out_the_page_that_runs_julia(site):
+    # Julia does not run in the browser: the app leaves the page out of its navigation there
+    assert build_site.LOCAL_ONLY == {"run_page.py", "live_run.py"}
+    files = mounted((site / "index.html").read_text())["files"]
+    assert not build_site.LOCAL_ONLY & set(files)
+    assert "run-simulation" not in build_site.pages()
+    assert not (site / "run-simulation.html").exists()
+    assert not [path for name in build_site.LOCAL_ONLY for path in site.rglob(name)]
+    assert "juliacall" not in json.dumps(mounted((site / "index.html").read_text()))
 
 
 def test_requirements_leave_out_streamlit(site):

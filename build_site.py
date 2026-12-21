@@ -38,6 +38,10 @@ ENTRYPOINT = "streamlit_app.py"
 #: Requirements the page leaves out: stlite brings Streamlit.
 LEFT_OUT = {"streamlit"}
 
+#: Scripts the page leaves out, which run only where the app runs locally: the page that runs
+#: a setup with Julia, which does not run in the browser, and what runs it.
+LOCAL_ONLY = {"run_page.py", "live_run.py"}
+
 #: Settings for the site on top of .streamlit/config.toml: a visitor gets the menu of
 #: someone viewing the app, without the developer's options.
 SITE_CONFIG = {"client.toolbarMode": "viewer"}
@@ -157,7 +161,7 @@ def sources() -> dict[str, Path]:
     """The files the app runs from, by where the page mounts them: its scripts, and in data/
     the precomputed results with their manifest and the package's API."""
     scripts = {path.name: path for path in sorted(APP.glob("*.py"))
-               if path.name != Path(__file__).name}
+               if path.name != Path(__file__).name and path.name not in LOCAL_ONLY}
     return scripts | {f"data/{path.name}": path for path in sorted((APP / "data").iterdir())
                       if path.suffix in (".csv", ".toml", ".json")}
 
@@ -179,8 +183,10 @@ def build_commit() -> str:
 
 
 def pages() -> list[str]:
-    """The address of each page of the app but the first, as streamlit_app.py sets it."""
-    return re.findall(r'url_path="([^"]+)"', (APP / ENTRYPOINT).read_text())
+    """The address of each page of the app but the first, as streamlit_app.py sets it, less
+    those of the scripts the page leaves out."""
+    found = re.findall(r'st\.Page\("([^"]+)"[^)]*?url_path="([^"]+)"', (APP / ENTRYPOINT).read_text())
+    return [address for script, address in found if script not in LOCAL_ONLY]
 
 
 def requirements() -> list[str]:

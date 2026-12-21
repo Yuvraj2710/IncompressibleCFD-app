@@ -3,6 +3,9 @@
     pip install -r requirements.txt
     streamlit run streamlit_app.py
 
+With requirements-local.txt in place of requirements.txt, the app runs a setup in Julia
+too, on a page of its own.
+
 build_site.py builds the app into a site that runs in the browser, which GitHub Pages
 serves at https://yuvraj2710.github.io/IncompressibleCFD-app/.
 """
@@ -20,6 +23,9 @@ import feedback
 
 REPOSITORY = "https://github.com/Yuvraj2710/IncompressibleCFD"
 APP_REPOSITORY = feedback.REPOSITORY
+#: Whether the app runs locally: Julia does not run in the browser, so the site leaves out the
+#: page that runs a setup with it.
+LOCAL = sys.platform != "emscripten"
 
 st.set_page_config(page_title="IncompressibleCFD", page_icon=":material/cyclone:",
                    layout="wide")
@@ -49,6 +55,8 @@ page = st.navigation({
                 url_path="api-reference"),
         st.Page("verification_page.py", title="Verification", icon=":material/verified:",
                 url_path="verification"),
+        *([st.Page("run_page.py", title="Run a simulation", icon=":material/play_circle:",
+                   url_path="run-simulation")] if LOCAL else []),
     ],
     "Validation gallery": [
         st.Page("cavity_page.py", title="Lid-driven cavity", icon=":material/crop_square:",
