@@ -106,3 +106,35 @@ def provenance(name: str, folder: Path = DATA) -> tuple[str, str]:
     version it ran, from data/manifest.toml."""
     entry = tomllib.loads((folder / "manifest.toml").read_text())[name]
     return f"julia/results/{entry['script']}", entry["package_version"]
+
+
+@dataclass(frozen=True)
+class StepProfiles:
+    """The step's profiles across the channel at x: u and v, each at its own points, and
+    the reference's at its points."""
+    x: int
+    y_u: list[float]
+    u: list[float]
+    y_v: list[float]
+    v: list[float]
+    reference_y: list[float]
+    reference_u: list[float]
+    reference_v: list[float]
+    source: str
+
+
+def step_profiles(x: int) -> StepProfiles:
+    """The step's profiles at x = 3, 7 or 15 against Erturk (2008)."""
+    u, v = read(f"step_re800_x{x}_u.csv"), read(f"step_re800_x{x}_v.csv")
+    reference = read(f"erturk_re800_x{x}.csv")
+    return StepProfiles(x, u.column("y"), u.column("u"), v.column("y"), v.column("v"),
+                        reference.column("y"), reference.column("u"), reference.column("v"),
+                        source(reference))
+
+
+def richardson(coarse: float, medium: float, fine: float, ratio: float = 2) -> tuple[float, float]:
+    """From a quantity on three grids, each `ratio` times finer than the one before: the
+    order at which it converges, log((coarse − medium)/(medium − fine))/log(ratio), and its
+    value extrapolated at second order, fine + (fine − medium)/(ratio² − 1)."""
+    order = math.log(abs((coarse - medium) / (medium - fine))) / math.log(ratio)
+    return order, fine + (fine - medium) / (ratio ** 2 - 1)

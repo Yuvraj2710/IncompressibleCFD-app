@@ -70,3 +70,41 @@ def test_each_result_names_the_script_and_version_that_wrote_it():
     script, version = va.provenance("cavity_re1000_u.csv")
     assert script == "julia/results/slow/cavity_re1000.jl"
     assert all(part.isdigit() for part in version.split("."))
+
+
+def test_richardson_finds_the_order_and_limit_of_a_quantity_converging_at_second_order():
+    # f(h) = 3 + 4h² on h = 1/16, 1/32 and 1/64
+    order, limit = va.richardson(*(3 + 4 / N ** 2 for N in (16, 32, 64)))
+    assert order == pytest.approx(2.0) and limit == pytest.approx(3.0)
+
+
+@pytest.mark.parametrize("x, table", [(3, 2), (7, 3), (15, 4)])
+def test_the_step_profiles_span_the_channel_against_erturk(x, table):
+    found = va.step_profiles(x)
+    assert found.source == f"Erturk (2008), Comput. Fluids 37, 633-655, Table {table}"
+    assert len(found.reference_y) == 21
+    for y, values in [(found.y_u, found.u), (found.y_v, found.v)]:
+        assert y == sorted(y) and (y[0], y[-1]) == (-0.5, 0.5)
+    assert found.u[0] == found.u[-1] == 0               # the walls at rest
+
+
+def test_the_step_carries_the_inflow_across_every_station():
+    # The flux of the inflow's parabola of mean 1 through the upper half is 1/2
+    for x in (3, 7, 15):
+        found = va.step_profiles(x)
+        flux = sum((b - a) * (u + w) / 2 for a, b, u, w in
+                   zip(found.y_u, found.y_u[1:], found.u, found.u[1:]))
+        assert flux == pytest.approx(0.5, abs=2e-3)
+
+
+def test_the_step_eddies_approach_gartlings_as_the_grid_is_refined():
+    points = va.read("step_re800_points.csv")
+    gartling = dict(zip(*[va.read("step_re800_references.csv").header,
+                          va.read("step_re800_references.csv").rows[0]]))
+    for name in ("x1", "x2", "x3"):
+        gaps = [abs(value - gartling[name]) for value in points.column(name)]
+        assert gaps == sorted(gaps, reverse=True)
+    dgsem = dict(zip(*[va.read("step_re800_dgsem_points.csv").header,
+                       va.read("step_re800_dgsem_points.csv").rows[-1]]))
+    assert abs(dgsem["x1"] - 6.10) < 5e-3 and abs(dgsem["x3"] - 10.48) < 5e-3
+    assert dgsem["omega_gartling_lower"] == pytest.approx(-2.283, abs=1e-3)

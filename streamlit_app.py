@@ -49,6 +49,8 @@ page = st.navigation({
     "Validation gallery": [
         st.Page("cavity_page.py", title="Lid-driven cavity", icon=":material/crop_square:",
                 url_path="lid-driven-cavity"),
+        st.Page("step_page.py", title="Backward-facing step", icon=":material/stairs:",
+                url_path="backward-facing-step"),
     ],
 })
 # A page that has a setup puts its link here as it runs; another page leaves none behind.

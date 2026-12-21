@@ -102,6 +102,48 @@ def test_the_cavity_tables_hold_the_committed_results():
                                          "Papadopoulos"]
 
 
+# ── the backward-facing step ─────────────────────────────────────────────────
+
+def step_page():
+    return start().switch_page("step_page.py").run()
+
+
+def test_the_step_page_shows_the_eddies_and_the_profiles():
+    at = step_page()
+    assert not at.exception
+    assert at.title[0].value == "Backward-facing step"
+    assert [header.value for header in at.main.header] == [
+        "The eddies, against Gartling (1990)", "Profiles, against Erturk (2008)"]
+    # The stream function, the points' convergence, and u and v at each of three stations
+    assert len(at.main.get("vega_lite_chart")) == 2 + 6
+    assert [tab.label for tab in at.main.tabs] == ["x = 3", "x = 7", "x = 15"]
+    captions = [caption.value for caption in at.main.caption]
+    assert sum(caption.startswith("Worked out beforehand by") for caption in captions) == 3
+
+
+def test_the_step_tables_hold_the_committed_results():
+    at = step_page()
+    points, = [frame.value for frame in at.main.dataframe if "error in x₁" in frame.value]
+    found = va.read("step_re800_points.csv")
+    assert list(points["Solution"]) == (found.column("solution")
+                                        + va.read("step_re800_dgsem_points.csv").column("solution"))
+    assert list(points["x₁"])[:3] == found.column("x1")
+    assert points["error in x₁"].iloc[0] == pytest.approx(abs(found.column("x1")[0] - 6.10))
+    references, = [frame.value for frame in at.main.dataframe
+                   if "Solution" in frame.value and "x₁" in frame.value
+                   and list(frame.value["Solution"])[:1] == ["Gartling (1990)"]]
+    assert list(references["x₁"]) == ["6.1000", "6.1000", "6.0950", "6.0900"]
+    centres, = [frame.value for frame in at.main.dataframe if "ψ lower" in frame.value]
+    gresho = centres[centres["Solution"] == "Gresho et al. (1993)"].iloc[0]
+    assert (gresho["ψ lower"], gresho["x lower"]) == ("-0.0342", "–")
+
+
+def test_the_navigation_puts_the_step_after_the_cavity():
+    source = (APP / "streamlit_app.py").read_text()
+    assert source.index('"cavity_page.py"') < source.index('"step_page.py"')
+    assert 'url_path="backward-facing-step"' in source
+
+
 # ── the model equations page ─────────────────────────────────────────────────
 
 def equations_page(**query):
