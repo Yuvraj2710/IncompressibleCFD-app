@@ -25,12 +25,13 @@ import model_equations as me
 
 @lru_cache(maxsize=None)
 def setups():
-    """Every setup of a constant viscosity and density. A viscosity or density model
-    changes only the mass and momentum balance
-    (test_a_model_of_the_fluid_changes_only_the_momentum_balance), so the tests check the
-    models on viscous_setups()."""
-    return tuple(options for options in me.all_options()
-                 if options.viscosity == "constant" and options.density == "constant")
+    """Every setup of a constant viscosity and density, on uniform cells. A viscosity or
+    density model changes only the mass and momentum balance
+    (test_a_model_of_the_fluid_changes_only_the_momentum_balance), and stretched cells only
+    add the grid (test_stretched_cells_only_add_the_grid), so the tests check them on
+    model_setups()."""
+    return tuple(me.all_options(viscosity="constant", density="constant",
+                                x_spacing="uniform", y_spacing="uniform"))
 
 
 MODELS = [name for name in me.VISCOSITIES if name != "constant"]
@@ -38,17 +39,23 @@ DENSITY_MODELS = [name for name in me.DENSITIES if name != "constant"]
 
 
 @lru_cache(maxsize=None)
-def viscous_setups():
+def model_setups():
     """Each viscosity model in a cavity, in a rectangle without a lid, and with a buoyant
     scalar that has a source; each density model with a scalar, with and without each
-    viscosity model, and in a rectangle without a lid."""
+    viscosity model, and in a rectangle without a lid; each pair of spacings, and a
+    one-sided clustering across periodic sides along each direction."""
     viscous = [replace(options, viscosity=model) for model in MODELS
                for options in (me.Options(), me.Options(north="no_slip"),
                                me.Options(scalar=True, buoyancy=True, source=True))]
     dense = [replace(me.Options(scalar=True, north="no_slip"), viscosity=viscosity,
                      density=density) for density in DENSITY_MODELS
              for viscosity in me.VISCOSITIES]
-    return tuple(me.normalise(options) for options in viscous + dense)
+    grids = [me.Options(x_spacing=x, y_spacing=y) for x in me.SPACINGS["x"]
+             for y in me.SPACINGS["y"] if (x, y) != ("uniform", "uniform")]
+    grids += [me.Options(east="periodic", west="periodic", x_spacing="east"),
+              me.Options(south="periodic", north="periodic", y_spacing="south",
+                         x_spacing="both")]
+    return tuple(me.normalise(options) for options in viscous + dense + grids)
 
 
 @lru_cache(maxsize=None)
@@ -66,12 +73,12 @@ def covering():
                            {f"scalar_{side}": "neumann" for side in me.SIDES} | {"buoyancy": True},
                            mixed, {"source": True, "buoyancy": True}):
                 found[me.normalise(replace(options, scalar=True, **scalar))] = None
-    return tuple(found) + viscous_setups()
+    return tuple(found) + model_setups()
 
 
 @lru_cache(maxsize=None)
 def distinct_sections():
-    return tuple(dict.fromkeys(section for options in setups() + viscous_setups()
+    return tuple(dict.fromkeys(section for options in setups() + model_setups()
                                for section in me.sections(options)))
 
 
@@ -129,7 +136,27 @@ def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
     # with a scalar that does not push the flow, a function of it
     buoyant = sum(options.buoyancy for options in setups())
     densities = 2 * flows + 3 * (with_scalar - buoyant) + buoyant
-    assert sum(1 for _ in me.all_options()) == len(me.VISCOSITIES) * densities
+    on_uniform_cells = me.all_options(x_spacing="uniform", y_spacing="uniform")
+    assert sum(1 for _ in on_uniform_cells) == len(me.VISCOSITIES) * densities
+    # and on any of the five spacings along each direction, whatever the rest
+    for options in model_setups():
+        assert me.choices("x_spacing", options) == me.SPACINGS["x"]
+        assert me.choices("y_spacing", options) == me.SPACINGS["y"]
+
+
+def test_all_options_fixes_the_options_it_is_given_where_they_apply():
+    fixed = list(me.all_options(south="periodic", east="periodic", scalar=False,
+                                viscosity="constant", density="constant",
+                                x_spacing="uniform", y_spacing="uniform"))
+    assert fixed == [me.Options(south="periodic", east="periodic", north="periodic",
+                                west="periodic")]
+    # An option fixed where it does not apply keeps its default; a value ruled out, none
+    assert list(me.all_options(north="free_slip", ramp=True, scalar=False,
+                               viscosity="constant", density="constant",
+                               x_spacing="uniform", y_spacing="uniform", south="no_slip",
+                               east="no_slip", west="no_slip")) == [
+        me.Options(north="free_slip")]
+    assert list(me.all_options(density="scalar", scalar=False)) == []
 
 
 def test_periodic_sides_come_in_opposite_pairs():
@@ -397,7 +424,7 @@ def test_the_strain_rate_appears_only_where_the_viscosity_follows_it():
 
 
 def test_a_viscosity_model_leaves_out_the_reynolds_number():
-    for options in viscous_setups():
+    for options in model_setups():
         if options.viscosity == "constant":
             continue
         found = {symbol.tex for symbol in me.symbols(options)}
@@ -427,6 +454,74 @@ def test_the_assumptions_follow_the_viscosity():
     assert any("regularized" in text for text in me.assumptions(me.Options(viscosity="bingham")))
     assert me.assumptions(me.Options(viscosity="carreau", scalar=True, buoyancy=True))[0] == \
         "The fluid is incompressible."
+
+
+# ── the grid ─────────────────────────────────────────────────────────────────
+
+def test_stretched_cells_only_add_the_grid():
+    for options in covering():
+        if (options.x_spacing, options.y_spacing) != ("uniform", "uniform"):
+            continue
+        uniform = me.sections(options)
+        for x, y in (("west", "uniform"), ("uniform", "mapped"), ("both", "north")):
+            stretched = me.sections(replace(options, x_spacing=x, y_spacing=y))
+            assert stretched[:-1] == uniform and stretched[-1].title == "Grid"
+    assert "Grid" not in [found.title for found in me.sections(me.Options())]
+
+
+@pytest.mark.parametrize("d, spacing, maps", [
+    ("x", "both", [r"s_x(\xi) = \frac{1}{2} \left(1 + \frac{\tanh(\beta_x (2 \xi - 1))}"
+                   r"{\tanh \beta_x}\right)"]),
+    # Toward the low side the map is steepest at the high side, where the cells are widest
+    ("x", "west", [r"s_x(\xi) = 1 + \frac{\tanh(\beta_x (\xi - 1))}{\tanh \beta_x}"]),
+    ("x", "east", [r"s_x(\xi) = \frac{\tanh(\beta_x \xi)}{\tanh \beta_x}"]),
+    ("y", "south", [r"s_y(\xi) = 1 + \frac{\tanh(\beta_y (\xi - 1))}{\tanh \beta_y}"]),
+    ("y", "north", [r"s_y(\xi) = \frac{\tanh(\beta_y \xi)}{\tanh \beta_y}"]),
+    ("y", "mapped", []),
+])
+def test_each_spacing_lays_out_the_faces_by_its_map(d, spacing, maps):
+    grid = section(me.Options(**{f"{d}_spacing": spacing}), "Grid")
+    faces = (rf"{d}_i = L_{d}\, s_{d}\left(\frac{{i - 1}}{{N_{d}}}\right), "
+             rf"\quad i = 1, \ldots, N_{d} + 1")
+    other = "y" if d == "x" else "x"
+    uniform = (rf"{other}_i = L_{other}\, \frac{{i - 1}}{{N_{other}}}, "
+               rf"\quad i = 1, \ldots, N_{other} + 1")
+    expected = [faces, *maps]
+    assert list(grid.equations) == (expected + [uniform] if d == "x" else [uniform] + expected)
+
+
+def test_the_grid_names_the_spacings_it_uses():
+    grid = section(me.Options(x_spacing="west", y_spacing="mapped"), "Grid")
+    assert ("along $x$ by `ClusteredSpacing(β; toward = :west)` and along $y$ by "
+            "`MappedSpacing(s)`" in grid.text)
+    references = {symbol.tex: symbol.julia for symbol in grid.symbols}
+    assert references == {r"\xi": "", "x_i": "IncompressibleCFD.cell_faces",
+                          "y_i": "IncompressibleCFD.cell_faces", "N_x": "MAC2.Nx",
+                          "N_y": "MAC2.Ny", "L_x": "LidDrivenCavity:Lx",
+                          "L_y": "LidDrivenCavity:Ly", r"s_x(\xi)": "MAC2:x",
+                          r"s_y(\xi)": "MAC2:y", r"\beta_x": "ClusteredSpacing.β"}
+    assert "along $x$ by `UniformSpacing()`" in section(me.Options(y_spacing="both"), "Grid").text
+    mapped = section(me.Options(x_spacing="mapped"), "Grid")
+    assert r"\xi" not in {symbol.tex for symbol in mapped.symbols}
+
+
+def test_one_sided_cells_across_periodic_sides_are_flagged():
+    flagged = section(me.normalise(me.Options(east="periodic", x_spacing="east")), "Grid")
+    assert "where the widths jump along $x$, the TVD limiters clip" in flagged.after
+    matched = section(me.normalise(me.Options(east="periodic", x_spacing="both")), "Grid")
+    assert "TVD" not in matched.after
+
+
+@pytest.mark.parametrize("options, text", [
+    (me.Options(x_spacing="west", y_spacing="mapped"),
+     " Its cells are clustered toward the west side along $x$ and laid out by a map of "
+     "one's own along $y$."),
+    (me.Options(y_spacing="both"),
+     " Its cells are uniform along $x$ and clustered toward both sides along $y$."),
+])
+def test_the_summary_names_stretched_cells(options, text):
+    assert me.summary(options).endswith(text)
+    assert "cells" not in me.summary(me.Options())
 
 
 # ── the density ──────────────────────────────────────────────────────────────

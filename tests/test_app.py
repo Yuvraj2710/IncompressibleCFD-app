@@ -142,10 +142,10 @@ def test_periodic_sides_come_in_opposite_pairs_in_the_sidebar():
 def test_the_ramp_shows_only_with_the_lid():
     at = equations_page()
     assert options_shown(at) == {"south", "east", "north", "west", "ramp", "viscosity", "density",
-                                 "scalar"}
+                                 "scalar", "x_spacing", "y_spacing"}
     choose(at, "north", "free_slip")
     assert options_shown(at) == {"south", "east", "north", "west", "viscosity", "density",
-                                 "scalar"}
+                                 "scalar", "x_spacing", "y_spacing"}
 
 
 SCALAR_OPTIONS = {"scalar_south", "scalar_east", "scalar_north", "scalar_west", "source",
@@ -195,6 +195,16 @@ def test_the_density_follows_the_scalar_where_it_does_not_push():
     at.sidebar.toggle(key="option_buoyancy").set_value(True).run()
     density = at.sidebar.selectbox(key="option_density")
     assert density.value == "constant" and density.disabled
+
+
+def test_stretched_cells_add_the_grid():
+    at = choose(equations_page(), "x_spacing", "west")
+    choose(at, "y_spacing", "mapped")
+    assert not at.exception
+    options = me.Options(x_spacing="west", y_spacing="mapped")
+    assert equations(at) == expected_equations(options)
+    assert [subheader.value for subheader in at.main.subheader][-1] == "Grid"
+    assert at.query_params["x_spacing"] == "west"
 
 
 def test_a_scalar_setup_opens_from_its_address():
