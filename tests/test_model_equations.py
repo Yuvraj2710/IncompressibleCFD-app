@@ -6,6 +6,7 @@ gets its condition, and each symbol names its Julia reference in a form the pack
 names can be checked against.
 """
 
+import json
 import re
 import shutil
 import subprocess
@@ -202,6 +203,54 @@ def test_a_viscosity_model_comes_back_from_its_address(model):
     options = me.Options(viscosity=model, scalar=True)
     assert me.to_query(options) == {"viscosity": model, "scalar": "yes"}
     assert me.normalise(me.Options(**me.from_query(me.to_query(options)))) == options
+
+
+def test_every_setup_comes_back_from_its_file():
+    for options in setups() + model_setups():
+        assert me.from_config(me.to_config(options)) == options
+
+
+def test_a_setup_file_names_every_choice():
+    found = json.loads(me.to_config(me.Options(east="outflow", west="inflow")))
+    assert found["kind"] == me.CONFIG_KIND and found["version"] == me.CONFIG_VERSION
+    assert list(found["setup"]) == list(me.OPTION_NAMES)
+    assert found["setup"]["east"] == "outflow" and found["setup"]["ramp"] is False
+    # A choice that does not apply is written at its default
+    assert json.loads(me.to_config(me.Options(north="free_slip", ramp=True)))["setup"]["ramp"] \
+        is False
+
+
+def test_a_setup_file_reads_as_bytes_and_with_choices_left_out():
+    text = json.dumps({"kind": me.CONFIG_KIND, "version": 1,
+                       "setup": {"north": "free_slip", "ramp": True, "scalar": True}})
+    assert me.from_config(text.encode()) == me.Options(north="free_slip", scalar=True)
+    # A choice the others rule out falls back as the sidebar has it
+    periodic = json.dumps({"kind": me.CONFIG_KIND, "version": 1,
+                           "setup": {"south": "periodic", "north": "no_slip"}})
+    assert me.from_config(periodic) == me.normalise(me.Options(south="periodic"))
+
+
+def config(**changes):
+    found = {"kind": me.CONFIG_KIND, "version": 1, "setup": {}}
+    found.update(changes)
+    return json.dumps(found)
+
+
+@pytest.mark.parametrize("text, message", [
+    ("{not json", "The file is not JSON"),
+    ("[1, 2]", "The file is not a setup file"),
+    (json.dumps({"version": 1, "setup": {}}), "The file is not a setup file"),
+    (config(version=2), "version 2"),
+    (config(setup=[]), 'no "setup"'),
+    (config(setup={"colour": "blue"}), "no choice called 'colour'"),
+    (config(setup={"ramp": "yes"}), "'ramp' is true or false"),
+    (config(setup={"east": "lid"}), "'east' is one of 'no_slip'"),
+    (config(setup={"east": ["outflow"]}), "'east' is one of"),
+    (b"\xff\xfe", "The file is not JSON"),
+])
+def test_a_file_that_is_not_a_setup_says_what_is_wrong(text, message):
+    with pytest.raises(ValueError, match=re.escape(message)):
+        me.from_config(text)
 
 
 def test_the_default_setup_has_an_address_without_a_query():

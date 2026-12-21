@@ -10,6 +10,7 @@ latex_document() and pdf_document() turn them into the downloads.
 from __future__ import annotations
 
 import io
+import json
 import logging
 import re
 from dataclasses import dataclass, fields, replace
@@ -230,6 +231,53 @@ def from_query(query: dict[str, str]) -> dict:
         elif value in _ALL_VALUES[name]:
             found[name] = value
     return found
+
+
+# ── the setup in a file ──────────────────────────────────────────────────────
+
+#: What a setup file says it is, and the version of its layout.
+CONFIG_KIND = "IncompressibleCFD model equations setup"
+CONFIG_VERSION = 1
+
+
+def to_config(options: Options) -> str:
+    """The setup as a JSON file: every choice by name, those that do not apply at their
+    defaults, so that the file names the setup whatever the page's defaults become."""
+    options = normalise(options)
+    return json.dumps({"kind": CONFIG_KIND, "version": CONFIG_VERSION,
+                       "setup": {name: getattr(options, name) for name in OPTION_NAMES}},
+                      indent=2, ensure_ascii=False) + "\n"
+
+
+def from_config(text: str | bytes) -> Options:
+    """The setup a JSON file names, as the page offers it. Unlike an address, which opens
+    what it can, a file that is not a setup file, or names a choice the page does not
+    have, raises a ValueError that says what is wrong with it. A choice the file leaves
+    out takes its default, and one ruled out by the others falls back as the sidebar has it.
+    """
+    try:
+        found = json.loads(text)
+    except (ValueError, UnicodeDecodeError) as error:
+        raise ValueError(f"The file is not JSON: {error}.") from None
+    if not isinstance(found, dict) or found.get("kind") != CONFIG_KIND:
+        raise ValueError(f'The file is not a setup file: it should say "kind": "{CONFIG_KIND}".')
+    if found.get("version") != CONFIG_VERSION:
+        raise ValueError(f"The file is a setup file of version {found.get('version')!r}; "
+                         f"the page reads version {CONFIG_VERSION}.")
+    setup = found.get("setup")
+    if not isinstance(setup, dict):
+        raise ValueError('The file has no "setup" of choices.')
+    unknown = sorted(set(setup) - set(OPTION_NAMES))
+    if unknown:
+        raise ValueError("The page has no choice called " + ", ".join(map(repr, unknown)) + ".")
+    for name, value in setup.items():
+        if isinstance(getattr(Options(), name), bool):
+            if not isinstance(value, bool):
+                raise ValueError(f"The choice {name!r} is true or false, not {value!r}.")
+        elif not isinstance(value, str) or value not in _ALL_VALUES[name]:
+            raise ValueError(f"The choice {name!r} is one of "
+                             + ", ".join(map(repr, _ALL_VALUES[name])) + f", not {value!r}.")
+    return normalise(Options(**setup))
 
 
 def all_options(**fixed) -> Iterator[Options]:
