@@ -21,8 +21,9 @@ for (file, entry) in sort(collect(manifest); by = first)
         fail("$file: written by the package's version $(entry["package_version"]), not $(package_version())")
     isfile(joinpath(data, file)) || fail("$file: missing")
 end
+# The API's dump (julia/dump_api.jl) lives in data/ too, and is checked on its own
 for file in readdir(data)
-    file == MANIFEST || haskey(manifest, file) || fail("$file: in no script's results")
+    file in (MANIFEST, "api.json") || haskey(manifest, file) || fail("$file: in no script's results")
 end
 for script in scripts()
     any(entry["script"] == script for entry in values(manifest)) || fail("$script: no results")
