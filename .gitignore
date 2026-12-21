@@ -16,3 +16,6 @@ site/
 coverage.xml
 htmlcov/
 build_info.py
+
+# The Julia project resolves the package at its newest master commit each time
+julia/Manifest.toml

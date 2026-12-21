@@ -1,0 +1,10 @@
+# The app's Julia project: the package, followed at its master branch, which the app
+# documents. Without a Manifest.toml in git, each instantiate takes the newest commit.
+[deps]
+IncompressibleCFD = "dd2251d0-93a7-489a-a68a-c691db4cf20f"
+
+[sources]
+IncompressibleCFD = {url = "https://github.com/Yuvraj2710/IncompressibleCFD", rev = "master"}
+
+[compat]
+julia = "1.11"
