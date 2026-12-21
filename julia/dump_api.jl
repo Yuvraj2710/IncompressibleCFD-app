@@ -99,9 +99,12 @@ function signature(name, m::Method)
     return string(name, "(", join(arguments, ", "), isempty(keywords) ? "" : "; " * join(keywords, ", "), ")")
 end
 
+# Whether a line defines the name: a type's default constructors have the line of its first field.
+defines(file, line, name) = isfile(file) && occursin(Regex("\\b$(name)\\b"), lines_of(file)[line])
+
 function methods_of(name, value)
     found = [(; signature = signature(name, m), keywords = sort(string.(Base.kwarg_decl(m))),
-              doc = comment_above(string(m.file), m.line))
+              doc = defines(string(m.file), m.line, name) ? comment_above(string(m.file), m.line) : "")
              for m in methods(value) if ours(m)]
     return sort(unique(found); by = m -> m.signature)
 end
