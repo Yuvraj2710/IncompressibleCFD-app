@@ -1,0 +1,64 @@
+# Changelog
+
+All notable changes to the app are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Each pull request adds its changes under Unreleased. A release is a pull request that moves
+those entries under a heading for the new version, with the date.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-21
+
+First release: the app of IncompressibleCFD.jl 0.6.0, which runs in the browser at
+https://yuvraj2710.github.io/IncompressibleCFD-app/. It sets out the equations the package
+solves for a setup of one's own, with the Julia script that runs it, the package's API, its
+verification and its validation; where the app runs locally, it runs the setup too.
+
+### Added
+
+- The **Getting started** page: what the package solves, and how to install and run it.
+- The **Model equations** page: the equations the package solves for a setup picked in the
+  sidebar, a lid-driven cavity with a condition on each side (a wall at rest, moving or
+  free-slip, periodic, an inflow or an outflow), of a constant viscosity or one prescribed, of
+  a power-law fluid, a Bingham plastic or a Carreau fluid, of a constant density, one prescribed
+  or one the scalar carries, that may carry a scalar, passive or buoyant, on uniform or
+  stretched cells, discretized by MAC2, with central, blended or TVD-limited convection, by MAC4
+  or by the DGSEM, and stepped in time by Euler, AB2, RK3 or RK3CN. Each symbol comes with its
+  Julia keyword, field or method. The page starts from an example setup, the setup of its
+  address, which it shares as a link, or a JSON file it saves; it downloads the equations as
+  LaTeX or as a PDF that the browser makes, and the Julia script that runs the setup.
+- The **API reference**: each name the package exports, with its documentation, the signatures
+  and keywords of its methods and a type's fields, which it searches; each Julia name of the
+  model equations' symbols opens its entry.
+- The **Verification** page: the observed orders of MAC2, MAC4 and the DGSEM in space, and of
+  each time scheme on each of them, against the package's manufactured solutions, and of MAC2
+  and the DGSEM on seven flows with exact solutions, with the errors in L∞.
+- The validation gallery. The **Lid-driven cavity** against Ghia, Ghia & Shin (1982) at
+  Re = 100 and Botella & Peyret (1998) at Re = 1000; the **Backward-facing step** of Gartling
+  (1990) at Re = 800, on MAC2 and the DGSEM, against his and three independent studies and
+  Erturk's (2008) profiles; **Natural and mixed convection**: the differentially heated cavity
+  against de Vahl Davis (1983), Hortmann et al. (1990) and Le Quéré (1991), the onset of
+  Rayleigh–Bénard convection against the linear theory, the box heated from below against
+  Ouertatani et al. (2008), the cavity with a hot lid against Iwatsu et al. (1993) and two later
+  studies, and the 8:1 tall cavity against Christon, Gresho & Sutton (2002); **Non-Newtonian
+  fluids**: a Bingham plastic against Syrakos, Georgiou & Alexandrou (2013, 2014), and power-law
+  fluids against Neofytou (2005) and Li et al. (2014).
+- The **Run a simulation** page, where the app runs locally: it runs the setup of the model
+  equations page with the package through juliacall (`requirements-local.txt`), on a coarse
+  grid, and sets the cavity's centreline profiles against their references. The site leaves it
+  out.
+- A bug report or a new issue from the sidebar of every page; the bug report names the page,
+  the app's commit and the setup.
+- The site, which `build_site.py` builds to run the app in the browser with stlite, and which
+  a push to `main` publishes to GitHub Pages.
+- The precomputed results the gallery and the verification show, worked out by the app's Julia
+  project (`julia/`) with the package and recorded in `data/manifest.toml`. CI runs the fast
+  ones again and checks that every one is current. It checks too that each symbol's Julia
+  reference names something in the package, that the scripts of the example setups, and
+  enough others to hold every line a script may have, run on a coarse grid, and that the dump
+  of the package's API (`data/api.json`) is current.
+
+[Unreleased]: https://github.com/Yuvraj2710/IncompressibleCFD-app/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Yuvraj2710/IncompressibleCFD-app/releases/tag/v0.1.0
