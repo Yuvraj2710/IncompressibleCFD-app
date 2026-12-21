@@ -1,0 +1,160 @@
+"""The Julia script that runs a setup of the model equations page with IncompressibleCFD.jl.
+
+Like model_equations, nothing here imports Streamlit. script() writes the setup as the
+package builds it: a LidDrivenCavity, or a problem of its own that takes the cavity's
+values and sets other sides by extending IncompressibleCFD.boundary_conditions; the
+scalar, the viscosity and the density models that wrap it; MAC2 on its cells; and
+simulate with RK3CN. The values are examples to change: the page sets out the
+equations, not their values.
+"""
+
+from __future__ import annotations
+
+import model_equations as me
+
+#: The cells along each direction, even, as MAC2 needs.
+CELLS = 64
+#: A run to a steady state stops when the velocity's residual drops below this.
+TOLERANCE = "1e-6"
+
+#: The velocity of a plug inflow through each side, pointing into the rectangle.
+_INTO = {"south": "(0.0, 1.0)", "east": "(-1.0, 0.0)", "north": "(0.0, -1.0)",
+         "west": "(1.0, 0.0)"}
+#: The coordinate along each side, which the data of its condition take as s.
+_ALONG = {"south": "x", "north": "x", "east": "y", "west": "y"}
+
+_VISCOSITY_MODELS = {
+    "prescribed": "PrescribedViscosity((x, y, t) -> 0.01; bounds = (0.01, 0.01))",
+    "power_law": "PowerLaw(consistency = 0.01, index = 0.5, bounds = (1e-3, 0.1))",
+    "bingham": "Bingham(viscosity = 1e-3, yield_stress = 1e-2, regularization = 400)",
+    "carreau": "Carreau(zero_shear = 0.01, infinite_shear = 1e-3, time = 1.0, index = 0.5)",
+}
+_DENSITY_MODELS = {
+    "prescribed": "PrescribedDensity((x, y, t) -> 1.0; bounds = (1.0, 1.0))",
+    # The values of the scalars at a point, by name: here the one scalar, c
+    "scalar": "ScalarDensity(values -> 1.0 + values.c; bounds = (1.0, 2.0))",
+}
+
+
+def _side(o: me.Options, side: str) -> str:
+    """The velocity's condition on a side of a problem of one's own."""
+    condition = o.condition(side)
+    along = _ALONG[side]
+    if condition == "no_slip":
+        return "NoSlip()"
+    if condition == "moving" and side == "north":
+        return f"NoSlip(({along}, t) -> IncompressibleCFD.lid_speed(pb, t))"
+    if condition == "moving":
+        return f"NoSlip(({along}, t) -> 1.0)"
+    if condition == "free_slip":
+        return "FreeSlip()"
+    if condition == "periodic":
+        return "Periodic()"
+    if condition == "outflow":
+        return "Outflow()"
+    # Without an outflow the inflows must carry no net flow, so these carry none
+    has_outflow = any(o.condition(other) == "outflow" for other in me.SIDES)
+    return f"Inflow(({along}, t) -> {_INTO[side] if has_outflow else '(0.0, 0.0)'})"
+
+
+def _scalar_side(o: me.Options, side: str) -> str:
+    condition = o.scalar_condition(side)
+    return {"dirichlet": "Dirichlet(0.0)", "neumann": "Neumann()",
+            "periodic": "Periodic()"}[condition]
+
+
+def _spacing(o: me.Options, direction: str) -> str:
+    spacing = getattr(o, f"{direction}_spacing")
+    if spacing == "both":
+        return "ClusteredSpacing(1.5)"
+    if spacing == "mapped":
+        # Cells 0.85 times as wide as uniform ones at the ends, 1.15 times in the middle
+        return "MappedSpacing(ξ -> ξ - 0.15 * sin(2π * ξ) / 2π)"
+    return f"ClusteredSpacing(2.0; toward = :{spacing})"
+
+
+def _cavity(o: me.Options) -> str:
+    tramp = "1.0" if o.ramp else "0.0"
+    return f"LidDrivenCavity(Re = 100.0, ulid = 1.0, tramp = {tramp}, Lx = 1.0, Ly = 1.0)"
+
+
+def _problem(o: me.Options) -> list[str]:
+    """The lines that build the problem pb, wrapped by its scalar and models."""
+    if o.cavity_walls:
+        lines = ["# The cavity: Re, the lid speed ulid, its ramp time tramp and the size Lx × Ly",
+                 f"pb = {_cavity(o)}"]
+    else:
+        lines = [
+            "# A problem of its own: the cavity's Re, ulid, tramp, Lx and Ly, with other sides",
+            "struct Setup <: Problem",
+            "    cavity::LidDrivenCavity",
+            "end",
+            "for f in (:domain, :viscosity, :velocity_scale, :ramp_time)",
+            "    @eval IncompressibleCFD.$f(pb::Setup) = IncompressibleCFD.$f(pb.cavity)",
+            "end",
+            "IncompressibleCFD.lid_speed(pb::Setup, t) = IncompressibleCFD.lid_speed(pb.cavity, t)",
+            "IncompressibleCFD.boundary_conditions(pb::Setup) = (",
+            *[f"    {side} = {_side(o, side)}," for side in me.SIDES],
+            ")",
+            f"pb = Setup({_cavity(o)})",
+        ]
+    if o.scalar:
+        sides = [f"{side} = {_scalar_side(o, side)}" for side in me.SIDES]
+        keywords = ["diffusivity = 0.01",
+                    "bcs = (" + ", ".join(sides[:2]) + ",\n                  "
+                    + ", ".join(sides[2:]) + ")"]
+        if o.source:
+            keywords.append("source = (x, y, t) -> 0.0")
+        if o.initial:
+            keywords.append("initial = (x, y) -> 0.0")
+        if o.buoyancy:
+            keywords.append("buoyancy = Buoyancy(expansion = 1.0, gravity = (0.0, -1.0), "
+                            "reference = 0.0)")
+        lines += ["", "# The scalar c, which the flow carries",
+                  "c = Scalar(" + (",\n           ".join(keywords)) + ")",
+                  "pb = WithScalars(pb, (; c))"]
+    if o.viscosity != "constant":
+        lines += ["", "# The viscosity, which Re no longer sets",
+                  f"pb = WithViscosity(pb, {_VISCOSITY_MODELS[o.viscosity]})"]
+    if o.density != "constant":
+        lines += ["", "# The density, relative to the reference density",
+                  f"pb = WithDensity(pb, {_DENSITY_MODELS[o.density]})"]
+    return lines
+
+
+def _discretization(o: me.Options) -> str:
+    spacings = [f"{d} = {_spacing(o, d)}" for d in ("x", "y")
+                if getattr(o, f"{d}_spacing") != "uniform"]
+    cells = f"MAC2({CELLS}, {CELLS}"
+    return cells + ("; " + ",\n            ".join(spacings) if spacings else "") + ")"
+
+
+def script(options: me.Options) -> str:
+    """The Julia script of a setup: build it, run it to a steady state, report the run."""
+    o = me.normalise(options)
+    lines = [
+        "# " + line for line in _wrap(me.summary(o).replace("$", ""), 90)
+    ] + [
+        "# The values are examples to change. The model equations page of the",
+        "# IncompressibleCFD app sets out the equations this script solves.",
+        "using IncompressibleCFD",
+        "",
+        *_problem(o),
+        "",
+        f"disc = {_discretization(o)}",
+        "# To a steady state, or up to a time with tend = … in place of tol",
+        f"s = simulate(pb, disc, RK3CN(); tol = {TOLERANCE})",
+        'println("steps: ", s.iters, ", time: ", s.t, ", max |div u|: ", s.divmax)',
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _wrap(text: str, width: int) -> list[str]:
+    lines, line = [], ""
+    for word in text.split():
+        if line and len(line) + 1 + len(word) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = f"{line} {word}" if line else word
+    return lines + [line] if line else lines

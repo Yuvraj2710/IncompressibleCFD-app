@@ -1,0 +1,158 @@
+"""The Julia script of each setup, checked without Julia, and parsed by Julia where it is
+installed."""
+
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+APP = Path(__file__).resolve().parent.parent
+if str(APP) not in sys.path:
+    sys.path.insert(0, str(APP))
+
+import julia_script as js
+import model_equations as me
+from test_model_equations import covering
+
+
+def balanced(code):
+    """Whether the brackets of code pair up, outside strings."""
+    pairs, stack = {")": "(", "]": "[", "}": "{"}, []
+    for char in re.sub(r'"[^"]*"', '""', code):
+        if char in "([{":
+            stack.append(char)
+        elif char in pairs and (not stack or stack.pop() != pairs[char]):
+            return False
+    return not stack
+
+
+def side_of_setup(code, side):
+    """The velocity's condition on a side, as the problem of its own sets it."""
+    return re.search(rf"^    {side} = (.*),$", code, flags=re.M).group(1)
+
+
+def test_every_setup_has_a_script_that_builds_it_and_runs_it():
+    # The covering setups have every flow, and every kind of scalar, model and spacing
+    for options in covering():
+        code = js.script(options)
+        assert code.startswith("# ") and code.endswith("\n")
+        assert "using IncompressibleCFD\n" in code
+        assert "s = simulate(pb, disc, RK3CN(); tol = 1e-6)" in code
+        assert ("struct Setup <: Problem" in code) == (not options.cavity_walls)
+        assert ("WithScalars(pb, (; c))" in code) == options.scalar
+
+
+def test_each_script_is_well_formed():
+    for options in covering():
+        code = js.script(options)
+        assert balanced(code), options
+        assert all(len(line) <= 100 for line in code.splitlines()), options
+        # The summary's TeX loses its dollars in the comments
+        assert not any("$" in line for line in code.splitlines() if line.startswith("#"))
+
+
+def test_the_script_opens_with_the_summary():
+    options = me.Options(east="outflow", west="inflow", north="no_slip")
+    head = js.script(options).split("# The values", 1)[0]
+    assert " ".join(line.removeprefix("# ") for line in head.splitlines()) == me.summary(options)
+
+
+def test_the_cavity_is_a_lid_driven_cavity():
+    code = js.script(me.Options())
+    assert "pb = LidDrivenCavity(Re = 100.0, ulid = 1.0, tramp = 0.0, Lx = 1.0, Ly = 1.0)" in code
+    assert "tramp = 1.0" in js.script(me.Options(ramp=True))
+    assert "disc = MAC2(64, 64)\n" in code
+
+
+@pytest.mark.parametrize("side, condition, expected", [
+    ("south", "no_slip", "NoSlip()"),
+    ("north", "moving", "NoSlip((x, t) -> IncompressibleCFD.lid_speed(pb, t))"),
+    ("south", "moving", "NoSlip((x, t) -> 1.0)"),
+    ("east", "moving", "NoSlip((y, t) -> 1.0)"),
+    ("north", "free_slip", "FreeSlip()"),
+    ("east", "outflow", "Outflow()"),
+])
+def test_each_side_of_a_problem_of_its_own_takes_its_condition(side, condition, expected):
+    options = me.Options(**{side: condition, "west": "free_slip"})
+    assert side_of_setup(js.script(options), side) == expected
+
+
+def test_periodic_sides_are_periodic_in_pairs():
+    code = js.script(me.normalise(me.Options(south="periodic", east="periodic")))
+    assert [side_of_setup(code, side) for side in me.SIDES] == ["Periodic()"] * 4
+
+
+def test_inflows_point_into_the_rectangle_and_carry_nothing_without_an_outflow():
+    through = js.script(me.Options(east="outflow", west="inflow", north="inflow"))
+    assert side_of_setup(through, "west") == "Inflow((y, t) -> (1.0, 0.0))"
+    assert side_of_setup(through, "north") == "Inflow((x, t) -> (0.0, -1.0))"
+    closed = js.script(me.Options(west="inflow"))
+    assert side_of_setup(closed, "west") == "Inflow((y, t) -> (0.0, 0.0))"
+
+
+def test_a_problem_of_its_own_takes_the_values_of_the_cavity():
+    code = js.script(me.Options(north="free_slip"))
+    assert "pb = Setup(LidDrivenCavity(Re = 100.0" in code
+    for method in (":domain", ":viscosity", ":velocity_scale", ":ramp_time"):
+        assert method in code
+    assert "IncompressibleCFD.lid_speed(pb::Setup, t)" in code
+
+
+def test_the_scalar_takes_its_conditions_and_its_options():
+    options = me.Options(scalar=True, scalar_east="neumann", source=True, initial=True,
+                         buoyancy=True)
+    code = js.script(options)
+    assert ("bcs = (south = Dirichlet(0.0), east = Neumann(),\n"
+            "                  north = Dirichlet(0.0), west = Dirichlet(0.0))") in code
+    assert "source = (x, y, t) -> 0.0" in code
+    assert "initial = (x, y) -> 0.0" in code
+    assert "buoyancy = Buoyancy(expansion = 1.0, gravity = (0.0, -1.0), reference = 0.0)" in code
+    plain = js.script(me.Options(scalar=True))
+    assert not any(word in plain for word in ("source =", "initial =", "buoyancy ="))
+    periodic = js.script(me.normalise(me.Options(east="periodic", scalar=True)))
+    assert "east = Periodic(),\n                  north = Dirichlet(0.0), west = Periodic()" \
+        in periodic
+
+
+@pytest.mark.parametrize("model, constructor", [
+    ("prescribed", "PrescribedViscosity("), ("power_law", "PowerLaw("),
+    ("bingham", "Bingham("), ("carreau", "Carreau("),
+])
+def test_each_viscosity_model_wraps_the_problem(model, constructor):
+    assert f"pb = WithViscosity(pb, {constructor}" in js.script(me.Options(viscosity=model))
+
+
+@pytest.mark.parametrize("model, constructor", [
+    ("prescribed", "PrescribedDensity("), ("scalar", "ScalarDensity(values -> 1.0 + values.c"),
+])
+def test_each_density_model_wraps_the_problem_after_the_scalar(model, constructor):
+    code = js.script(me.Options(scalar=True, density=model, viscosity="bingham"))
+    density = code.index(f"pb = WithDensity(pb, {constructor}")
+    assert code.index("pb = WithScalars(") < code.index("pb = WithViscosity(") < density
+
+
+@pytest.mark.parametrize("x, y, expected", [
+    ("both", "uniform", "MAC2(64, 64; x = ClusteredSpacing(1.5))"),
+    ("west", "north", "MAC2(64, 64; x = ClusteredSpacing(2.0; toward = :west),\n"
+                      "            y = ClusteredSpacing(2.0; toward = :north))"),
+    ("uniform", "mapped", "MAC2(64, 64; y = MappedSpacing(ξ -> ξ - 0.15 * sin(2π * ξ) / 2π))"),
+])
+def test_the_discretization_lays_out_the_cells(x, y, expected):
+    assert f"disc = {expected}\n" in js.script(me.Options(x_spacing=x, y_spacing=y))
+
+
+@pytest.mark.skipif(shutil.which("julia") is None, reason="Julia is not installed")
+def test_julia_parses_every_distinct_script(tmp_path):
+    scripts = sorted(set(js.script(options) for options in covering()))
+    for number, code in enumerate(scripts):
+        (tmp_path / f"{number:05}.jl").write_text(code)
+    parse = ('for f in readdir(ARGS[1]; join = true); e = Meta.parseall(read(f, String)); '
+             'any(x -> x isa Expr && x.head in (:error, :incomplete), e.args) && '
+             'println("unparsed ", f); end')
+    found = subprocess.run(["julia", "--startup-file=no", "-e", parse, str(tmp_path)],
+                           capture_output=True, text=True, timeout=600)
+    assert found.returncode == 0, found.stderr
+    assert found.stdout == ""
