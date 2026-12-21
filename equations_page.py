@@ -91,10 +91,26 @@ def _load_example() -> None:
     visitor has since changed."""
     st.session_state["setup"] = asdict(me.EXAMPLES[st.session_state["example"]])
     st.session_state["example"] = None
+    st.session_state.pop("file_error", None)
+
+
+def _open_file(key: str) -> None:
+    """Start from the setup a file names, or say what is wrong with it. A new key for the
+    uploader then clears it: it names no setup the visitor has since changed."""
+    upload = st.session_state[key]
+    if upload is None:
+        return
+    try:
+        st.session_state["setup"] = asdict(me.from_config(upload.getvalue()))
+        st.session_state.pop("file_error", None)
+    except ValueError as error:
+        st.session_state["file_error"] = f"{upload.name}: {error}"
+    st.session_state["uploads"] = st.session_state.get("uploads", 0) + 1
 
 
 def _reset() -> None:
     st.session_state["setup"] = {}
+    st.session_state.pop("file_error", None)
 
 
 def start_from() -> None:
@@ -102,6 +118,12 @@ def start_from() -> None:
     st.sidebar.selectbox("Start from an example", list(me.EXAMPLES), index=None,
                          placeholder="Pick an example setup", key="example",
                          on_change=_load_example)
+    key = f"setup_file_{st.session_state.get('uploads', 0)}"
+    st.sidebar.file_uploader("Open a setup file", type="json", key=key,
+                             on_change=_open_file, args=(key,),
+                             help="A setup saved from this page with \"Setup as JSON\".")
+    if "file_error" in st.session_state:
+        st.sidebar.error(st.session_state["file_error"], icon=":material/error:")
     current = me.normalise(me.Options(**st.session_state["setup"]))
     st.sidebar.button("Reset to defaults", icon=":material/restart_alt:", key="reset_setup",
                       on_click=_reset, disabled=current == me.Options(), width="stretch")
@@ -187,6 +209,9 @@ with st.container(horizontal=True, vertical_alignment="center"):
                        file_name="model_equations.tex", mime="application/x-tex",
                        icon=":material/download:", key="download_tex")
     pdf_download(options)
+    st.download_button("Setup as JSON", me.to_config(options), file_name="setup.json",
+                       mime="application/json", icon=":material/data_object:",
+                       key="download_json")
     st.download_button("Julia script", js.script(options), file_name="setup.jl",
                        mime="text/x-julia", icon=":material/code:", key="download_jl")
 
