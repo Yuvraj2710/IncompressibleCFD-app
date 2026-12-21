@@ -83,6 +83,11 @@ package_version = "0.6.0"
 script = "slow/step_re800.jl"
 sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee05"
 
+["exact_solutions.csv"]
+package_version = "0.6.0"
+script = "slow/exact_solutions.jl"
+sources_sha256 = "68ec0dad4994c5a1d17b58da8c67deddf8edb8e171ccda42f2de6872631209c5"
+
 ["ghia_re100_u.csv"]
 package_version = "0.6.0"
 script = "fast/cavity_re100.jl"
@@ -127,6 +132,16 @@ sources_sha256 = "ef22758be2b80591274f2e4e38d431a548d00a151d3abb31054bd96acc9219
 package_version = "0.6.0"
 script = "slow/mixed_convection.jl"
 sources_sha256 = "0b869f2ce57138e02663d96bf11f6b53c9212dcf424c64ce8f11f3482108b0a0"
+
+["mms_space.csv"]
+package_version = "0.6.0"
+script = "slow/mms_space.jl"
+sources_sha256 = "20930d79d26942aa4eb618eb4496928cb310aebc58fbc4cc22cddcfb6f3bd16d"
+
+["mms_time.csv"]
+package_version = "0.6.0"
+script = "slow/mms_time.jl"
+sources_sha256 = "6957a382c22bd2ac95bbf028471f9236e3558922bb60e8a505e98185466a2fd5"
 
 ["power_law.csv"]
 package_version = "0.6.0"
