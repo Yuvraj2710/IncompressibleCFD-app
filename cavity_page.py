@@ -11,64 +11,25 @@ import pandas as pd
 import streamlit as st
 
 import validation as va
-from charts import described
+from charts import GREY, ORANGE, TEAL, described, profile, provenance
 
 REPOSITORY = "https://github.com/Yuvraj2710/IncompressibleCFD"
-APP_REPOSITORY = "https://github.com/Yuvraj2710/IncompressibleCFD-app"
 EXAMPLE = f"{REPOSITORY}/tree/master/examples/lid_driven_cavity"
-
-#: The colours of the charts, which read on the light and the dark theme alike: the
-#: package's in a teal near the theme's, a reference's or a second curve's in orange, and
-#: a guide in grey.
-TEAL, ORANGE, GREY = "#1a9aa1", "#e07b39", "#8a9a9c"
 
 #: The deviation from a reference at Re = 100, which no grid brings lower: the
 #: accuracy of Ghia et al.'s table itself, as the package's example finds it.
 GHIA_PLATEAU = (5e-3, 9e-3)
 
 
-def provenance(name: str) -> None:
-    script, version = va.provenance(name)
-    st.caption(f"Worked out beforehand by [`{script}`]({APP_REPOSITORY}/blob/main/{script}) "
-               f"with IncompressibleCFD {version}.")
-
-
-def profile_chart(along: str, coordinate: list, values: list, reference: tuple, label: str,
-                  source: str, re: int) -> None:
-    """One centreline: the solution as a line, the reference's points on it."""
-    velocity, position = ("u", "y") if along == "u" else ("v", "x")
-    solution = pd.DataFrame({position: coordinate, velocity: values, "curve": label})
-    cited = source[:source.index(")") + 1]           # its authors and year
-    points = pd.DataFrame({position: reference[0], velocity: reference[1], "curve": cited})
-    curves = [label, cited]
-    colour = alt.Color("curve:N", title=None, sort=curves, legend=alt.Legend(orient="bottom"),
-                       scale=alt.Scale(domain=curves, range=[TEAL, ORANGE]))
-    tooltip = [alt.Tooltip(f"{position}:Q", format=".4g"), alt.Tooltip(f"{velocity}:Q", format=".4g")]
-    if along == "u":     # u along the vertical centreline: y up the page
-        x, y = alt.X("u:Q", title="u"), alt.Y("y:Q", title="y")
-    else:
-        x, y = alt.X("x:Q", title="x"), alt.Y("v:Q", title="v")
-    # The line joins the points in order along the centreline
-    chart = (alt.Chart(solution).mark_line().encode(x=x, y=y, color=colour,
-                                                    order=f"{position}:Q")
-             + alt.Chart(points).mark_point(filled=True, size=50, opacity=1).encode(
-                 x=x, y=y, color=colour, tooltip=tooltip))
-    where = "x = 0.5" if along == "u" else "y = 0.5"
-    summary = (f"{velocity} along {where} at Re = {re}: {label}, a line through "
-               f"{len(coordinate)} points, and the {len(reference[0])} points of {source}.")
-    table = pd.concat([solution, points]).rename(columns={"curve": "Curve"})
-    described(chart.properties(title=f"{velocity} along {where}"), summary, table)
-
-
 def profiles(re: int, label: str) -> None:
     found = va.cavity_profiles(re)
     left, right = st.columns(2)
     with left:
-        profile_chart("u", found.y, found.u, (found.reference_y, found.reference_u), label,
-                      found.source, re)
+        profile("u", "y", (found.y, found.u), (found.reference_y, found.reference_u), label,
+                found.source, f"x = 0.5 at Re = {re}", upright=True)
     with right:
-        profile_chart("v", found.x, found.v, (found.reference_x, found.reference_v), label,
-                      found.source, re)
+        profile("v", "x", (found.x, found.v), (found.reference_x, found.reference_v), label,
+                found.source, f"y = 0.5 at Re = {re}", upright=False)
 
 
 st.title("Lid-driven cavity")
