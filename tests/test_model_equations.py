@@ -1,9 +1,12 @@
 """The model equations, checked without Streamlit.
 
 model_equations.py turns a flow setup into its equations and a symbol table. These
-tests go through every setup the page offers.
+tests go through every setup the page offers: the equations are well formed, each side
+gets its condition, and each symbol names its Julia reference in a form the package's
+names can be checked against.
 """
 
+import re
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -20,6 +23,38 @@ import model_equations as me
 @lru_cache(maxsize=None)
 def setups():
     return tuple(me.all_options())
+
+
+@lru_cache(maxsize=None)
+def distinct_sections():
+    return tuple(dict.fromkeys(section for options in setups() for section in me.sections(options)))
+
+
+def distinct_symbols():
+    return tuple(dict.fromkeys(symbol for section in distinct_sections()
+                               for symbol in section.symbols))
+
+
+def balanced(tex):
+    """Whether the braces of tex pair up, and its \\left with \\right."""
+    depth = 0
+    for brace in re.findall(r"\\[{}]|[{}]", tex):
+        if brace in "{}":
+            depth += 1 if brace == "{" else -1
+            if depth < 0:
+                return False
+    return depth == 0 and tex.count(r"\left") == tex.count(r"\right")
+
+
+def inline_math(text):
+    """The $...$ pieces of a text, which has to pair its dollars and its backticks."""
+    assert text.count("$") % 2 == 0, text
+    assert text.count("`") % 2 == 0, text
+    return text.split("$")[1::2]
+
+
+def section(options, title):
+    return next(found for found in me.sections(options) if found.title == title)
 
 
 # ── the choices ──────────────────────────────────────────────────────────────
@@ -97,3 +132,205 @@ def test_each_example_is_a_distinct_setup_the_page_offers():
     examples = list(me.EXAMPLES.values())
     assert len(set(examples)) == len(examples)
     assert all(options in setups() for options in examples)
+
+
+# ── the equations ────────────────────────────────────────────────────────────
+
+def test_the_equations_are_well_formed():
+    for found in distinct_sections():
+        assert found.equations, found.title
+        for equation in found.equations:
+            assert balanced(equation), equation
+        for text in (found.text, found.after):
+            assert "[eq:" not in text, text
+            for piece in inline_math(text):
+                assert balanced(piece), piece
+    for symbol in distinct_symbols():
+        assert balanced(symbol.tex), symbol.tex
+        for piece in inline_math(symbol.meaning):
+            assert balanced(piece), piece
+
+
+def test_a_symbol_means_the_same_in_every_setup():
+    by_tex = {}
+    for symbol in distinct_symbols():
+        assert by_tex.setdefault(symbol.tex, symbol) == symbol, symbol.tex
+
+
+#: The forms of a Julia reference: a keyword, a field, a method of the package.
+JULIA = re.compile(r"[A-Za-z]\w*:\w+|[A-Z]\w*\.\w+|IncompressibleCFD\.\w+")
+
+
+def test_each_julia_reference_has_a_form_the_package_can_be_checked_against():
+    references = {symbol.julia for symbol in distinct_symbols() if symbol.julia}
+    assert all(JULIA.fullmatch(reference) for reference in references), references
+    assert {"LidDrivenCavity:Re", "LidDrivenCavity:ulid", "LidDrivenCavity:tramp",
+            "LidDrivenCavity:Lx", "LidDrivenCavity:Ly", "NoSlip.wall_velocity",
+            "Inflow.velocity"} <= references
+
+
+@pytest.mark.parametrize("reference, shown", [
+    ("LidDrivenCavity:Re", "LidDrivenCavity(Re = …)"),
+    ("NoSlip.wall_velocity", "NoSlip(wall_velocity)"),
+    ("IncompressibleCFD.viscosity", "IncompressibleCFD.viscosity"),
+])
+def test_a_julia_reference_reads_as_it_is_written_in_julia(reference, shown):
+    assert me.julia_name(reference) == shown
+
+
+def test_the_default_setup_is_the_cavity_with_its_lid():
+    titles = [found.title for found in me.sections(me.Options())]
+    assert titles == ["Mass and momentum", "Initial condition", "Boundary conditions", "Lid speed"]
+    walls = section(me.Options(), "Boundary conditions")
+    assert walls.equations[2].startswith("u = U(t), \\quad v = 0")
+    assert "the cavity's walls, which `LidDrivenCavity` has" in walls.text
+    assert section(me.Options(), "Lid speed").equations == (r"U(t) = U_{\mathrm{lid}}",)
+
+
+def test_each_side_gets_its_condition_where_it_lies():
+    where = {"south": "y = 0", "east": "x = L_x", "north": "y = L_y", "west": "x = 0"}
+    for options in setups():
+        equations = section(options, "Boundary conditions").equations
+        pairs = (options.south == "periodic") + (options.east == "periodic")
+        assert len(equations) == 4 - pairs
+        for side in me.SIDES:
+            at = [equation for equation in equations if equation.endswith(where[side])]
+            assert len(at) == (options.condition(side) != "periodic"), (options, side)
+
+
+@pytest.mark.parametrize("condition, side, expected", [
+    ("no_slip", "east", r"u = 0, \quad v = 0"),
+    ("moving", "east", r"u = 0, \quad v = U_{\mathrm{E}}(y, t)"),
+    ("moving", "south", r"u = U_{\mathrm{S}}(x, t), \quad v = 0"),
+    ("free_slip", "west", r"u = 0, \quad \frac{\partial v}{\partial x} = 0"),
+    ("free_slip", "north", r"\frac{\partial u}{\partial y} = 0, \quad v = 0"),
+    ("inflow", "west", r"(u, v) = \mathbf{g}_{\mathrm{W}}(y, t)"),
+    ("outflow", "east", r"\frac{\partial u}{\partial x} = 0, \quad "
+                        r"\frac{\partial v}{\partial x} = 0, \quad p = 0"),
+])
+def test_each_condition_holds_the_velocity_as_the_package_does(condition, side, expected):
+    options = me.normalise(me.Options(**{side: condition}))
+    assert any(equation.startswith(expected)
+               for equation in section(options, "Boundary conditions").equations)
+
+
+def test_a_periodic_pair_gives_one_equation_for_the_velocity_and_the_pressure():
+    options = me.Options(east="periodic", west="periodic")
+    assert (r"\mathbf{u}(0, y, t) = \mathbf{u}(L_x, y, t), \quad p(0, y, t) = p(L_x, y, t)"
+            in section(options, "Boundary conditions").equations)
+
+
+def test_the_pressure_is_fixed_by_an_outflow_or_only_up_to_a_constant():
+    for options in setups():
+        sides = {options.condition(side) for side in me.SIDES}
+        after = section(options, "Boundary conditions").after
+        assert ("holds $p = 0$" in after) == ("outflow" in sides)
+        assert ("up to a constant" in after) == ("outflow" not in sides)
+        assert ("no net flow" in after) == ("inflow" in sides and "outflow" not in sides)
+
+
+def test_sides_other_than_the_cavity_walls_name_the_method_that_sets_them():
+    for options in setups():
+        text = section(options, "Boundary conditions").text
+        assert ("IncompressibleCFD.boundary_conditions" in text) == (not options.cavity_walls)
+
+
+def test_the_lid_speed_follows_the_lid_and_its_ramp():
+    for options in setups():
+        titles = [found.title for found in me.sections(options)]
+        assert ("Lid speed" in titles) == options.lid
+        if options.lid:
+            (equation,) = section(options, "Lid speed").equations
+            assert ("t_{\\mathrm{r}}" in equation) == options.ramp
+    ramped = me.Options(ramp=True)
+    assert "LidDrivenCavity:tramp" in {symbol.julia for symbol in me.symbols(ramped)}
+    assert "equation (9)" in section(ramped, "Initial condition").text
+
+
+def test_varying_data_is_mentioned_only_for_the_conditions_that_have_it():
+    channel = section(me.Options(west="inflow", east="outflow"), "Boundary conditions").text
+    assert "`Inflow((s, t) -> (u, v))`" in channel and "NoSlip((s, t)" not in channel
+    layer = section(me.Options(south="moving"), "Boundary conditions").text
+    assert "`NoSlip((s, t) -> u)`" in layer and "Inflow((s, t)" not in layer
+    assert "may vary" not in section(me.Options(), "Boundary conditions").text
+
+
+# ── numbers and the symbol table ─────────────────────────────────────────────
+
+def test_the_equations_of_a_setup_count_from_one_in_page_order():
+    for options in me.EXAMPLES.values():
+        numbers = [n for _, found in me.numbered(options) for n in found]
+        assert numbers == list(range(1, len(numbers) + 1))
+
+
+def test_each_symbol_is_used_in_the_equations_of_the_sections_that_declare_it():
+    options = me.Options(ramp=True)
+    where = me.used_in(options)
+    assert where[r"U_{\mathrm{lid}}"] == [1, 2, 3, 9]
+    assert where["t"] == [1, 2, 3, 9]
+
+
+def test_equation_numbers_read_as_a_list_with_ranges():
+    assert me.numbers_text([1]) == "(1)"
+    assert me.numbers_text([2, 1]) == "(1), (2)"
+    assert me.numbers_text([1, 2, 3, 5, 7, 8, 9, 10]) == "(1)–(3), (5), (7)–(10)"
+
+
+def test_a_tagged_equation_ends_in_its_number():
+    assert me.tagged("u = 0", 4) == r"u = 0 \tag{4}"
+
+
+def test_the_symbol_table_has_a_row_of_four_cells_for_each_symbol():
+    for options in setups():
+        rows = me.symbol_table(options).splitlines()
+        found = me.symbols(options)
+        assert len(rows) == 2 + len(found)
+        for row, symbol in zip(rows[2:], found):
+            # A pipe in a cell would split it, so the table has none but between cells
+            assert row.count("|") == 5, row
+            assert row.startswith(f"| ${symbol.tex}$ |")
+
+
+# ── in words ─────────────────────────────────────────────────────────────────
+
+def test_the_summary_names_every_side():
+    for options in setups():
+        text = me.summary(options)
+        head = "A lid-driven cavity" if options.cavity_walls else "A flow in a rectangle"
+        assert text.startswith(head)
+        for side in me.SIDES:
+            if options.condition(side) != "periodic":
+                assert side in text, (options, text)
+        if options.east == "periodic":
+            assert "periodic along $x$" in text
+        if options.south == "periodic":
+            assert "$y$" in text
+
+
+@pytest.mark.parametrize("options, text", [
+    (me.Options(), "A lid-driven cavity, with walls at rest on the south, east and west sides "
+                   "and the lid sliding along the north side."),
+    (me.Options(ramp=True), "A lid-driven cavity, with walls at rest on the south, east and west "
+                            "sides and the lid sliding along the north side, sped up from rest."),
+    (me.Options(south="periodic", east="periodic"),
+     "A flow in a rectangle, with the sides periodic along $x$ and $y$."),
+])
+def test_the_summary_reads_as_a_sentence(options, text):
+    assert me.summary(options) == text
+
+
+def test_the_assumptions_follow_the_sides():
+    base = me.assumptions(me.Options())
+    assert "No side fixes the pressure, which is determined only up to a constant." in base
+    assert "The lid starts at full speed at once." in base
+    assert "The lid starts at full speed at once." not in me.assumptions(me.Options(ramp=True))
+    channel = me.assumptions(me.Options(west="inflow", east="outflow"))
+    assert not any("up to a constant" in text for text in channel)
+    closed = me.assumptions(me.Options(west="inflow"))
+    assert "The inflows carry no net flow into the rectangle." in closed
+    periodic = me.assumptions(me.Options(south="periodic", east="periodic"))
+    assert {"The flow repeats along $y$ with the period $L_y$.",
+            "The flow repeats along $x$ with the period $L_x$."} <= set(periodic)
+    for options in setups():
+        for text in me.assumptions(options):
+            inline_math(text)
