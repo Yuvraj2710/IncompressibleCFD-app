@@ -1,0 +1,59 @@
+name: Release
+
+# A release is a pull request that moves the entries under Unreleased in CHANGELOG.md to a
+# heading for the new version (see there). Once CI passes on main, this tags the commit vX.Y.Z,
+# for the newest version in CHANGELOG.md, and publishes its section as the release notes; while
+# that version is tagged already, it does nothing.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+# One at a time, so that two runs of CI that pass in quick succession release a version once
+concurrency:
+  group: release
+
+jobs:
+  release:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Tag and publish the newest version in CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          # the first heading "## [X.Y.Z] - date"
+          version=$(sed -n 's/^## \[\([0-9][0-9.]*\)\] - .*$/\1/p' CHANGELOG.md | head -n 1)
+          if [ -z "$version" ]; then
+            echo "CHANGELOG.md has no version yet"
+            exit 0
+          fi
+          tag="v$version"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "$tag is released already"
+            exit 0
+          fi
+          # the lines between the heading "## [$version] ..." and the next heading or link definition
+          awk -v heading="## [$version]" '
+            index($0, "## [") == 1 || (index($0, "[") == 1 && index($0, "]: ") > 0) {
+              if (found) exit
+              found = (index($0, heading) == 1)
+              next
+            }
+            found' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "CHANGELOG.md has no notes for $version"
+            exit 1
+          fi
+          gh release create "$tag" --target "$SHA" --title "$tag" --notes-file notes.md

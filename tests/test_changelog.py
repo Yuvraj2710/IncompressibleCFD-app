@@ -1,5 +1,5 @@
-"""The changelog: Unreleased, then each version, newest first, with its date, its notes and
-a link to its changes."""
+"""The changelog, which the Release workflow reads: Unreleased, then each version, newest
+first, with its date, its notes and a link to its changes."""
 
 import re
 from datetime import date

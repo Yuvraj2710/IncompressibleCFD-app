@@ -5,7 +5,9 @@ All notable changes to the app are listed here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Each pull request adds its changes under Unreleased. A release is a pull request that moves
-those entries under a heading for the new version, with the date.
+those entries under a heading for the new version, with the date. Once it is merged and CI
+passes on `main`, the Release workflow tags the commit and publishes the section as the
+release notes.
 
 ## [Unreleased]
 
