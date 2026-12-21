@@ -22,7 +22,7 @@ SIDEBAR = (
     ("Scalar", ("scalar", "scalar_south", "scalar_east", "scalar_north", "scalar_west",
                 "source", "initial", "buoyancy")),
     ("Fluid", ("viscosity", "density")),
-    ("Discretization", ("discretization",)),
+    ("Discretization", ("discretization", "time_scheme")),
     ("Grid", ("x_spacing", "y_spacing")),
 )
 LABELS = {
@@ -34,6 +34,7 @@ LABELS = {
     "viscosity": "Viscosity",
     "density": "Density",
     "discretization": "Discretization",
+    "time_scheme": "Time scheme",
     "x_spacing": "Cells along x",
     "y_spacing": "Cells along y",
     "scalar": "Carry a scalar",
@@ -60,6 +61,9 @@ HELP = {
     "discretization": "How the package discretizes the equations in space. MAC4 and the "
                       "DGSEM take fewer setups than MAC2: the page says when one is beyond "
                       "them.",
+    "time_scheme": "How the package steps the equations in time. `simulate` takes AB2 "
+                   "unless told otherwise; the page and its script take RK3CN, as the "
+                   "package's README does.",
     "x_spacing": "How MAC2 lays out its cells along x: uniform, or stretched to resolve a thin "
                  "layer with fewer cells. The equations do not change; the page adds the map "
                  "of the faces.",

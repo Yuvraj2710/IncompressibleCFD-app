@@ -63,6 +63,14 @@ DISCRETIZATIONS = {
     "mac4": "MAC4: staggered grid, fourth order",
     "dgsem": "DGSEM: spectral elements",
 }
+#: The package's time schemes. simulate's own default is AB2; the page and its script take
+#: RK3CN, as the package's README does.
+TIME_SCHEMES = {
+    "euler": "Euler: forward, first order",
+    "ab2": "AB2: Adams–Bashforth, second order",
+    "rk3": "RK3: Runge–Kutta, third order",
+    "rk3cn": "RK3CN: Runge–Kutta with Crank–Nicolson viscosity",
+}
 BOOLEAN = {False: "No", True: "Yes"}
 
 
@@ -90,6 +98,7 @@ class Options:
     buoyancy: bool = False
     density: str = "constant"
     discretization: str = "mac2"
+    time_scheme: str = "rk3cn"
     x_spacing: str = "uniform"
     y_spacing: str = "uniform"
 
@@ -179,6 +188,8 @@ def choices(name: str, options: Options) -> Optional[dict]:
         return DENSITIES if options.scalar else _without(DENSITIES, "scalar")
     if name == "discretization":
         return DISCRETIZATIONS
+    if name == "time_scheme":
+        return TIME_SCHEMES
     if name in ("x_spacing", "y_spacing"):
         return SPACINGS[name[0]]
     if name in ("source", "initial", "buoyancy"):
@@ -210,6 +221,7 @@ _TRUE, _FALSE = "yes", "no"
 #: Every value each option that is not yes or no can take, in any setup.
 _ALL_VALUES = {side: CONDITIONS for side in SIDES} | {
     "viscosity": VISCOSITIES, "density": DENSITIES, "discretization": DISCRETIZATIONS,
+    "time_scheme": TIME_SCHEMES,
     "x_spacing": SPACINGS["x"], "y_spacing": SPACINGS["y"]} | {
     f"scalar_{side}": SCALAR_CONDITIONS for side in SIDES}
 
@@ -842,6 +854,104 @@ def _discretization(o: Options) -> Section:
     )
 
 
+#: The predictor of each time scheme, from the velocity and pressure before the (sub)step.
+_PREDICTOR = {
+    "euler": r"\mathbf{u}^* = \mathbf{u}^n + \Delta t \left(\mathbf{F}^n - \nabla p^n\right)",
+    "ab2": r"\mathbf{u}^* = \mathbf{u}^n + \Delta t \left(\frac{3}{2} \mathbf{F}^n - "
+           r"\frac{1}{2} \mathbf{F}^{n-1} - \nabla p^n\right)",
+    "rk3": r"\mathbf{u}^* = \mathbf{u}^{k-1} + \Delta t \left(\gamma_k \mathbf{F}^{k-1} + "
+           r"\rho_k \mathbf{F}^{k-2} - 2 \alpha_k \nabla p^{k-1}\right)",
+    "rk3cn": r"\mathbf{u}^* - \alpha_k \Delta t\, \nu \nabla^2 \mathbf{u}^* = \mathbf{u}^{k-1} + "
+             r"\alpha_k \Delta t\, \nu \nabla^2 \mathbf{u}^{k-1} + \Delta t \left(\gamma_k "
+             r"\mathbf{N}^{k-1} + \rho_k \mathbf{N}^{k-2} - 2 \alpha_k \nabla p^{k-1}\right)",
+}
+#: The default step of each time scheme on MAC2.
+_DEFAULT_STEP = {
+    "euler": r"\Delta t = \frac{1}{2} \min\left(\frac{h_c}{U}, \frac{h_\nu^2}{4 \nu}, "
+             r"\frac{2 \nu}{U^2}\right)",
+    "ab2": r"\Delta t = \frac{1}{2} \min\left(\frac{h_c}{U}, \frac{h_\nu^2}{8 \nu}, "
+           r"\frac{\nu}{U^2}\right)",
+    "rk3": r"\Delta t = \sigma \min\left(\frac{\sqrt{3}\, h_c}{2 U}, "
+           r"\frac{2.51\, h_\nu^2}{8 \nu}\right)",
+    "rk3cn": r"\Delta t = \sigma\, \frac{\sqrt{3}\, h_c}{2 U}",
+}
+_SCHEME_TEXT = {
+    "euler": "`Euler()` steps forward, at first order in time.",
+    "ab2": "`AB2()` is the second-order Adams–Bashforth scheme, whose first step is Euler's; "
+           "it is `simulate`'s default.",
+    "rk3": "`RK3()` is Wray's low-storage third-order Runge–Kutta scheme (Spalart, Moser & "
+           "Rogers 1991), in three substeps as Le & Moin (1991) write it.",
+    "rk3cn": "`RK3CN()` takes RK3's three substeps for the explicit terms and Crank–Nicolson's "
+             "for the viscous term, which a direct solve inverts: fast transforms on MAC2, fast "
+             "diagonalization on MAC4 and the DGSEM. It ignores the viscous limit on the step.",
+}
+_SAFETY = {"rk3": ("0.7", "0.4"), "rk3cn": ("1.5", "0.8")}
+
+
+def _time_stepping(o: Options) -> Section:
+    scheme = o.time_scheme
+    runge_kutta = scheme in ("rk3", "rk3cn")
+    if runge_kutta:
+        step, before, after_step = r"2 \alpha_k \Delta t", "k-1", "k"
+    else:
+        step, before, after_step = r"\Delta t", "n", "n+1"
+    correction = r" - \frac{\nu}{2} \nabla \cdot \mathbf{u}^*" if scheme == "rk3cn" else ""
+    equations = [
+        _PREDICTOR[scheme],
+        rf"\nabla^2 \phi = \frac{{\nabla \cdot \mathbf{{u}}^*}}{{{step}}}, \quad "
+        rf"\mathbf{{u}}^{{{after_step}}} = \mathbf{{u}}^* - {step}\, \nabla \phi, \quad "
+        rf"p^{{{after_step}}} = p^{{{before}}} + \phi{correction}",
+    ]
+    symbols = [
+        Symbol(r"\Delta t", "time step: the default below, unless `dt` gives it", "simulate:dt"),
+        Symbol(r"\mathbf{u}^n, p^n", "velocity and pressure after $n$ steps"),
+        Symbol(r"\mathbf{u}^*", "predicted velocity, not yet divergence-free"),
+        Symbol(r"\phi", "pressure increment of the projection"),
+    ]
+    if scheme == "rk3cn":
+        symbols.append(Symbol(r"\mathbf{N}", "explicit terms of RK3CN: convection, and the "
+                              "buoyancy or a body force"))
+    else:
+        symbols.append(Symbol(r"\mathbf{F}", "explicit terms: convection, the viscous term, "
+                              "and the buoyancy or a body force"))
+    if runge_kutta:
+        equations.append(r"(\gamma_k, \rho_k) = \left(\frac{8}{15}, 0\right), "
+                         r"\left(\frac{5}{12}, -\frac{17}{60}\right), "
+                         r"\left(\frac{3}{4}, -\frac{5}{12}\right), \quad "
+                         r"\alpha_k = \frac{\gamma_k + \rho_k}{2}")
+        symbols.append(Symbol(r"\gamma_k, \rho_k, \alpha_k", "coefficients of the $k$-th of "
+                              "RK3's three substeps, from $\\mathbf{u}^0 = \\mathbf{u}^n$ to "
+                              "$\\mathbf{u}^3 = \\mathbf{u}^{n+1}$"))
+    equations.append(_DEFAULT_STEP[scheme])
+    symbols += [Symbol("U", "velocity scale of the problem", "IncompressibleCFD.velocity_scale"),
+                Symbol(r"h_c, h_\nu", "lengths of the cells that limit convection and "
+                       "diffusion: $2/h_c = 1/\\Delta x + 1/\\Delta y$ and "
+                       "$2/h_\\nu^2 = 1/\\Delta x^2 + 1/\\Delta y^2$")]
+    if runge_kutta:
+        symbols.append(Symbol(r"\sigma", "safety factor of the default step"))
+    text = (_SCHEME_TEXT[scheme] + " Each step ends in an incremental projection: the "
+            "predictor takes the old pressure gradient, a Poisson equation for the increment "
+            "$\\phi$ removes the divergence, and the pressure takes the increment. The "
+            "scalars take the same steps.")
+    after = ("On MAC2 the default step follows the narrowest cells, the velocity scale and "
+             "the viscosity, and the smallest step over the viscosity's bounds, divided by "
+             "the density's, and over each scalar's diffusivity. MAC4 takes 0.6 times MAC2's "
+             "step with central convection, and the DGSEM a step of the same form from the "
+             "spectral radii of its operators.")
+    if runge_kutta:
+        central, biased = _SAFETY[scheme]
+        after = (f"$\\sigma$ is {central} with central convection and {biased} with an "
+                 "upwind-biased scheme. " + after)
+    if scheme == "rk3cn" and o.viscosity != "constant":
+        after += (" With a variable viscosity, RK3CN takes $\\nu_0 \\nabla^2 \\mathbf{u}$ "
+                  "implicitly, $\\nu_0$ being 1.2 times the largest viscosity at the "
+                  "substep's start, and the rest of the stress explicitly.")
+    if o.density != "constant" and scheme != "euler":
+        after += (" With a variable density the pressure term is split as Dodd & Ferrante "
+                  "(2014) split it, which keeps the scheme second order in time.")
+    return Section("Time stepping", text, tuple(equations), tuple(symbols), after)
+
+
 def sections(options: Options) -> list[Section]:
     """The equations of a setup, from the balances to the conditions on the sides."""
     o = normalise(options)
@@ -854,6 +964,7 @@ def sections(options: Options) -> list[Section]:
     if o.lid:
         found.append(_lid_speed(o))
     found.append(_discretization(o))
+    found.append(_time_stepping(o))
     if (o.x_spacing, o.y_spacing) != ("uniform", "uniform"):
         found.append(_grid(o))
     return _referred(found)
@@ -995,9 +1106,13 @@ def summary(options: Options) -> str:
     head = "A lid-driven cavity" if o.cavity_walls else "A flow in a rectangle"
     return (f"{head}, with {_and(phrases)}." + _VISCOSITY_SUMMARY.get(o.viscosity, "")
             + (" " + _scalar_summary(o) if o.scalar else "") + _DENSITY_SUMMARY.get(o.density, "")
-            + _grid_summary(o) + _DISCRETIZATION_SUMMARY[o.discretization])
+            + _grid_summary(o) + _DISCRETIZATION_SUMMARY[o.discretization]
+            + _TIME_SCHEME_SUMMARY[o.time_scheme])
 
 
+#: How the summary names the time scheme, but the default.
+_TIME_SCHEME_SUMMARY = {"euler": " Euler steps it in time.", "ab2": " AB2 steps it in time.",
+                        "rk3": " RK3 steps it in time.", "rk3cn": ""}
 #: How the summary names the discretization, but the default.
 _DISCRETIZATION_SUMMARY = {"mac2": "", "mac4": " MAC4 discretizes it.",
                            "dgsem": " The DGSEM discretizes it."}

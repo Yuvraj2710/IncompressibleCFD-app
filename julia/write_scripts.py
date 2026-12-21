@@ -40,6 +40,8 @@ def candidates() -> list[me.Options]:
     found += [me.Options(scalar=True, density=model) for model in me.DENSITIES]
     found += [me.Options(x_spacing=x, y_spacing=y) for x in me.SPACINGS["x"]
               for y in me.SPACINGS["y"]]
+    found += [me.Options(time_scheme=scheme, **changes) for scheme in me.TIME_SCHEMES
+              for changes in ({}, {"scalar": True}, {"discretization": "dgsem"})]
     found += [me.Options(discretization=name, **changes) for name in me.DISCRETIZATIONS
               for changes in ({}, {"scalar": True, "buoyancy": True},
                               {"east": "periodic", "west": "periodic", "north": "free_slip"})]

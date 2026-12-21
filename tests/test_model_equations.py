@@ -32,8 +32,8 @@ def setups():
     add the grid (test_stretched_cells_only_add_the_grid), so the tests check them on
     model_setups()."""
     return tuple(me.all_options(viscosity="constant", density="constant",
-                                discretization="mac2", x_spacing="uniform",
-                                y_spacing="uniform"))
+                                discretization="mac2", time_scheme="rk3cn",
+                                x_spacing="uniform", y_spacing="uniform"))
 
 
 MODELS = [name for name in me.VISCOSITIES if name != "constant"]
@@ -64,7 +64,12 @@ def model_setups():
                                    {"east": "periodic", "north": "free_slip"},
                                    {"viscosity": "bingham", "density": "prescribed",
                                     "x_spacing": "both"})]
-    return tuple(me.normalise(options) for options in viscous + dense + grids + discretized)
+    # Each time scheme, with a variable viscosity and density, and on the DGSEM
+    stepped = [me.Options(time_scheme=scheme, **changes) for scheme in me.TIME_SCHEMES
+               for changes in ({}, {"scalar": True, "viscosity": "power_law", "density": "scalar"},
+                               {"discretization": "dgsem"})]
+    return tuple(me.normalise(options)
+                 for options in viscous + dense + grids + discretized + stepped)
 
 
 @lru_cache(maxsize=None)
@@ -146,7 +151,7 @@ def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
     buoyant = sum(options.buoyancy for options in setups())
     densities = 2 * flows + 3 * (with_scalar - buoyant) + buoyant
     on_uniform_cells = me.all_options(x_spacing="uniform", y_spacing="uniform",
-                                      discretization="mac2")
+                                      discretization="mac2", time_scheme="rk3cn")
     assert sum(1 for _ in on_uniform_cells) == len(me.VISCOSITIES) * densities
     # by each discretization
     # and on any of the five spacings along each direction, whatever the rest
@@ -154,19 +159,20 @@ def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
         assert me.choices("x_spacing", options) == me.SPACINGS["x"]
         assert me.choices("y_spacing", options) == me.SPACINGS["y"]
         assert me.choices("discretization", options) == me.DISCRETIZATIONS
+        assert me.choices("time_scheme", options) == me.TIME_SCHEMES
 
 
 def test_all_options_fixes_the_options_it_is_given_where_they_apply():
     fixed = list(me.all_options(south="periodic", east="periodic", scalar=False,
                                 viscosity="constant", density="constant",
-                                discretization="mac2",
+                                discretization="mac2", time_scheme="rk3cn",
                                 x_spacing="uniform", y_spacing="uniform"))
     assert fixed == [me.Options(south="periodic", east="periodic", north="periodic",
                                 west="periodic")]
     # An option fixed where it does not apply keeps its default; a value ruled out, none
     assert list(me.all_options(north="free_slip", ramp=True, scalar=False,
                                viscosity="constant", density="constant",
-                               discretization="mac2",
+                               discretization="mac2", time_scheme="rk3cn",
                                x_spacing="uniform", y_spacing="uniform", south="no_slip",
                                east="no_slip", west="no_slip")) == [
         me.Options(north="free_slip")]
@@ -339,7 +345,7 @@ def test_a_julia_reference_reads_as_it_is_written_in_julia(reference, shown):
 def test_the_default_setup_is_the_cavity_with_its_lid():
     titles = [found.title for found in me.sections(me.Options())]
     assert titles == ["Mass and momentum", "Initial condition", "Boundary conditions", "Lid speed",
-                      "Discretization"]
+                      "Discretization", "Time stepping"]
     walls = section(me.Options(), "Boundary conditions")
     assert walls.equations[2].startswith("u = U(t), \\quad v = 0")
     assert "the cavity's walls, which `LidDrivenCavity` has" in walls.text
@@ -431,8 +437,8 @@ def test_a_model_of_the_fluid_changes_only_the_momentum_balance():
                         after=re.sub(r"\(\d+\)", "(N)", section.after)) for section in found]
     for options in covering():
         # MAC2 takes every model; another discretization says what is beyond it
-        if (options.viscosity, options.density, options.discretization) != (
-                "constant", "constant", "mac2"):
+        if (options.viscosity, options.density, options.discretization,
+                options.time_scheme) != ("constant", "constant", "mac2", "rk3cn"):
             continue
         constant = without_numbers(me.sections(options))
         changed = [{"viscosity": model} for model in MODELS] + [
@@ -447,6 +453,11 @@ def test_a_model_of_the_fluid_changes_only_the_momentum_balance():
                 assert varying[1].text.endswith("It sets the density, in the momentum balance "
                                                 "above.")
                 varying[1] = constant[1]
+            # The time stepping says how RK3CN treats the model, in a note after it
+            stepping = [i for i, found in enumerate(varying) if found.title == "Time stepping"]
+            for i in stepping:
+                assert varying[i].after.startswith(constant[i].after)
+                varying[i] = constant[i]
             assert varying[1:] == constant[1:]
 
 
@@ -594,8 +605,8 @@ def test_the_summary_names_stretched_cells(options, text):
 
 def test_the_discretization_comes_before_the_grid():
     titles = [found.title for found in me.sections(me.Options(x_spacing="both"))]
-    assert titles[-2:] == ["Discretization", "Grid"]
-    assert [found.title for found in me.sections(me.Options())][-1] == "Discretization"
+    assert titles[-3:] == ["Discretization", "Time stepping", "Grid"]
+    assert [found.title for found in me.sections(me.Options())][-2] == "Discretization"
 
 
 @pytest.mark.parametrize("name, unknowns, order, references", [
@@ -644,6 +655,59 @@ def test_a_setup_beyond_its_discretization_says_why(options, reasons):
 def test_the_summary_names_a_discretization_but_the_default(name, text):
     plain = me.summary(me.Options())
     assert me.summary(me.Options(discretization=name)) == plain + text
+
+
+# ── the time scheme ──────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("scheme, predictor, update, step", [
+    ("euler", r"\mathbf{u}^* = \mathbf{u}^n + \Delta t \left(\mathbf{F}^n - \nabla p^n\right)",
+     r"p^{n+1} = p^{n} + \phi", r"\frac{2 \nu}{U^2}"),
+    ("ab2", r"\frac{3}{2} \mathbf{F}^n - \frac{1}{2} \mathbf{F}^{n-1}",
+     r"p^{n+1} = p^{n} + \phi", r"\frac{h_\nu^2}{8 \nu}"),
+    ("rk3", r"\gamma_k \mathbf{F}^{k-1} + \rho_k \mathbf{F}^{k-2} - 2 \alpha_k \nabla p^{k-1}",
+     r"p^{k} = p^{k-1} + \phi", r"\frac{2.51\, h_\nu^2}{8 \nu}"),
+    ("rk3cn", r"\mathbf{u}^* - \alpha_k \Delta t\, \nu \nabla^2 \mathbf{u}^* = ",
+     r"p^{k} = p^{k-1} + \phi - \frac{\nu}{2} \nabla \cdot \mathbf{u}^*",
+     r"\Delta t = \sigma\, \frac{\sqrt{3}\, h_c}{2 U}"),
+])
+def test_each_time_scheme_predicts_projects_and_sets_its_step(scheme, predictor, update, step):
+    found = section(me.Options(time_scheme=scheme), "Time stepping")
+    assert predictor in found.equations[0]
+    assert found.equations[1].endswith(update)
+    assert step in found.equations[-1]
+    runge_kutta = scheme in ("rk3", "rk3cn")
+    assert len(found.equations) == (4 if runge_kutta else 3)
+    assert (r"\sigma" in {symbol.tex for symbol in found.symbols}) == runge_kutta
+    julia = {symbol.tex: symbol.julia for symbol in found.symbols}
+    assert julia[r"\Delta t"] == "simulate:dt"
+    assert julia["U"] == "IncompressibleCFD.velocity_scale"
+
+
+def test_the_runge_kutta_schemes_name_their_coefficients_and_safety():
+    for scheme, (central, biased) in {"rk3": ("0.7", "0.4"), "rk3cn": ("1.5", "0.8")}.items():
+        found = section(me.Options(time_scheme=scheme), "Time stepping")
+        assert r"\left(\frac{8}{15}, 0\right)" in found.equations[2]
+        assert found.after.startswith(f"$\\sigma$ is {central} with central convection and "
+                                      f"{biased} with an upwind-biased scheme.")
+
+
+def test_the_time_stepping_notes_follow_the_models():
+    viscous = section(me.Options(viscosity="bingham"), "Time stepping").after
+    assert "1.2 times the largest viscosity" in viscous
+    assert "1.2 times" not in section(me.Options(viscosity="bingham", time_scheme="rk3"),
+                                      "Time stepping").after
+    dense = section(me.Options(density="prescribed", time_scheme="ab2"), "Time stepping")
+    assert "Dodd & Ferrante" in dense.after
+    assert "Dodd" not in section(me.Options(density="prescribed", time_scheme="euler"),
+                                 "Time stepping").after
+
+
+@pytest.mark.parametrize("scheme, text", [
+    ("rk3cn", ""), ("euler", " Euler steps it in time."), ("ab2", " AB2 steps it in time."),
+    ("rk3", " RK3 steps it in time."),
+])
+def test_the_summary_names_a_time_scheme_but_the_default(scheme, text):
+    assert me.summary(me.Options(time_scheme=scheme)) == me.summary(me.Options()) + text
 
 
 # ── the density ──────────────────────────────────────────────────────────────
@@ -721,7 +785,7 @@ def test_the_scalar_is_carried_by_the_flow_and_diffuses():
     titles = [found.title for found in me.sections(options)]
     assert titles == ["Mass and momentum", "Scalar transport", "Initial condition",
                       "Boundary conditions", "Scalar boundary conditions", "Lid speed",
-                      "Discretization"]
+                      "Discretization", "Time stepping"]
     (equation,) = section(options, "Scalar transport").equations
     assert equation == (r"\frac{\partial c}{\partial t} + \nabla \cdot (\mathbf{u}\, c) "
                         r"= \kappa \nabla^2 c")
