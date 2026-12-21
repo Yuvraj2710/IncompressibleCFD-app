@@ -1,0 +1,7 @@
+# Gartling (1990), Int. J. Numer. Methods Fluids 11, 953-967, and three independent studies, as
+# Erturk (2008), Tables 8 and 9, quotes them; NaN where one gives no value
+solution,x1,x2,x3,psi_lower,x_lower,y_lower,omega_lower,psi_upper,x_upper,y_upper,omega_upper
+Gartling (1990),6.1,4.85,10.48,-0.0342,3.35,-0.2,-2.283,0.5064,7.4,0.3,1.322
+Gresho et al. (1993),6.1,4.86,10.49,-0.0342,NaN,NaN,NaN,0.5065,NaN,NaN,NaN
+Keskar & Lyn (1999),6.095,4.855,10.48,-0.03419,NaN,NaN,-2.2822,0.50639,NaN,NaN,1.3212
+Grigoriev & Dargush (1999),6.09,4.85,10.47,-0.03437,3.41,-0.206,NaN,0.50653,7.44,0.315,NaN

@@ -43,6 +43,21 @@ package_version = "0.6.0"
 script = "fast/cavity_re100.jl"
 sources_sha256 = "c4fed2d948adf29c8a47b61d0ed16bf93228ffb2eaf1288d24d57ede41aca0d6"
 
+["erturk_re800_x15.csv"]
+package_version = "0.6.0"
+script = "slow/step_re800.jl"
+sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee05"
+
+["erturk_re800_x3.csv"]
+package_version = "0.6.0"
+script = "slow/step_re800.jl"
+sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee05"
+
+["erturk_re800_x7.csv"]
+package_version = "0.6.0"
+script = "slow/step_re800.jl"
+sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee05"
+
 ["ghia_re100_u.csv"]
 package_version = "0.6.0"
 script = "fast/cavity_re100.jl"
@@ -52,3 +67,58 @@ sources_sha256 = "c4fed2d948adf29c8a47b61d0ed16bf93228ffb2eaf1288d24d57ede41aca0
 package_version = "0.6.0"
 script = "fast/cavity_re100.jl"
 sources_sha256 = "c4fed2d948adf29c8a47b61d0ed16bf93228ffb2eaf1288d24d57ede41aca0d6"
+
+["step_re800_dgsem_points.csv"]
+package_version = "0.6.0"
+script = "slow/step_re800_dgsem.jl"
+sources_sha256 = "88615575e9c454ff1dd082fb65fba6921bef1f1a1710c1c52cd98d9970be2544"
+
+["step_re800_points.csv"]
+package_version = "0.6.0"
+script = "slow/step_re800.jl"
+sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee05"
+
+["step_re800_profile_deviations.csv"]
+package_version = "0.6.0"
+script = "slow/step_re800.jl"
+sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee05"
+
+["step_re800_references.csv"]
+package_version = "0.6.0"
+script = "slow/step_re800.jl"
+sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee05"
+
+["step_re800_streamfunction.csv"]
+package_version = "0.6.0"
+script = "slow/step_re800.jl"
+sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee05"
+
+["step_re800_x15_u.csv"]
+package_version = "0.6.0"
+script = "slow/step_re800.jl"
+sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee05"
+
+["step_re800_x15_v.csv"]
+package_version = "0.6.0"
+script = "slow/step_re800.jl"
+sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee05"
+
+["step_re800_x3_u.csv"]
+package_version = "0.6.0"
+script = "slow/step_re800.jl"
+sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee05"
+
+["step_re800_x3_v.csv"]
+package_version = "0.6.0"
+script = "slow/step_re800.jl"
+sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee05"
+
+["step_re800_x7_u.csv"]
+package_version = "0.6.0"
+script = "slow/step_re800.jl"
+sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee05"
+
+["step_re800_x7_v.csv"]
+package_version = "0.6.0"
+script = "slow/step_re800.jl"
+sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee05"
