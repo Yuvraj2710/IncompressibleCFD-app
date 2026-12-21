@@ -54,6 +54,15 @@ when a change to the package breaks the app. It needs Julia 1.11 or later:
 julia --project=julia -e 'using Pkg; Pkg.instantiate()'
 ```
 
+Each symbol of the model equations names the Julia keyword, field or method that sets
+it. `julia/references.txt` lists them, and `test_julia_project.py` keeps the list in step
+with the symbols; CI checks each against the package, and fails on one that names
+nothing in it:
+
+```sh
+julia --project=julia julia/check_references.jl julia/references.txt
+```
+
 ## The site
 
 `build_site.py` builds the app into a static site that runs it with
