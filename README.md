@@ -44,7 +44,8 @@ more than 1%, and 90% of the lines a pull request adds or changes have to be cov
 
 `julia/` is the app's Julia project, in which its Julia scripts run. It takes the package
 at its master branch, the one the app documents, and leaves its Manifest.toml out of
-git, so that each install takes the newest commit. It needs Julia 1.11 or later:
+git, so that each install takes the newest commit; CI installs it every day too, to find
+when a change to the package breaks the app. It needs Julia 1.11 or later:
 
 ```sh
 julia --project=julia -e 'using Pkg; Pkg.instantiate()'

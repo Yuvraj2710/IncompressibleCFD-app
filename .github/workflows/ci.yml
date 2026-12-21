@@ -1,12 +1,15 @@
 name: CI
 
 # Tests the app, sets up its Julia project and builds the site that runs it in the
-# browser; a push to main also publishes the site to GitHub Pages.
+# browser; a push to main also publishes the site to GitHub Pages. The app documents the
+# package's master branch, so a daily run checks the app against its newest commit.
 
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '41 5 * * *'                # daily at 05:41 UTC
   workflow_dispatch:
 
 permissions:
@@ -70,13 +73,14 @@ jobs:
       - name: Build
         run: python build_site.py site
       - uses: actions/upload-pages-artifact@v5
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         with:
           path: site/
 
   deploy:
     name: Publish to GitHub Pages
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # A daily run checks, and publishes nothing: the site changes with the app alone
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: site
     runs-on: ubuntu-latest
     permissions:
