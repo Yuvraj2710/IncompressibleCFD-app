@@ -40,6 +40,16 @@ Codecov, which checks each pull request: the coverage of the whole app may not f
 more than 1%, and 90% of the lines a pull request adds or changes have to be covered
 (`codecov.yml`).
 
+## The Julia project
+
+`julia/` is the app's Julia project, in which its Julia scripts run. It takes the package
+at its master branch, the one the app documents, and leaves its Manifest.toml out of
+git, so that each install takes the newest commit. It needs Julia 1.11 or later:
+
+```sh
+julia --project=julia -e 'using Pkg; Pkg.instantiate()'
+```
+
 ## The site
 
 `build_site.py` builds the app into a static site that runs it with
