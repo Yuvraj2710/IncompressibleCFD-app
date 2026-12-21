@@ -15,7 +15,10 @@ or stretched cells, discretized by MAC2, with central, blended or TVD-limited co
 by MAC4 or by the DGSEM, and stepped in time by Euler, AB2, RK3 or RK3CN, with each
 symbol's Julia keyword, field or method, and downloads them as LaTeX, as a PDF that the
 browser makes, or as the Julia script that runs the setup, and saves the setup as a JSON
-file that it opens again. The **Lid-driven cavity** page of the validation gallery sets
+file that it opens again. The **Verification** page shows the observed orders of MAC2,
+MAC4 and the DGSEM in space, and of each time scheme on each of them, against the package's
+manufactured solutions, and of MAC2 and the DGSEM on seven flows with exact solutions, with
+the errors in L∞. The **Lid-driven cavity** page of the validation gallery sets
 the package's centreline profiles against Ghia, Ghia & Shin (1982) at Re = 100 and
 Botella & Peyret (1998) at Re = 1000, with their errors in L∞ and the order at which they
 fall. The **Backward-facing step** page sets the eddies of Gartling's (1990) step at Re =
@@ -55,8 +58,8 @@ drives the pages through Streamlit's testing API, `test_app_site.py` reads back 
 static build, `test_theme.py` checks the contrast of the theme's colours,
 `test_feedback.py` the links to the app's issues, `test_results.py` the precomputed
 results, and `test_validation.py` how the gallery reads them, scoring the profiles again
-to find the errors Julia wrote and checking each benchmark's results against the package's
-findings. CI sends the coverage to Codecov, which checks each pull
+to find the errors Julia wrote and checking each benchmark's results, and the orders of the
+verification, against the package's findings. CI sends the coverage to Codecov, which checks each pull
 request: the coverage of the whole app may not fall by more than 1%, and 90% of the lines
 a pull request adds or changes have to be covered (`codecov.yml`).
 
