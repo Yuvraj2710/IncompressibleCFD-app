@@ -73,7 +73,8 @@ offers, and compiles their LaTeX when pdflatex is installed; `test_julia_script.
 checks the Julia script of each, which Julia parses where it is installed; `test_app.py`
 drives the pages through Streamlit's testing API, `test_app_site.py` reads back the
 static build, `test_theme.py` checks the contrast of the theme's colours,
-`test_feedback.py` the links to the app's issues, `test_results.py` the precomputed
+`test_feedback.py` the links to the app's issues, `test_changelog.py` the form of the
+changelog, which the Release workflow reads, `test_results.py` the precomputed
 results, and `test_validation.py` how the gallery reads them, scoring the profiles again
 to find the errors Julia wrote and checking each benchmark's results, and the orders of
 the verification, against the package's findings; `test_api.py` checks the dump of the
@@ -160,6 +161,13 @@ julia --project=julia julia/results/check.jl
 ```
 
 A push to `main` builds the site in CI and publishes it to GitHub Pages.
+
+## Releases
+
+[CHANGELOG.md](CHANGELOG.md) lists what each release adds and changes. Each pull request adds
+its changes under Unreleased; a release is a pull request that moves them under a heading for
+the new version, with the date. Once it is merged and CI passes on `main`, the Release
+workflow tags the commit and publishes the version's section as a GitHub release.
 
 ## License
 
