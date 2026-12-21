@@ -25,7 +25,22 @@ import model_equations as me
 
 @lru_cache(maxsize=None)
 def setups():
-    return tuple(me.all_options())
+    """Every setup of a constant viscosity. A viscosity model changes only the mass and
+    momentum balance (test_a_viscosity_model_changes_only_the_momentum_balance), so the
+    tests check the models on viscous_setups()."""
+    return tuple(options for options in me.all_options() if options.viscosity == "constant")
+
+
+MODELS = [name for name in me.VISCOSITIES if name != "constant"]
+
+
+@lru_cache(maxsize=None)
+def viscous_setups():
+    """Each viscosity model in a cavity, in a rectangle without a lid, and with a buoyant
+    scalar that has a source."""
+    return tuple(me.normalise(replace(options, viscosity=model)) for model in MODELS
+                 for options in (me.Options(), me.Options(north="no_slip"),
+                                 me.Options(scalar=True, buoyancy=True, source=True)))
 
 
 @lru_cache(maxsize=None)
@@ -43,12 +58,13 @@ def covering():
                            {f"scalar_{side}": "neumann" for side in me.SIDES} | {"buoyancy": True},
                            mixed, {"source": True, "buoyancy": True}):
                 found[me.normalise(replace(options, scalar=True, **scalar))] = None
-    return tuple(found)
+    return tuple(found) + viscous_setups()
 
 
 @lru_cache(maxsize=None)
 def distinct_sections():
-    return tuple(dict.fromkeys(section for options in setups() for section in me.sections(options)))
+    return tuple(dict.fromkeys(section for options in setups() + viscous_setups()
+                               for section in me.sections(options)))
 
 
 def distinct_symbols():
@@ -101,6 +117,8 @@ def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
         return 8 * 2 ** not_periodic
     with_scalar = (30 * 25 * scalars(4) + 30 * scalars(2) + 25 * scalars(2) + scalars(0))
     assert len(setups()) == flows + with_scalar == 98574
+    # and each with any of the viscosities
+    assert sum(1 for _ in me.all_options()) == len(me.VISCOSITIES) * len(setups())
 
 
 def test_periodic_sides_come_in_opposite_pairs():
@@ -141,6 +159,13 @@ def test_every_setup_comes_back_from_its_address():
         assert me.normalise(me.Options(**me.from_query(me.to_query(options)))) == options
 
 
+@pytest.mark.parametrize("model", MODELS)
+def test_a_viscosity_model_comes_back_from_its_address(model):
+    options = me.Options(viscosity=model, scalar=True)
+    assert me.to_query(options) == {"viscosity": model, "scalar": "yes"}
+    assert me.normalise(me.Options(**me.from_query(me.to_query(options)))) == options
+
+
 def test_the_default_setup_has_an_address_without_a_query():
     assert me.to_query(me.Options()) == {}
 
@@ -159,7 +184,7 @@ def test_an_address_with_unknown_names_or_values_opens_what_it_can():
 def test_each_example_is_a_distinct_setup_the_page_offers():
     examples = list(me.EXAMPLES.values())
     assert len(set(examples)) == len(examples)
-    assert all(options in setups() for options in examples)
+    assert all(me.normalise(options) == options for options in examples)
 
 
 # ── the equations ────────────────────────────────────────────────────────────
@@ -180,9 +205,14 @@ def test_the_equations_are_well_formed():
 
 
 def test_a_symbol_means_the_same_in_every_setup():
+    # but for the source of nu: viscosity(pb) where it is constant, the model where one sets it
     by_tex = {}
     for symbol in distinct_symbols():
-        assert by_tex.setdefault(symbol.tex, symbol) == symbol, symbol.tex
+        found = by_tex.setdefault(symbol.tex, symbol)
+        assert found.meaning == symbol.meaning, symbol.tex
+        assert found.julia == symbol.julia or symbol.tex == r"\nu", symbol.tex
+    assert {symbol.julia for symbol in distinct_symbols() if symbol.tex == r"\nu"} == {
+        "IncompressibleCFD.viscosity", "WithViscosity.model"}
 
 
 #: The forms of a Julia reference: a keyword, a field, a method of the package.
@@ -292,6 +322,89 @@ def test_the_covering_setups_have_every_part():
                 {(section.title, section.text, section.after) for section in found},
                 {symbol for section in found for symbol in section.symbols})
     assert parts(covered) == parts(distinct_sections())
+
+
+def test_a_viscosity_model_changes_only_the_momentum_balance():
+    def without_numbers(found):
+        return [replace(section, text=re.sub(r"\(\d+\)", "(N)", section.text),
+                        after=re.sub(r"\(\d+\)", "(N)", section.after)) for section in found]
+    for options in covering():
+        if options.viscosity != "constant":
+            continue
+        constant = without_numbers(me.sections(options))
+        for model in MODELS:
+            varying = without_numbers(me.sections(replace(options, viscosity=model)))
+            assert varying[0].title == "Mass and momentum" and varying[0] != constant[0]
+            assert varying[1:] == constant[1:]
+
+
+# ── the viscosity ────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("model, equation, references", [
+    ("prescribed", r"\nu = f(x, y, t)", {"f(x, y, t)": "PrescribedViscosity.f"}),
+    ("power_law", r"\nu = \min\left(\max\left(K \dot{\gamma}^{\,n - 1}, \nu_{\mathrm{min}}"
+                  r"\right), \nu_{\mathrm{max}}\right)",
+     {"K": "PowerLaw:consistency", "n": "PowerLaw:index",
+      r"(\nu_{\mathrm{min}}, \nu_{\mathrm{max}})": "PowerLaw:bounds"}),
+    ("bingham", r"\nu = \nu_{\mathrm{p}} + \tau_{\mathrm{y}}\, "
+                r"\frac{1 - e^{-m \dot{\gamma}}}{\dot{\gamma}}",
+     {r"\nu_{\mathrm{p}}": "Bingham:viscosity", r"\tau_{\mathrm{y}}": "Bingham:yield_stress",
+      "m": "Bingham:regularization"}),
+    ("carreau", r"\nu = \nu_\infty + (\nu_0 - \nu_\infty) "
+                r"\left[1 + (\lambda \dot{\gamma})^2\right]^{(n_{\mathrm{C}} - 1)/2}",
+     {r"\nu_0": "Carreau:zero_shear", r"\nu_\infty": "Carreau:infinite_shear",
+      r"\lambda": "Carreau:time", r"n_{\mathrm{C}}": "Carreau:index"}),
+])
+def test_each_viscosity_model_gives_its_viscosity(model, equation, references):
+    options = me.Options(viscosity=model)
+    balance = section(options, "Mass and momentum")
+    assert balance.equations[-1] == equation
+    assert balance.equations[1].endswith(
+        r"= -\nabla p + \nabla \cdot [2 \nu\, \mathbf{S}(\mathbf{u})]")
+    found = {symbol.tex: symbol.julia for symbol in balance.symbols}
+    assert references.items() <= found.items()
+    assert found[r"\nu"] == "WithViscosity.model"
+    assert "`WithViscosity(problem, model)`" in balance.after
+
+
+def test_the_strain_rate_appears_only_where_the_viscosity_follows_it():
+    for model in MODELS:
+        balance = section(me.Options(viscosity=model), "Mass and momentum")
+        follows = r"\dot{\gamma}" in {symbol.tex for symbol in balance.symbols}
+        assert follows == (model != "prescribed")
+        assert (r"\dot{\gamma} = \sqrt{2\, \mathbf{S} : \mathbf{S}}" in balance.equations[2]) \
+            == follows
+
+
+def test_a_viscosity_model_leaves_out_the_reynolds_number():
+    for options in viscous_setups():
+        found = {symbol.tex for symbol in me.symbols(options)}
+        assert r"\mathrm{Re}" not in found
+        # The lid speed still takes U_lid, which no longer sets the viscosity
+        assert (r"U_{\mathrm{lid}}" in found) == options.lid
+
+
+@pytest.mark.parametrize("model, text", [
+    ("prescribed", "Its viscosity is prescribed in space and time."),
+    ("power_law", "The fluid follows a power law."),
+    ("bingham", "The fluid is a Bingham plastic."),
+    ("carreau", "The fluid is a Carreau fluid."),
+])
+def test_the_summary_names_the_viscosity(model, text):
+    assert me.summary(me.Options(viscosity=model)).endswith(" " + text)
+    assert me.summary(me.Options(viscosity=model, scalar=True)).startswith(
+        me.summary(me.Options(viscosity=model)) + " It carries a scalar")
+
+
+def test_the_assumptions_follow_the_viscosity():
+    assert "Newtonian, with a constant density and viscosity" in me.assumptions(me.Options())[0]
+    for model in MODELS:
+        found = me.assumptions(me.Options(viscosity=model))
+        assert found[0] == "The fluid is incompressible, with a constant density."
+        assert any(("generalized Newtonian" in text) == (model != "prescribed") for text in found)
+    assert any("regularized" in text for text in me.assumptions(me.Options(viscosity="bingham")))
+    assert me.assumptions(me.Options(viscosity="carreau", scalar=True, buoyancy=True))[0] == \
+        "The fluid is incompressible."
 
 
 # ── the scalar ───────────────────────────────────────────────────────────────

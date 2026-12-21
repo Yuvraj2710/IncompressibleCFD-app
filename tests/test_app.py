@@ -141,9 +141,9 @@ def test_periodic_sides_come_in_opposite_pairs_in_the_sidebar():
 
 def test_the_ramp_shows_only_with_the_lid():
     at = equations_page()
-    assert options_shown(at) == {"south", "east", "north", "west", "ramp", "scalar"}
+    assert options_shown(at) == {"south", "east", "north", "west", "ramp", "viscosity", "scalar"}
     choose(at, "north", "free_slip")
-    assert options_shown(at) == {"south", "east", "north", "west", "scalar"}
+    assert options_shown(at) == {"south", "east", "north", "west", "viscosity", "scalar"}
 
 
 SCALAR_OPTIONS = {"scalar_south", "scalar_east", "scalar_north", "scalar_west", "source",
@@ -173,6 +173,14 @@ def test_the_buoyancy_adds_its_force_to_the_momentum_balance():
     assert not at.exception
     assert equations(at) == expected_equations(me.Options(scalar=True, buoyancy=True))
     assert at.query_params["buoyancy"] == "yes"
+
+
+@pytest.mark.parametrize("model", ["prescribed", "power_law", "bingham", "carreau"])
+def test_each_viscosity_model_renders_its_equations(model):
+    at = choose(equations_page(), "viscosity", model)
+    assert not at.exception
+    assert equations(at) == expected_equations(me.Options(viscosity=model))
+    assert at.query_params["viscosity"] == model
 
 
 def test_a_scalar_setup_opens_from_its_address():

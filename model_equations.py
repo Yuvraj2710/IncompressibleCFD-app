@@ -33,6 +33,14 @@ SCALAR_CONDITIONS = {
     "neumann": "Neumann: its normal derivative",
     "periodic": "Periodic",
 }
+#: How the viscosity varies: not at all, prescribed, or with the strain rate.
+VISCOSITIES = {
+    "constant": "Constant",
+    "prescribed": "Prescribed in space and time",
+    "power_law": "Power law",
+    "bingham": "Bingham plastic",
+    "carreau": "Carreau fluid",
+}
 BOOLEAN = {False: "No", True: "Yes"}
 
 
@@ -49,6 +57,7 @@ class Options:
     north: str = "moving"
     west: str = "no_slip"
     ramp: bool = False
+    viscosity: str = "constant"
     scalar: bool = False
     scalar_south: str = "dirichlet"
     scalar_east: str = "dirichlet"
@@ -99,6 +108,8 @@ EXAMPLES = {
     "Layer heated from below, periodic along x": Options(
         east="periodic", north="no_slip", west="periodic", scalar=True, scalar_east="periodic",
         scalar_west="periodic", initial=True, buoyancy=True),
+    "Bingham plastic in a lid-driven cavity": Options(viscosity="bingham"),
+    "Power-law fluid in a lid-driven cavity": Options(viscosity="power_law"),
 }
 
 
@@ -121,6 +132,8 @@ def choices(name: str, options: Options) -> Optional[dict]:
         return _without(CONDITIONS, "periodic")
     if name == "ramp":
         return BOOLEAN if options.lid else None
+    if name == "viscosity":
+        return VISCOSITIES
     if name == "scalar":
         return BOOLEAN
     if name.startswith("scalar_") and name.removeprefix("scalar_") in SIDES:
@@ -156,7 +169,7 @@ def normalise(options: Options) -> Options:
 
 _TRUE, _FALSE = "yes", "no"
 #: Every value each option that is not yes or no can take, in any setup.
-_ALL_VALUES = {side: CONDITIONS for side in SIDES} | {
+_ALL_VALUES = {side: CONDITIONS for side in SIDES} | {"viscosity": VISCOSITIES} | {
     f"scalar_{side}": SCALAR_CONDITIONS for side in SIDES}
 
 
@@ -232,8 +245,7 @@ class Section:
     after: str = ""
 
 
-SYMBOL_U_LID = Symbol(r"U_{\mathrm{lid}}", "speed of the lid; it sets $\\nu$ even where no wall "
-                      "moves", "LidDrivenCavity:ulid")
+SYMBOL_U_LID = Symbol(r"U_{\mathrm{lid}}", "speed of the lid", "LidDrivenCavity:ulid")
 SYMBOL_T = Symbol("t", "time, up to `tend` for a run that does not go to a steady state",
                   "simulate:tend")
 SYMBOL_LID_SPEED = Symbol("U(t)", "speed of the lid at time $t$", "IncompressibleCFD.lid_speed")
@@ -305,6 +317,50 @@ BUOYANCY_SYMBOLS = (
     Symbol(r"\mathbf{g} = (g_x, g_y)", "gravity", "Buoyancy:gravity"))
 
 
+#: For each viscosity model: its equation, its symbols, and what sets it.
+_VISCOSITY = {
+    "prescribed": (
+        r"\nu = f(x, y, t)",
+        (Symbol("f(x, y, t)", "viscosity the model prescribes", "PrescribedViscosity.f"),),
+        "`PrescribedViscosity((x, y, t) -> f; bounds = …)` sets it, whose `bounds` give the "
+        "default time step only."),
+    "power_law": (
+        r"\nu = \min\left(\max\left(K \dot{\gamma}^{\,n - 1}, \nu_{\mathrm{min}}\right), "
+        r"\nu_{\mathrm{max}}\right)",
+        (Symbol("K", "consistency of the power law", "PowerLaw:consistency"),
+         Symbol("n", "index of the power law: shear-thinning below 1, shear-thickening above",
+                "PowerLaw:index"),
+         Symbol(r"(\nu_{\mathrm{min}}, \nu_{\mathrm{max}})", "bounds of the viscosity",
+                "PowerLaw:bounds")),
+        "`PowerLaw(consistency = …, index = …, bounds = …)` sets it, the Ostwald–de Waele law. "
+        "A shear-thinning fluid needs a finite $\\nu_{\\mathrm{max}}$: its viscosity is "
+        "infinite where it does not shear."),
+    "bingham": (
+        r"\nu = \nu_{\mathrm{p}} + \tau_{\mathrm{y}}\, "
+        r"\frac{1 - e^{-m \dot{\gamma}}}{\dot{\gamma}}",
+        (Symbol(r"\nu_{\mathrm{p}}", "plastic viscosity", "Bingham:viscosity"),
+         Symbol(r"\tau_{\mathrm{y}}", "yield stress divided by the density",
+                "Bingham:yield_stress"),
+         Symbol("m", "regularization parameter", "Bingham:regularization")),
+        "`Bingham(viscosity = …, yield_stress = …, regularization = …)` sets it, regularized as "
+        "Papanastasiou (1987) has it: where $\\dot{\\gamma} \\gg 1/m$ the stress is "
+        "$\\tau_{\\mathrm{y}} + \\nu_{\\mathrm{p}} \\dot{\\gamma}$, Bingham's law, and where "
+        "the fluid barely moves the viscosity rises to "
+        "$\\nu_{\\mathrm{p}} + m \\tau_{\\mathrm{y}}$."),
+    "carreau": (
+        r"\nu = \nu_\infty + (\nu_0 - \nu_\infty) "
+        r"\left[1 + (\lambda \dot{\gamma})^2\right]^{(n_{\mathrm{C}} - 1)/2}",
+        (Symbol(r"\nu_0", "viscosity at zero shear", "Carreau:zero_shear"),
+         Symbol(r"\nu_\infty", "viscosity at infinite shear", "Carreau:infinite_shear"),
+         Symbol(r"\lambda", "relaxation time", "Carreau:time"),
+         Symbol(r"n_{\mathrm{C}}", "index of the Carreau fluid, at most 1", "Carreau:index")),
+        "`Carreau(zero_shear = …, infinite_shear = …, time = …, index = …)` sets it."),
+}
+SYMBOL_STRAIN = Symbol(r"\mathbf{S}(\mathbf{u})", "rate of strain")
+SYMBOL_STRAIN_RATE = Symbol(r"\dot{\gamma}", "strain rate; in a simple shear "
+                            "$\\mathbf{u} = (\\dot{\\gamma} y, 0)$, $\\dot{\\gamma}$ itself")
+
+
 def _mass_and_momentum(o: Options) -> Section:
     buoyancy, symbols, after = "", (), ""
     if o.buoyancy:
@@ -317,27 +373,52 @@ def _mass_and_momentum(o: Options) -> Section:
                  "$\\mathbf{g} = (0, -1)$ and $c_{\\mathrm{ref}} = 0$, make the force $c$ "
                  "along $y$. `DifferentiallyHeatedCavity` and `RayleighBenard` set up natural "
                  "convection with this buoyancy, in free-fall units of their own.")
+    momentum = (r"\frac{\partial \mathbf{u}}{\partial t} + "
+                r"\nabla \cdot (\mathbf{u} \otimes \mathbf{u}) = -\nabla p + ")
+    head = (Symbol(r"\mathbf{u} = (u, v)", "velocity"),
+            Symbol("p", "pressure divided by the density"),
+            SYMBOL_T)
+    size = (Symbol("L_x", "width of the rectangle", "LidDrivenCavity:Lx"),
+            Symbol("L_y", "height of the rectangle", "LidDrivenCavity:Ly"))
+    text = ("An incompressible fluid fills the rectangle $(0, L_x) \\times (0, L_y)$. Its mass "
+            "and momentum balance as the Navier–Stokes equations, with the convective term "
+            "in divergence form, as the package discretizes it. `simulate` solves them, to a "
+            "steady state or up to a time `tend`.")
+    if o.viscosity == "constant":
+        return Section(
+            "Mass and momentum", text,
+            (r"\nabla \cdot \mathbf{u} = 0",
+             momentum + r"\nu \nabla^2 \mathbf{u}" + buoyancy,
+             r"\nu = \frac{|U_{\mathrm{lid}}|}{\mathrm{Re}}"),
+            (*head,
+             Symbol(r"\nu", "kinematic viscosity", "IncompressibleCFD.viscosity"),
+             Symbol(r"\mathrm{Re}", "Reynolds number, $\\vert U_{\\mathrm{lid}} \\vert\\,L / \\nu$",
+                    "LidDrivenCavity:Re"),
+             SYMBOL_U_LID, *size, *symbols),
+            "The equations are nondimensional: lengths are in units of the $L$ in "
+            "$\\mathrm{Re}$, so with $L_x = 1$ the Reynolds number is based on the width of "
+            "the cavity. $U_{\\mathrm{lid}}$ sets $\\nu$ even where no wall moves." + after,
+        )
+    model, model_symbols, sets = _VISCOSITY[o.viscosity]
+    by_flow = o.viscosity != "prescribed"
     return Section(
         "Mass and momentum",
-        "An incompressible fluid fills the rectangle $(0, L_x) \\times (0, L_y)$. Its mass and "
-        "momentum balance as the Navier–Stokes equations, with the convective term in "
-        "divergence form, as the package discretizes it. `simulate` solves them, to a steady "
-        "state or up to a time `tend`.",
+        text + " The viscosity varies, so the viscous term is the divergence of the stress "
+        + ("$2 \\nu \\mathbf{S}$, $\\nu$ varying with the strain rate $\\dot{\\gamma}$."
+           if by_flow else "$2 \\nu \\mathbf{S}$, $\\nu$ varying in space and time."),
         (r"\nabla \cdot \mathbf{u} = 0",
-         r"\frac{\partial \mathbf{u}}{\partial t} + \nabla \cdot (\mathbf{u} \otimes \mathbf{u})"
-         r" = -\nabla p + \nu \nabla^2 \mathbf{u}" + buoyancy,
-         r"\nu = \frac{|U_{\mathrm{lid}}|}{\mathrm{Re}}"),
-        (Symbol(r"\mathbf{u} = (u, v)", "velocity"),
-         Symbol("p", "pressure divided by the density"),
-         SYMBOL_T,
-         Symbol(r"\nu", "kinematic viscosity", "IncompressibleCFD.viscosity"),
-         Symbol(r"\mathrm{Re}", "Reynolds number, $\\vert U_{\\mathrm{lid}} \\vert\\,L / \\nu$",
-                "LidDrivenCavity:Re"),
-         SYMBOL_U_LID,
-         Symbol("L_x", "width of the rectangle", "LidDrivenCavity:Lx"),
-         Symbol("L_y", "height of the rectangle", "LidDrivenCavity:Ly"), *symbols),
-        "The equations are nondimensional: lengths are in units of the $L$ in $\\mathrm{Re}$, "
-        "so with $L_x = 1$ the Reynolds number is based on the width of the cavity." + after,
+         momentum + r"\nabla \cdot [2 \nu\, \mathbf{S}(\mathbf{u})]" + buoyancy,
+         r"\mathbf{S}(\mathbf{u}) = \frac{1}{2} "
+         r"(\nabla \mathbf{u} + \nabla \mathbf{u}^{\mathrm{T}})"
+         + (r", \quad \dot{\gamma} = \sqrt{2\, \mathbf{S} : \mathbf{S}}" if by_flow else ""),
+         model),
+        (*head,
+         Symbol(r"\nu", "kinematic viscosity", "WithViscosity.model"),
+         SYMBOL_STRAIN, *((SYMBOL_STRAIN_RATE,) if by_flow else ()),
+         *model_symbols, *size, *symbols),
+        "The equations are nondimensional. `WithViscosity(problem, model)` gives the problem "
+        "its viscosity: " + sets + " `LidDrivenCavity(Re = …)` then sets only the problem's "
+        "reference viscosity, the one in its Reynolds number." + after,
     )
 
 
@@ -623,7 +704,17 @@ def summary(options: Options) -> str:
             one, several = _PHRASES[condition]
             phrases.append((one if len(sides) == 1 else several).format(_and(sides)))
     head = "A lid-driven cavity" if o.cavity_walls else "A flow in a rectangle"
-    return f"{head}, with {_and(phrases)}." + (" " + _scalar_summary(o) if o.scalar else "")
+    return (f"{head}, with {_and(phrases)}." + _VISCOSITY_SUMMARY.get(o.viscosity, "")
+            + (" " + _scalar_summary(o) if o.scalar else ""))
+
+
+#: How the summary names a fluid whose viscosity varies.
+_VISCOSITY_SUMMARY = {
+    "prescribed": " Its viscosity is prescribed in space and time.",
+    "power_law": " The fluid follows a power law.",
+    "bingham": " The fluid is a Bingham plastic.",
+    "carreau": " The fluid is a Carreau fluid.",
+}
 
 
 def _scalar_summary(o: Options) -> str:
@@ -640,17 +731,39 @@ def _scalar_summary(o: Options) -> str:
             + (" The scalar pushes the flow by its buoyancy." if o.buoyancy else ""))
 
 
+#: The fluid, by whether its viscosity is constant and whether a buoyant scalar varies its
+#: density.
+_FLUID = {
+    (True, False): "The fluid is incompressible and Newtonian, with a constant density and "
+                   "viscosity.",
+    (True, True): "The fluid is incompressible and Newtonian, with a constant viscosity.",
+    (False, False): "The fluid is incompressible, with a constant density.",
+    (False, True): "The fluid is incompressible.",
+}
+#: What each viscosity model takes for granted.
+_VISCOSITY_ASSUMPTIONS = {
+    "prescribed": ["The viscosity varies in space and time, but not with the flow."],
+    "power_law": ["The fluid is generalized Newtonian: its viscosity follows the strain rate "
+                  "at once, without memory or elasticity."],
+    "bingham": ["The fluid is generalized Newtonian: its viscosity follows the strain rate "
+                "at once, without memory or elasticity.",
+                "The yield stress is regularized: where the fluid would not yield, it flows "
+                "as a very viscous one."],
+    "carreau": ["The fluid is generalized Newtonian: its viscosity follows the strain rate "
+                "at once, without memory or elasticity."],
+}
+
+
 def assumptions(options: Options) -> list[str]:
     """What the equations of a setup take for granted."""
     o = normalise(options)
     conditions = {o.condition(side) for side in SIDES}
-    found = ["The fluid is incompressible and Newtonian, with a constant density and viscosity."
-             if not o.buoyancy else
-             "The fluid is incompressible and Newtonian, with a constant viscosity.",
+    found = [_FLUID[o.viscosity == "constant", o.buoyancy],
              "The flow is two-dimensional, and no body force acts on it." if not o.buoyancy else
              "The flow is two-dimensional, and no body force acts on it but the buoyancy of the "
              "scalar.",
              "The equations are nondimensional, and $p$ is the pressure divided by the density."]
+    found += _VISCOSITY_ASSUMPTIONS.get(o.viscosity, [])
     if "outflow" not in conditions:
         found.append("No side fixes the pressure, which is determined only up to a constant.")
         if "inflow" in conditions:
