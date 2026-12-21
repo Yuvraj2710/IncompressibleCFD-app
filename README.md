@@ -7,12 +7,12 @@ The app of [IncompressibleCFD.jl][package], the Julia framework for 2D incompres
 flow. It runs in the browser at **https://yuvraj2710.github.io/IncompressibleCFD-app/**;
 the first visit takes a while, as the browser loads Python.
 
-The **Getting started** page explains what the package solves and how to install and
-run it. The **Model equations** page sets out the equations the package solves for a
-setup picked in the sidebar, a lid-driven cavity with a condition on each side, with
-each symbol's Julia keyword, field or method, and downloads them as LaTeX or as a PDF
-that the browser makes. The solver is Julia, which does not run in the browser: the
-pages that show its results will show results worked out beforehand.
+The **Getting started** page explains what the package solves and how to install and run
+it. The **Model equations** page sets out the equations the package solves for a setup
+picked in the sidebar, a lid-driven cavity with a condition on each side that may carry
+a scalar, with each symbol's Julia keyword, field or method, and downloads them as LaTeX
+or as a PDF that the browser makes. The solver is Julia, which does not run in the
+browser: the pages that show its results will show results worked out beforehand.
 
 ## Running it locally
 
