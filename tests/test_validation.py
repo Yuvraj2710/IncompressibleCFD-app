@@ -266,3 +266,51 @@ def test_the_power_law_vortices_lie_where_neofytou_and_li_put_them():
         li, = va.rows(references, Re=row["Re"], n=row["n"], source="Li et al. (2014)")
         if li["psi"] == li["psi"]:                       # NaN where they give none
             assert 0.01 < va.relative(row["psi"], li["psi"]) * -1 < 0.025
+
+
+# ── verification ─────────────────────────────────────────────────────────────
+
+def test_observed_orders_skip_errors_at_rounding_level():
+    assert va.observed([16, 32, 64], [4e-2, 1e-2, 2.5e-3]) == pytest.approx([2.0, 2.0])
+    assert va.observed([4, 8, 16], [1e-3, 1e-14, 2e-15]) == [None, None]
+    assert va.observed([4, 8], [float("nan"), float("nan")]) == [None]
+    table = va.Table((), ("solution", "n", "velocity"), (("a", 8, 1.0), ("b", 8, 2.0), ("a", 16, 0.25)))
+    assert va.series(table, "n", "velocity", solution="a") == ([8, 16], [1.0, 0.25])
+
+
+@pytest.mark.parametrize("solution, flow, order", [
+    ("MAC2 central", "default", 2), ("MAC2 central", "generic", 2), ("MAC4", "generic", 4),
+    ("DGSEM p=2", "generic", 3), ("DGSEM p=3", "generic", 4), ("DGSEM p=4", "generic", 5)])
+def test_each_discretization_reaches_its_order_in_space(solution, flow, order):
+    space = va.read("mms_space.csv")
+    for quantity in ("velocity", "pressure"):
+        ns, errors = va.series(space, "n", quantity, solution=solution, flow=flow)
+        assert va.observed(ns, errors)[-1] > order - 0.1
+
+
+@pytest.mark.parametrize("solution, scheme, order", [
+    ("MAC2 N=16", "Euler", 1), ("MAC2 N=16", "AB2", 2), ("MAC2 N=16", "RK3", 3),
+    ("MAC2 N=32", "RK3CN", 2), ("MAC4 N=16", "Euler", 1), ("MAC4 N=16", "AB2", 2),
+    ("MAC4 N=16", "RK3", 3), ("MAC4 N=16", "RK3CN", 2), ("DGSEM K=4 p=3", "Euler", 1),
+    ("DGSEM K=4 p=3", "AB2", 2), ("DGSEM K=4 p=3", "RK3", 3), ("DGSEM K=8 p=3", "RK3CN", 2)])
+def test_each_time_scheme_keeps_its_order_on_each_discretization(solution, scheme, order):
+    ns, errors = va.series(va.read("mms_time.csv"), "n", "velocity", solution=solution, scheme=scheme)
+    assert abs(va.observed(ns, errors)[-1] - order) < 0.1
+
+
+def test_the_exact_flows_converge_at_second_order_on_mac2_and_p_plus_1_on_the_dgsem():
+    exact = va.read("exact_solutions.csv")
+    for flow in dict.fromkeys(exact.column("flow")):
+        ns, errors = va.series(exact, "n", "velocity", solution="MAC2 central", flow=flow)
+        if not flow.startswith("Poiseuille (periodic)"):
+            assert va.observed(ns, errors)[-1] > 1.85
+        for p in (3, 4):
+            ns, errors = va.series(exact, "n", "velocity", solution=f"DGSEM p={p}", flow=flow)
+            if flow.startswith("Poiseuille"):
+                assert errors[-1] < 1e-12       # a polynomial of degree 2, to rounding
+            else:
+                assert va.observed(ns, errors)[-1] > p + 0.5   # the periodic vortex 4.62 at p = 4
+    # With an inflow MAC2's pressure is first order at the corners and second away from them
+    ns, errors = va.series(exact, "n", "pressure", solution="MAC2 central", flow="Kovasznay (Re = 40)")
+    _, away = va.series(exact, "n", "pressure_away", solution="MAC2 central", flow="Kovasznay (Re = 40)")
+    assert va.observed(ns, errors)[-1] < 1.1 and va.observed(ns, away)[-1] > 1.85

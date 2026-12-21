@@ -226,6 +226,47 @@ def test_the_navigation_puts_non_newtonian_fluids_after_convection():
     assert source.index('"convection_page.py"') < source.index('"non_newtonian_page.py"')
     assert 'url_path="non-newtonian-fluids"' in source
 
+
+# ── verification ─────────────────────────────────────────────────────────────
+
+def verification_page():
+    return start().switch_page("verification_page.py").run()
+
+
+def test_the_verification_page_shows_the_orders_in_space_and_time():
+    at = verification_page()
+    assert not at.exception
+    assert at.title[0].value == "Verification"
+    assert [header.value for header in at.main.header] == [
+        "In space", "In time", "Flows with exact solutions"]
+    # Velocity and pressure in space, and the time schemes on three discretizations
+    assert len(at.main.get("vega_lite_chart")) == 2 + 3
+    assert [tab.label for tab in at.main.tabs] == list(
+        dict.fromkeys(va.read("exact_solutions.csv").column("solution")))
+    captions = [caption.value for caption in at.main.caption]
+    assert sum(caption.startswith("Worked out beforehand by") for caption in captions) == 3
+
+
+def test_the_verification_tables_hold_the_committed_errors():
+    at = verification_page()
+    frames = [frame.value for frame in at.main.dataframe]
+    space, = [frame for frame in frames if "Formal order" in frame and "Solution" in frame]
+    mac2 = space[space["Discretization"] == "MAC2 central"].iloc[0]
+    _, errors = va.series(va.read("mms_space.csv"), "n", "velocity", solution="MAC2 central",
+                          flow="default")
+    assert mac2["Velocity error, finest"] == f"{errors[-1]:.2e}"
+    time, = [frame for frame in frames if "Scheme" in frame]
+    assert list(time["Formal order"])[:4] == ["1", "2", "3", "2"]
+    exact = [frame for frame in frames if "Orders away" in frame]
+    assert len(exact) == len(set(va.read("exact_solutions.csv").column("solution")))
+    assert len(exact[0]) == 7
+
+
+def test_the_navigation_puts_verification_with_the_package():
+    source = (APP / "streamlit_app.py").read_text()
+    assert source.index('"equations_page.py"') < source.index('"verification_page.py"')
+    assert source.index('"verification_page.py"') < source.index('"Validation gallery"')
+
 # ── the model equations page ─────────────────────────────────────────────────
 
 def equations_page(**query):

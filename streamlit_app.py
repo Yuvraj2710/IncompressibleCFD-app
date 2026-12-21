@@ -45,6 +45,8 @@ page = st.navigation({
                 default=True),
         st.Page("equations_page.py", title="Model equations", icon=":material/function:",
                 url_path="model-equations"),
+        st.Page("verification_page.py", title="Verification", icon=":material/verified:",
+                url_path="verification"),
     ],
     "Validation gallery": [
         st.Page("cavity_page.py", title="Lid-driven cavity", icon=":material/crop_square:",

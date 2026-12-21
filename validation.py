@@ -220,3 +220,25 @@ def offset(x: float, y: float, reference_x: float, reference_y: float) -> float:
 
 #: Syrakos et al.'s (2014) averages of |u| and |v| over their 2048 × 2048 cells (Table 1).
 SYRAKOS_NORMS = {"u": 5.555e-2, "v": 3.260e-2}
+
+
+# ── verification ─────────────────────────────────────────────────────────────
+
+#: Errors below this are rounding's, and their ratios no order.
+ROUNDING = 1e-11
+
+
+def series(table: Table, size: str, error: str, **match) -> tuple[list, list]:
+    """The sizes (cells or elements across, or steps) and the errors of one convergence study, in
+    the order run."""
+    picked = rows(table, **match)
+    return [row[size] for row in picked], [row[error] for row in picked]
+
+
+def observed(sizes: list, errors: list[float]) -> list[float | None]:
+    """The observed order between each pair of successive sizes, none where either error is
+    at rounding level, as an exact solution's is, or missing."""
+    found = orders(sizes, [max(e, ROUNDING) for e in errors])
+    return [None if k and (errors[k - 1] < ROUNDING or errors[k] < ROUNDING
+                           or errors[k] != errors[k]) else order
+            for k, order in enumerate(found)][1:]
