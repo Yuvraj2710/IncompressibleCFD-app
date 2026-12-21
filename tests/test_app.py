@@ -133,7 +133,7 @@ def test_each_condition_renders_its_equations(choices):
 def test_periodic_sides_come_in_opposite_pairs_in_the_sidebar():
     at = equations_page()
     north = at.sidebar.selectbox(key="option_north")
-    assert "periodic" not in north.options and not north.disabled
+    assert me.CONDITIONS["periodic"] not in north.options and not north.disabled
     choose(at, "south", "periodic")
     north = at.sidebar.selectbox(key="option_north")
     assert north.value == "periodic" and north.disabled
