@@ -4,6 +4,7 @@ Nothing here imports Streamlit, so the tests check it on its own. A visitor's ch
 are an Options: the condition on each side of the rectangle, as IncompressibleCFD.jl
 names the sides. sections() turns them into the equations, each with the symbols it
 uses, and each symbol names the Julia keyword, field or method that sets it.
+latex_document() turns them into the LaTeX download.
 """
 
 from __future__ import annotations
@@ -497,3 +498,77 @@ def assumptions(options: Options) -> list[str]:
     if o.lid and not o.ramp:
         found.append("The lid starts at full speed at once.")
     return found
+
+
+# ── the LaTeX download ───────────────────────────────────────────────────────
+
+_TEX_SPECIAL = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "#": r"\#", "_": r"\_",
+                "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}",
+                "$": r"\$"}
+
+
+def _tex_escape(text: str) -> str:
+    return "".join(_TEX_SPECIAL.get(char, char) for char in text)
+
+
+def _tex_code(text: str) -> str:
+    """Code in typewriter type, which may break after a bracket or a dot."""
+    return r"\texttt{" + re.sub(r"([(.])", r"\1\\allowbreak{}", _tex_escape(text)) + "}"
+
+
+def _tex_text(markdown: str) -> str:
+    """Text with `code` and $math$ as LaTeX: code in typewriter type, math left as it is."""
+    out = []
+    for n, part in enumerate(markdown.split("`")):
+        if n % 2:
+            out.append(_tex_code(part))
+            continue
+        for m, piece in enumerate(part.split("$")):
+            out.append("$" + piece + "$" if m % 2 else _tex_escape(piece))
+    return "".join(out)
+
+
+def latex_document(options: Options) -> str:
+    """The equations of a setup as a LaTeX document of its own."""
+    o = normalise(options)
+    lines = [
+        r"\documentclass[11pt]{article}",
+        r"\usepackage[T1]{fontenc}",
+        r"\usepackage{amsmath,amssymb}",
+        r"\usepackage{array,longtable,booktabs}",
+        r"\usepackage[margin=2.5cm]{geometry}",
+        r"\usepackage{parskip}",
+        r"\title{Model equations}",
+        r"\date{}",
+        r"\begin{document}",
+        r"\maketitle",
+        "",
+        _tex_text(summary(o)),
+        "",
+        r"\section*{Assumptions}",
+        r"\begin{itemize}",
+    ]
+    lines += [r"\item " + _tex_text(text) for text in assumptions(o)]
+    lines += [r"\end{itemize}", ""]
+    for section, numbers in numbered(o):
+        lines += [r"\section*{" + _tex_escape(section.title) + "}", ""]
+        if section.text:
+            lines += [_tex_text(section.text), ""]
+        for equation, number in zip(section.equations, numbers):
+            lines += [r"\begin{equation}", equation, rf"\label{{eq:{number}}}", r"\end{equation}"]
+        if section.after:
+            lines += ["", _tex_text(section.after)]
+        lines.append("")
+    # The meanings and the Julia names wrap, so that the table fits between the margins
+    lines += [r"\section*{Symbols}", r"\begingroup\small",
+              r"\begin{longtable}{@{}l >{\raggedright\arraybackslash}p{5.6cm} "
+              r">{\raggedright\arraybackslash}p{5.4cm} >{\raggedright\arraybackslash}p{1.8cm}@{}}",
+              r"\toprule", r"Symbol & Meaning & Julia & Used in \\", r"\midrule",
+              r"\endhead"]
+    where = used_in(o)
+    for symbol in symbols(o):
+        julia = _tex_code(julia_name(symbol.julia)) if symbol.julia else ""
+        used = numbers_text(where[symbol.tex]).replace("–", "--")
+        lines.append(f"${symbol.tex}$ & {_tex_text(symbol.meaning)} & {julia} & {used} \\\\")
+    lines += [r"\bottomrule", r"\end{longtable}", r"\endgroup", "", r"\end{document}"]
+    return "\n".join(lines) + "\n"
