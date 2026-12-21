@@ -144,6 +144,50 @@ def test_the_navigation_puts_the_step_after_the_cavity():
     assert 'url_path="backward-facing-step"' in source
 
 
+
+# ── natural and mixed convection ─────────────────────────────────────────────
+
+def convection_page():
+    return start().switch_page("convection_page.py").run()
+
+
+def test_the_convection_page_shows_each_case_from_the_data():
+    at = convection_page()
+    assert not at.exception
+    assert at.title[0].value == "Natural and mixed convection"
+    assert [header.value for header in at.main.header] == [
+        "Differentially heated cavity", "Rayleigh–Bénard convection",
+        "Mixed convection: the cavity with a hot lid", "Tall cavity: an oscillating flow"]
+    assert [tab.label for tab in at.main.tabs] == [
+        "Ra = 10³", "Ra = 10⁴", "Ra = 10⁵", "Ra = 10⁶", "Ra = 10⁴", "Ra = 10⁵", "Ra = 10⁶"]
+    # A temperature map for each Ra, and the two views of θ₁'s history
+    assert len(at.main.get("vega_lite_chart")) == 4 + 2
+    captions = [caption.value for caption in at.main.caption]
+    assert sum(caption.startswith("Worked out beforehand by") for caption in captions) == 7
+
+
+def test_the_convection_tables_hold_the_committed_results():
+    at = convection_page()
+    frames = [frame.value for frame in at.main.dataframe]
+    heated = [frame for frame in frames if "Extrapolated less the best reference" in frame]
+    assert len(heated) == 4
+    found = va.read("heated_cavity.csv")
+    nu = heated[3][heated[3]["Quantity"] == "Nu, hot wall"].iloc[0]
+    assert nu["N=256"] == f"{va.value(found, Ra=1e6, solution='MAC2 N=256', quantity='Nu'):.6g}"
+    assert nu["Le Quéré (1991)"] == "8.825"
+    onset, = [frame for frame in frames if "Ra_c" in frame]
+    assert list(onset["Solution"]) == va.read("rayleigh_benard_onset.csv").column("solution")
+    mixed, = [frame for frame in frames if "Gr" in frame]
+    assert len(mixed) == 9 and "Sharif (2007)" in mixed
+    tall, = [frame for frame in frames if "Reference amplitude" in frame]
+    assert list(tall["Source"])[:2] == ["Xin & Le Quéré", "Xin & Le Quéré"]
+
+
+def test_the_navigation_puts_convection_after_the_step():
+    source = (APP / "streamlit_app.py").read_text()
+    assert source.index('"step_page.py"') < source.index('"convection_page.py"')
+    assert 'url_path="natural-and-mixed-convection"' in source
+
 # ── the model equations page ─────────────────────────────────────────────────
 
 def equations_page(**query):

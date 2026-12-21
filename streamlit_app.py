@@ -51,6 +51,8 @@ page = st.navigation({
                 url_path="lid-driven-cavity"),
         st.Page("step_page.py", title="Backward-facing step", icon=":material/stairs:",
                 url_path="backward-facing-step"),
+        st.Page("convection_page.py", title="Natural and mixed convection",
+                icon=":material/heat:", url_path="natural-and-mixed-convection"),
     ],
 })
 # A page that has a setup puts its link here as it runs; another page leaves none behind.
