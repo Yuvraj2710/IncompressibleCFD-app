@@ -58,10 +58,11 @@ drives the pages through Streamlit's testing API, `test_app_site.py` reads back 
 static build, `test_theme.py` checks the contrast of the theme's colours,
 `test_feedback.py` the links to the app's issues, `test_results.py` the precomputed
 results, and `test_validation.py` how the gallery reads them, scoring the profiles again
-to find the errors Julia wrote and checking each benchmark's results, and the orders of the
-verification, against the package's findings. CI sends the coverage to Codecov, which checks each pull
-request: the coverage of the whole app may not fall by more than 1%, and 90% of the lines
-a pull request adds or changes have to be covered (`codecov.yml`).
+to find the errors Julia wrote and checking each benchmark's results, and the orders of
+the verification, against the package's findings; `test_api.py` checks the dump of the
+package's API. CI sends the coverage to Codecov, which checks each pull request: the
+coverage of the whole app may not fall by more than 1%, and 90% of the lines a pull
+request adds or changes have to be covered (`codecov.yml`).
 
 ## The Julia project
 
@@ -91,6 +92,19 @@ distinct scripts would take an hour:
 ```sh
 python julia/write_scripts.py scripts
 julia --project=julia julia/run_scripts.jl scripts
+```
+
+`julia/dump_api.jl` writes the package's exported names to `data/api.json`: each name's
+kind, its documentation, the signatures and keywords of its methods, and a type's fields.
+The package documents its names with the comment above each definition rather than with
+docstrings, so a name's documentation is its docstring where it has one, and otherwise
+that comment. The dump holds no file or line, so it changes only with the documentation
+or the interface; CI checks that it is current, so that a change to either asks for it
+to be written again:
+
+```sh
+julia --project=julia julia/dump_api.jl          # writes data/api.json
+julia --project=julia julia/dump_api.jl check    # fails if it is not current
 ```
 
 ## Precomputed results
