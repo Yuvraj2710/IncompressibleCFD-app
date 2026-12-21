@@ -1,0 +1,6 @@
+# The averages of |u| and |v| over the cells (Syrakos et al.'s L1 norms; theirs, on 2048 x 2048,
+# are 5.555e-2 and 3.260e-2: their Table 1)
+N,u,v
+64,0.0530930323,0.03013128708
+128,0.05496527864,0.03202782784
+256,0.05546141997,0.03249925774

@@ -1,0 +1,20 @@
+# Neofytou (2005), Adv. Eng. Softw. 36, 664-680; Li, Hong, Shi & Chai (2014), Commun. Comput. Phys.
+# 15, 265-284, Tables 1-4; Bell & Surana (1994), Int. J. Numer. Meth. Fluids 18, 127-162; as the
+# package's example quotes them, NaN where a source gives no value
+Re,n,source,psi,x,y
+100,0.5,Neofytou (2005),NaN,0.7166,0.7804
+100,0.5,Li et al. (2014),-0.0648,0.7168,0.7826
+100,0.75,Neofytou (2005),NaN,0.6577,0.7478
+100,0.75,Li et al. (2014),NaN,0.6576,0.7498
+100,1.0,Neofytou (2005),NaN,0.6123,0.7359
+100,1.0,Li et al. (2014),-0.1023,0.6166,0.7379
+100,1.5,Neofytou (2005),NaN,0.5647,0.724
+100,1.5,Li et al. (2014),-0.11522,0.5628,0.7282
+500,0.5,Neofytou (2005),NaN,0.5731,0.549
+500,0.5,Li et al. (2014),-0.0611,0.5793,0.5497
+500,1.0,Neofytou (2005),NaN,0.5494,0.5935
+500,1.0,Li et al. (2014),NaN,0.5467,0.5947
+500,1.5,Neofytou (2005),NaN,0.5495,0.638
+500,1.5,Li et al. (2014),-0.1284,0.5495,0.6378
+100,1.0,Bell & Surana (1994),-0.103,NaN,NaN
+100,1.5,Bell & Surana (1994),-0.117,NaN,NaN
