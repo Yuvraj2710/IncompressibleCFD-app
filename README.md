@@ -25,8 +25,11 @@ heated cavity against de Vahl Davis (1983), Hortmann et al. (1990) and Le Quér�
 onset of Rayleigh–Bénard convection against the linear theory and the box heated from below
 against Ouertatani et al. (2008), the cavity with a hot lid against Iwatsu et al. (1993) and
 two later studies, and the oscillating flow of the 8:1 tall cavity against Christon, Gresho &
-Sutton (2002). The solver is Julia, which does not run in the browser: the
-gallery shows results worked out beforehand (see Precomputed results).
+Sutton (2002). The **Non-Newtonian fluids** page sets the cavity filled with a Bingham plastic
+against Syrakos, Georgiou & Alexandrou (2013, 2014), and with power-law fluids against
+Neofytou (2005) and Li et al. (2014), with the errors in L∞. The solver is Julia, which
+does not run in the browser: the gallery shows results worked out beforehand (see
+Precomputed results).
 
 ## Running it locally
 
