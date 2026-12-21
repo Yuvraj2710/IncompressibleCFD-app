@@ -64,4 +64,8 @@ julia --project=julia -e 'using Pkg; Pkg.instantiate()'
 
 A push to `main` builds the site in CI and publishes it to GitHub Pages.
 
+## License
+
+GPL-3.0-or-later; see [LICENSE](LICENSE).
+
 [package]: https://github.com/Yuvraj2710/IncompressibleCFD
