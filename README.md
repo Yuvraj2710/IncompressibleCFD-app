@@ -20,7 +20,12 @@ the package's centreline profiles against Ghia, Ghia & Shin (1982) at Re = 100 a
 Botella & Peyret (1998) at Re = 1000, with their errors in L∞ and the order at which they
 fall. The **Backward-facing step** page sets the eddies of Gartling's (1990) step at Re =
 800, on MAC2 and the DGSEM, against his and three independent studies, and its profiles
-against Erturk (2008). The solver is Julia, which does not run in the browser: the
+against Erturk (2008). The **Natural and mixed convection** page sets the differentially
+heated cavity against de Vahl Davis (1983), Hortmann et al. (1990) and Le Quéré (1991), the
+onset of Rayleigh–Bénard convection against the linear theory and the box heated from below
+against Ouertatani et al. (2008), the cavity with a hot lid against Iwatsu et al. (1993) and
+two later studies, and the oscillating flow of the 8:1 tall cavity against Christon, Gresho &
+Sutton (2002). The solver is Julia, which does not run in the browser: the
 gallery shows results worked out beforehand (see Precomputed results).
 
 ## Running it locally
@@ -47,7 +52,8 @@ drives the pages through Streamlit's testing API, `test_app_site.py` reads back 
 static build, `test_theme.py` checks the contrast of the theme's colours,
 `test_feedback.py` the links to the app's issues, `test_results.py` the precomputed
 results, and `test_validation.py` how the gallery reads them, scoring the profiles again
-to find the errors Julia wrote. CI sends the coverage to Codecov, which checks each pull
+to find the errors Julia wrote and checking each benchmark's results against the package's
+findings. CI sends the coverage to Codecov, which checks each pull
 request: the coverage of the whole app may not fall by more than 1%, and 90% of the lines
 a pull request adds or changes have to be covered (`codecov.yml`).
 
