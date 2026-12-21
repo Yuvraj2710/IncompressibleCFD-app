@@ -814,6 +814,8 @@ def _pdf(summary_text: str, assumption_texts: list[str],
                 layout.equation(equation, number)
             if section.after:
                 layout.paragraph(section.after)
+        # The heading, the header row and a first row on the same page
+        layout.room(3.6 * _SIZES["heading"] + 6.0 * 1.4 * _SIZES["table"])
         layout.heading("Symbols")
         layout.table(rows)
         for number, page in enumerate(layout.pages, 1):
