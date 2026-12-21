@@ -39,12 +39,18 @@ div:has(> [data-testid="stMarkdownContainer"] > .katex-display),
 [data-testid="stMarkdownContainer"] table { display: block; max-width: 100%; overflow-x: auto; }
 </style>""")
 
-page = st.navigation([
-    st.Page("getting_started_page.py", title="Getting started", icon=":material/school:",
-            default=True),
-    st.Page("equations_page.py", title="Model equations", icon=":material/function:",
-            url_path="model-equations"),
-])
+page = st.navigation({
+    "The package": [
+        st.Page("getting_started_page.py", title="Getting started", icon=":material/school:",
+                default=True),
+        st.Page("equations_page.py", title="Model equations", icon=":material/function:",
+                url_path="model-equations"),
+    ],
+    "Validation gallery": [
+        st.Page("cavity_page.py", title="Lid-driven cavity", icon=":material/crop_square:",
+                url_path="lid-driven-cavity"),
+    ],
+})
 # A page that has a setup puts its link here as it runs; another page leaves none behind.
 st.session_state.pop("report_setup", None)
 page.run()

@@ -21,6 +21,7 @@ if str(APP) not in sys.path:
 
 import julia_script as js
 import model_equations as me
+import validation as va
 
 
 def start():
@@ -59,6 +60,46 @@ def test_the_sidebar_reports_a_bug_on_the_page_on_show():
 def test_getting_started_links_to_the_model_equations_page():
     at = start()
     assert [link.proto.page for link in at.main.get("page_link")] == ["model-equations"]
+
+
+# ── the lid-driven cavity ────────────────────────────────────────────────────
+
+def cavity_page():
+    return start().switch_page("cavity_page.py").run()
+
+
+def test_the_navigation_puts_the_cavity_in_the_validation_gallery():
+    source = (APP / "streamlit_app.py").read_text()
+    gallery = source[source.index('"Validation gallery"'):]
+    assert 'st.Page("cavity_page.py"' in gallery and 'url_path="lid-driven-cavity"' in gallery
+
+
+def test_the_cavity_page_shows_the_profiles_and_errors_of_both_references():
+    at = cavity_page()
+    assert not at.exception
+    assert at.title[0].value == "Lid-driven cavity"
+    headers = [header.value for header in at.main.header]
+    assert headers == ["Re = 100, against Ghia, Ghia & Shin (1982)",
+                       "Re = 1000, against Botella & Peyret (1998)"]
+    # Two profiles at each Reynolds number, then the convergence at Re = 1000
+    assert len(at.main.get("vega_lite_chart")) == 5
+    captions = [caption.value for caption in at.main.caption]
+    assert sum(caption.startswith("Worked out beforehand by") for caption in captions) == 2
+    assert any("orders between 1.77 and 2.08" in caption for caption in captions)
+
+
+def test_the_cavity_tables_hold_the_committed_results():
+    at = cavity_page()
+    deviations, errors, extrema = [frame.value for frame in at.main.dataframe
+                                   if "Solution" in frame.value or "N" in frame.value]
+    table = va.read("cavity_re100_deviations.csv")
+    assert list(deviations["Solution"]) == table.column("solution")
+    assert list(deviations["e_u"]) == table.column("u")
+    found = va.read("cavity_re1000_errors.csv")
+    assert list(errors["N"]) == found.column("N") == [64, 128, 256]
+    assert list(errors["order_u"]) == ["–", "1.97", "2.08"]
+    assert list(extrema["Solution"]) == ["MAC2, 64 × 64", "MAC2, 128 × 128", "MAC2, 256 × 256",
+                                         "Papadopoulos"]
 
 
 # ── the model equations page ─────────────────────────────────────────────────
