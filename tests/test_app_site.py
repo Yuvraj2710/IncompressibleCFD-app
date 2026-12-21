@@ -35,9 +35,11 @@ def mounted(page: str) -> dict:
     return json.loads(re.search(r"mount\((\{.*\}), document\.getElementById", page, re.S)[1])
 
 
-def test_site_mounts_every_script(site):
+def test_site_mounts_every_script_and_result(site):
     files = mounted((site / "index.html").read_text())["files"]
     scripts = {p.name: p for p in APP.glob("*.py") if p.name != "build_site.py"}
+    scripts |= {f"data/{p.name}": p for p in (APP / "data").iterdir()}
+    assert "data/manifest.toml" in scripts
     assert set(files) == set(scripts) | {build_site.BUILD_INFO}
     assert build_site.ENTRYPOINT in files
     for name, file in files.items():
