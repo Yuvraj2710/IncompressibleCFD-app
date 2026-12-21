@@ -18,6 +18,7 @@ import model_equations as me
 SIDEBAR = (
     ("Boundary conditions", ("south", "east", "north", "west")),
     ("Lid", ("ramp",)),
+    ("Fluid", ("viscosity",)),
     ("Scalar", ("scalar", "scalar_south", "scalar_east", "scalar_north", "scalar_west",
                 "source", "initial", "buoyancy")),
 )
@@ -27,6 +28,7 @@ LABELS = {
     "north": "North side, y = Ly",
     "west": "West side, x = 0",
     "ramp": "Speed the lid up from rest",
+    "viscosity": "Viscosity",
     "scalar": "Carry a scalar",
     "scalar_south": "Scalar on the south side",
     "scalar_east": "Scalar on the east side",
@@ -42,6 +44,9 @@ HELP = {
     "west": "Periodic sides come in opposite pairs: the west side is periodic when the east "
             "side is, and only then.",
     "ramp": "Speed the lid up smoothly over the time tramp, rather than start it at full speed.",
+    "viscosity": "A constant viscosity, or one that varies: prescribed in space and time, or "
+                 "with the strain rate, as in a power-law fluid, a Bingham plastic or a Carreau "
+                 "fluid.",
     "scalar": "A passive scalar, such as a temperature or a concentration, that the flow "
               "carries and that diffuses.",
     "scalar_south": "The scalar is periodic on a side where the flow is, and only there.",
