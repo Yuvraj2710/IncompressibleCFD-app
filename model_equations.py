@@ -4,11 +4,12 @@ Nothing here imports Streamlit, so the tests check it on its own. A visitor's ch
 are an Options: the condition on each side of the rectangle, as IncompressibleCFD.jl
 names the sides. sections() turns them into the equations, each with the symbols it
 uses, and each symbol names the Julia keyword, field or method that sets it.
-latex_document() turns them into the LaTeX download.
+latex_document() and pdf_document() turn them into the downloads.
 """
 
 from __future__ import annotations
 
+import io
 import re
 from dataclasses import dataclass, fields, replace
 from typing import Iterator, Optional
@@ -260,7 +261,7 @@ def _mass_and_momentum(o: Options) -> Section:
          Symbol("p", "pressure divided by the density"),
          SYMBOL_T,
          Symbol(r"\nu", "kinematic viscosity", "IncompressibleCFD.viscosity"),
-         Symbol(r"\mathrm{Re}", "Reynolds number, $\\lvert U_{\\mathrm{lid}} \\rvert\\,L / \\nu$",
+         Symbol(r"\mathrm{Re}", "Reynolds number, $\\vert U_{\\mathrm{lid}} \\vert\\,L / \\nu$",
                 "LidDrivenCavity:Re"),
          SYMBOL_U_LID,
          Symbol("L_x", "width of the rectangle", "LidDrivenCavity:Lx"),
@@ -312,8 +313,8 @@ def _boundary_conditions(o: Options) -> Section:
                  "the solver leaves out of its pressure equation.")
         if "inflow" in conditions:
             after += (" Continuity needs the inflows to carry no net flow into the rectangle, "
-                      "$\\oint \\mathbf{u} \\cdot \\mathbf{n}\\,\\mathrm{d}s = 0$: the solver drops "
-                      "whatever net inflow they have.")
+                      "$\\oint \\, \\mathbf{u} \\cdot \\mathbf{n}\\,\\mathrm{d}s = 0$: "
+                      "the solver drops whatever net inflow they have.")
     return Section("Boundary conditions", text, tuple(equations), tuple(symbols), after)
 
 
@@ -572,3 +573,258 @@ def latex_document(options: Options) -> str:
         lines.append(f"${symbol.tex}$ & {_tex_text(symbol.meaning)} & {julia} & {used} \\\\")
     lines += [r"\bottomrule", r"\end{longtable}", r"\endgroup", "", r"\end{document}"]
     return "\n".join(lines) + "\n"
+
+
+# ── the PDF download ─────────────────────────────────────────────────────────
+# The site cannot run LaTeX, so the browser builds the PDF with matplotlib, whose
+# mathtext typesets the equations. matplotlib takes a while to import in the browser,
+# so it is imported only when a PDF is asked for.
+
+#: A4, and the margins, in points.
+PAGE = (595.0, 842.0)
+MARGIN = 57.0
+TEXT_WIDTH = PAGE[0] - 2 * MARGIN
+#: The size of each kind of type, in points.
+_SIZES = {"title": 18.0, "heading": 13.0, "text": 10.0, "equation": 11.0, "table": 8.5}
+#: The columns of the symbol table: Symbol, Meaning, Julia, Used in, in points.
+_COLUMNS = (70.0, 190.0, 160.0, TEXT_WIDTH - 420.0)
+#: Room kept at the right of an equation for its number.
+_NUMBER_ROOM = 40.0
+#: Text and math in STIX, which match; code in DejaVu Sans Mono. All ship with matplotlib.
+_STYLE = {"mathtext.fontset": "stix", "font.family": "serif", "font.serif": ["STIXGeneral"],
+          "font.monospace": ["DejaVu Sans Mono"], "pdf.fonttype": 42, "text.hinting": "none"}
+#: The resolution text is measured at: the PDF has no pixels, so widths rounded to the
+#: pixels of a coarse one would set words too close or too far apart.
+_MEASURE_DPI = 720
+
+
+def _words(markdown: str) -> list[list[tuple[str, str]]]:
+    """Text with `code` and $math$ as words to set, each a run of pieces with no space
+    between them, a piece being its text and its font family."""
+    words, word = [], []
+    for n, part in enumerate(markdown.split("`")):
+        if n % 2:
+            word.append((part, "monospace"))
+            continue
+        for piece in re.findall(r"\$[^$]*\$|\s+|[^\s$]+", part):
+            if piece.isspace():
+                if word:
+                    words.append(word)
+                word = []
+            else:
+                word.append((piece, "serif"))
+    if word:
+        words.append(word)
+    return words
+
+
+class _Layout:
+    """Sets text on A4 pages from the top down, and starts a page when one fills.
+
+    overfull collects what does not fit the width it is given."""
+
+    def __init__(self):
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from matplotlib.figure import Figure
+
+        self._figure = Figure
+        self._measured = Figure(figsize=(PAGE[0] / 72, PAGE[1] / 72), dpi=_MEASURE_DPI)
+        self._renderer = FigureCanvasAgg(self._measured).get_renderer()
+        self._sizes: dict = {}
+        self.pages: list = []
+        self.overfull: list[str] = []
+        self.new_page()
+
+    def new_page(self) -> None:
+        self.page = self._figure(figsize=(PAGE[0] / 72, PAGE[1] / 72), dpi=72)
+        self.pages.append(self.page)
+        self.y = PAGE[1] - MARGIN
+
+    def room(self, height: float) -> None:
+        """Start a new page unless height fits on this one."""
+        if self.y - height < MARGIN and self.y < PAGE[1] - MARGIN:
+            self.new_page()
+
+    def _box(self, text: str, size: float, family: str, weight: str):
+        found = self._measured.text(0, 0, text, size=size, family=family, weight=weight)
+        box = found.get_window_extent(self._renderer)
+        found.remove()
+        return box
+
+    def measure(self, text: str, size: float, family: str = "serif",
+                weight: str = "normal") -> tuple[float, float]:
+        """The width text advances by and its height, in points.
+
+        A box holds the ink alone, so the width is taken between two stems, which
+        keeps the side bearings and the spaces at the ends."""
+        key = (text, size, family, weight)
+        if key not in self._sizes:
+            points = 72 / _MEASURE_DPI
+            stems = self._box("II", size, family, weight).width
+            width = (self._box(f"I{text}I", size, family, weight).width - stems) * points
+            self._sizes[key] = (width, self._box(text, size, family, weight).height * points)
+        return self._sizes[key]
+
+    def put(self, x: float, y: float, text: str, size: float, **style) -> None:
+        self.page.text(x / PAGE[0], y / PAGE[1], text, size=size, **style)
+
+    def rule(self, y: float, x0: float = MARGIN, x1: float = PAGE[0] - MARGIN,
+             width: float = 0.6) -> None:
+        from matplotlib.lines import Line2D
+
+        self.page.add_artist(Line2D([x0 / PAGE[0], x1 / PAGE[0]], [y / PAGE[1]] * 2,
+                                    linewidth=width, color="black",
+                                    transform=self.page.transFigure))
+
+    def _piece_size(self, piece: tuple[str, str], size: float) -> tuple[float, float]:
+        text, family = piece
+        return self.measure(text, size * (0.92 if family == "monospace" else 1.0), family)
+
+    def lines(self, markdown: str, width: float, size: float) -> list[list[list[tuple[str, str]]]]:
+        """The words of markdown, filled into lines of the width given."""
+        space = self.measure(" ", size)[0]
+        lines, line, used = [], [], 0.0
+        for word in _words(markdown):
+            wide = sum(self._piece_size(piece, size)[0] for piece in word)
+            if wide > width:
+                self.overfull.append("".join(text for text, _ in word))
+            if line and used + space + wide > width:
+                lines.append(line)
+                line, used = [], 0.0
+            used += (space if line else 0.0) + wide
+            line.append(word)
+        return lines + ([line] if line else [])
+
+    def line_height(self, line, size: float) -> float:
+        tallest = max((self._piece_size(piece, size)[1] for word in line for piece in word),
+                      default=0.0)
+        return max(size * 1.4, tallest * 1.2)
+
+    def set_line(self, x: float, baseline: float, line, size: float) -> None:
+        space = self.measure(" ", size)[0]
+        for word in line:
+            for piece in word:
+                text, family = piece
+                self.put(x, baseline, text, size * (0.92 if family == "monospace" else 1.0),
+                         family=family, va="baseline")
+                x += self._piece_size(piece, size)[0]
+            x += space
+
+    def paragraph(self, markdown: str, size: float = _SIZES["text"], indent: float = 0.0,
+                  bullet: bool = False) -> None:
+        for n, line in enumerate(self.lines(markdown, TEXT_WIDTH - indent, size)):
+            height = self.line_height(line, size)
+            self.room(height)
+            baseline = self.y - 0.75 * height
+            if bullet and n == 0:
+                self.put(MARGIN + indent - 10.0, baseline, "•", size, va="baseline")
+            self.set_line(MARGIN + indent, baseline, line, size)
+            self.y -= height
+        self.y -= 0.5 * size
+
+    def opening_height(self, section: Section) -> float:
+        """The height of a section's heading, text and first equation, which a page
+        keeps together."""
+        size = _SIZES["text"]
+        text = sum(self.line_height(line, size)
+                   for line in self.lines(section.text, TEXT_WIDTH, size)) if section.text else 0.0
+        first = section.equations[0].replace(r"\frac", r"\dfrac")
+        return (3.6 * _SIZES["heading"] + text + 0.5 * size
+                + self.measure(f"${first}$", _SIZES["equation"])[1] + 12.0)
+
+    def heading(self, text: str, size: float = _SIZES["heading"]) -> None:
+        self.room(4.0 * size)
+        self.y -= 0.8 * size
+        self.put(MARGIN, self.y - size, text, size, weight="bold", va="baseline")
+        self.y -= 1.9 * size
+
+    def equation(self, tex: str, number: int) -> None:
+        size = _SIZES["equation"]
+        # mathtext sets a fraction in text style, where LaTeX displays it
+        tex = tex.replace(r"\frac", r"\dfrac")
+        width, height = self.measure(f"${tex}$", size)
+        if width > TEXT_WIDTH - 2 * _NUMBER_ROOM:
+            self.overfull.append(tex)
+        height += 12.0
+        self.room(height)
+        middle = self.y - 0.5 * height
+        self.put(PAGE[0] / 2, middle, f"${tex}$", size, ha="center", va="center")
+        self.put(PAGE[0] - MARGIN, middle, f"({number})", size, ha="right", va="center")
+        self.y -= height
+
+    def table(self, rows: list[tuple[str, str, str, str]]) -> None:
+        """A table under a header row, its cells as Markdown that wraps in its column."""
+        size = _SIZES["table"]
+        header = ("Symbol", "Meaning", "Julia", "Used in")
+        for n, row in enumerate([header, *rows]):
+            cells = [self.lines(cell, width - 6.0, size) for cell, width in zip(row, _COLUMNS)]
+            heights = [sum(self.line_height(line, size) for line in cell) for cell in cells]
+            height = max(heights) + 3.0
+            self.room(height + (4.0 if n == 0 else 0.0))
+            if n == 0:
+                self.rule(self.y, width=1.0)
+            x = MARGIN
+            for cell, width in zip(cells, _COLUMNS):
+                y = self.y - 1.5
+                for line in cell:
+                    line_height = self.line_height(line, size)
+                    self.set_line(x, y - 0.75 * line_height, line, size)
+                    y -= line_height
+                x += width
+            self.y -= height
+            if n == 0:
+                self.rule(self.y)
+        self.rule(self.y, width=1.0)
+        self.y -= _SIZES["text"]
+
+
+def _symbol_rows(options: Options) -> list[tuple[str, str, str, str]]:
+    where = used_in(options)
+    return [(f"${symbol.tex}$", symbol.meaning,
+             f"`{julia_name(symbol.julia)}`" if symbol.julia else "",
+             numbers_text(where[symbol.tex])) for symbol in symbols(options)]
+
+
+def _pdf(summary_text: str, assumption_texts: list[str],
+         sections_numbered: list[tuple[Section, list[int]]],
+         rows: list[tuple[str, str, str, str]]) -> tuple[bytes, list[str]]:
+    """A PDF of the parts given, with what did not fit the width of its page."""
+    import matplotlib
+    from matplotlib.backends.backend_pdf import PdfPages
+
+    with matplotlib.rc_context(_STYLE):
+        layout = _Layout()
+        layout.y -= _SIZES["title"]
+        layout.put(PAGE[0] / 2, layout.y, "Model equations", _SIZES["title"], ha="center",
+                   va="baseline")
+        layout.y -= 2.0 * _SIZES["title"]
+        layout.paragraph(summary_text)
+        layout.heading("Assumptions")
+        for text in assumption_texts:
+            layout.paragraph(text, indent=14.0, bullet=True)
+        for section, numbers in sections_numbered:
+            layout.room(layout.opening_height(section))
+            layout.heading(section.title)
+            if section.text:
+                layout.paragraph(section.text)
+            for equation, number in zip(section.equations, numbers):
+                layout.equation(equation, number)
+            if section.after:
+                layout.paragraph(section.after)
+        layout.heading("Symbols")
+        layout.table(rows)
+        for number, page in enumerate(layout.pages, 1):
+            page.text(0.5, MARGIN / 2 / PAGE[1], str(number), size=_SIZES["text"], ha="center")
+        out = io.BytesIO()
+        # Without a creation date, the same setup gives the same file
+        with PdfPages(out, metadata={"Title": "Model equations", "CreationDate": None}) as pdf:
+            for page in layout.pages:
+                pdf.savefig(page)
+    return out.getvalue(), layout.overfull
+
+
+def pdf_document(options: Options) -> bytes:
+    """The equations of a setup as a PDF, as the LaTeX document has them."""
+    o = normalise(options)
+    document, _ = _pdf(summary(o), assumptions(o), numbered(o), _symbol_rows(o))
+    return document

@@ -401,3 +401,58 @@ def test_every_part_of_the_latex_documents_compiles_within_the_margins(tmp_path)
     assert result.returncode == 0, result.stdout[-3000:]
     log = (tmp_path / "all.log").read_text(encoding="latin-1")
     assert re.findall(r"Overfull \\hbox.*", log) == []
+
+
+
+# ── the PDF download ─────────────────────────────────────────────────────────
+
+def test_the_page_can_import_the_equations_without_matplotlib():
+    # matplotlib takes a while to load in the browser: only a PDF asked for loads it
+    found = subprocess.run([sys.executable, "-c", "import sys, model_equations; "
+                            "print('matplotlib' in sys.modules)"],
+                           cwd=APP, capture_output=True, text=True, check=True)
+    assert found.stdout.strip() == "False"
+
+
+def test_text_falls_into_words_of_text_math_and_code():
+    assert me._words("The lid, `ulid`, at $U(t) = 1$, then `simulate` runs.") == [
+        [("The", "serif")], [("lid,", "serif")], [("ulid", "monospace"), (",", "serif")],
+        [("at", "serif")], [("$U(t) = 1$", "serif"), (",", "serif")], [("then", "serif")],
+        [("simulate", "monospace")], [("runs.", "serif")]]
+
+
+def test_a_pdf_is_the_same_each_time_it_is_made():
+    first = me.pdf_document(me.Options())
+    assert first.startswith(b"%PDF-") and first.rstrip().endswith(b"%%EOF")
+    assert me.pdf_document(me.Options()) == first
+
+
+def test_each_example_gives_a_pdf_of_its_own():
+    documents = {me.pdf_document(options) for options in me.EXAMPLES.values()}
+    assert len(documents) == len(me.EXAMPLES)
+
+
+def combined_pdf_parts():
+    """Every distinct summary, assumption, section and symbol row of every setup, to
+    set in one PDF."""
+    summaries = dict.fromkeys(me.summary(options) for options in setups())
+    assumptions = dict.fromkeys(text for options in setups() for text in me.assumptions(options))
+    rows = dict.fromkeys(row for options in setups() for row in me._symbol_rows(options))
+    numbered, number = [], 1
+    for found in distinct_sections():
+        numbered.append((found, list(range(number, number + len(found.equations)))))
+        number += len(found.equations)
+    return " ".join(summaries), list(assumptions), numbered, list(rows)
+
+
+def test_every_part_of_the_pdfs_sets_within_the_width_of_its_page():
+    document, overfull = me._pdf(*combined_pdf_parts())
+    assert document.startswith(b"%PDF-")
+    assert overfull == []
+
+
+def test_a_word_or_an_equation_too_wide_for_its_page_is_reported():
+    wide = " + ".join(["u"] * 80)
+    sections = [(me.Section("Wide", "", (wide,)), [1])]
+    _, overfull = me._pdf("", [], sections, [("$x$", "`" + "a" * 80 + "`", "", "")])
+    assert overfull == [wide, "a" * 80]
