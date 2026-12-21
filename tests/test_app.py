@@ -21,6 +21,7 @@ if str(APP) not in sys.path:
 
 import api
 import julia_script as js
+import live_run
 import model_equations as me
 import validation as va
 
@@ -668,3 +669,170 @@ def test_a_bug_report_from_the_page_names_its_setup_and_no_other_page_keeps_it()
     at.switch_page("getting_started_page.py").run()
     assert "- Page: Getting started" in report_lines(at)
     assert not any(line.startswith("- Setup") for line in report_lines(at))
+
+
+# ── running a simulation ─────────────────────────────────────────────────────
+
+def run_page(at=None):
+    return (at or start()).switch_page("run_page.py").run()
+
+
+def a_run(cavity=100.0) -> live_run.Result:
+    """A run as Julia gives it back, here with the profiles of the gallery's cavity."""
+    found = va.cavity_profiles(100)
+    return live_run.Result(1234, 12.5, 9.9e-7, 3.2e-15, 0.84, "steps: 1234\n", cavity,
+                           found.y, found.u, found.x, found.v)
+
+
+@pytest.fixture
+def julia(monkeypatch):
+    """Julia as the run page sees it, without starting it: the scripts it ran, each of
+    which gives back runs.pop(0), a_run() unless a test puts others there."""
+    ran, runs = [], []
+
+    def run(script):
+        ran.append(script)
+        found = runs.pop(0) if runs else a_run()
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    monkeypatch.setattr(live_run, "available", lambda: True)
+    monkeypatch.setattr(live_run, "run", run)
+    return ran, runs
+
+
+def test_without_juliacall_the_run_page_says_how_to_install_it(monkeypatch):
+    monkeypatch.setattr(live_run, "available", lambda: False)
+    at = run_page()
+    assert not at.exception
+    assert at.title[0].value == "Run a simulation"
+    assert live_run.INSTALL in at.info[0].value
+    assert not at.main.button
+
+
+def test_the_run_page_runs_the_script_of_the_setup_and_shows_its_run(julia):
+    ran, _ = julia
+    at = run_page()
+    assert not at.exception
+    script = js.script(me.Options(), cells=16)
+    assert at.text_area[0].value == script
+    at.main.button[0].click().run()
+    assert not at.exception
+    assert ran == [script]
+    assert {metric.label: metric.value for metric in at.metric} == {
+        "Steps": "1234", "Time reached": "12.5", "Residual": "9.90e-07",
+        "Largest |div u|": "3.2e-15", "Wall time": "0.84 s"}
+    assert len(at.main.get("vega_lite_chart")) == 2
+    captions = [caption.value for caption in at.main.caption]
+    source = va.cavity_profiles(100).source
+    # Closed by the walls' values
+    points = len(va.cavity_profiles(100).y) + 2
+    assert sum(caption.endswith(f"through {points} points, and the 17 points of {source}.")
+               for caption in captions) == 2
+    assert any(caption.startswith("The cavity of the **Lid-driven cavity** page at Re = 100")
+               for caption in captions)
+    assert at.code[0].value == "steps: 1234"
+
+
+def test_a_run_of_another_flow_has_no_reference(julia):
+    _, runs = julia
+    runs.append(a_run(cavity=None))
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    assert len(at.main.get("vega_lite_chart")) == 2
+    captions = [caption.value for caption in at.main.caption]
+    points = len(va.cavity_profiles(100).y)
+    assert sum(caption.endswith(f"a line through {points} points.") for caption in captions) == 2
+    assert not any("Lid-driven cavity" in caption for caption in captions)
+
+
+def test_the_cavity_at_re_1000_is_set_against_its_reference(julia):
+    _, runs = julia
+    runs.append(a_run(cavity=1000.0))
+    at = run_page()
+    at.main.button[0].click().run()
+    source = va.cavity_profiles(1000).source
+    captions = [caption.value for caption in at.main.caption]
+    assert sum(caption.endswith(f"points of {source}.") for caption in captions) == 2
+
+
+def test_a_run_julia_stops_shows_julia_s_message(julia):
+    _, runs = julia
+    runs.append(live_run.RunError("LoadError: UndefVarError: `x` not defined", "before\n"))
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    assert at.error[0].value == "Julia stopped the run:"
+    assert [code.value for code in at.code] == ["LoadError: UndefVarError: `x` not defined",
+                                                "before"]
+    assert not at.metric
+
+
+def test_a_run_juliacall_could_not_start_shows_why(julia):
+    _, runs = julia
+    runs.append(RuntimeError("could not install Julia"))
+    at = run_page()
+    at.main.button[0].click().run()
+    assert at.exception[0].message == "could not install Julia"
+    assert not at.metric
+
+
+def test_the_cells_and_the_time_write_the_script_again(julia):
+    at = run_page()
+    at.select_slider(key="run_cells").set_value(32).run()
+    assert at.text_area[0].value == js.script(me.Options(), cells=32)
+    at.radio(key="run_until").set_value("Up to a time").run()
+    at.number_input(key="run_tend").set_value(2.5).run()
+    assert not at.exception
+    assert at.text_area[0].value == js.script(me.Options(), cells=32, tend=2.5)
+
+
+def test_the_script_as_changed_is_the_one_that_runs(julia):
+    ran, _ = julia
+    at = run_page()
+    mine = "using IncompressibleCFD\ns = simulate(LidDrivenCavity(Re = 10.0), MAC2(8))\n"
+    at.text_area[0].input(mine).run()
+    at.main.button[0].click().run()
+    assert ran == [mine]
+    assert not any(caption.value.startswith("Of a script other")
+                   for caption in at.main.caption)
+    # The last run stays, said to be of another script, once the script changes
+    at.select_slider(key="run_cells").set_value(8).run()
+    assert at.metric
+    assert any(caption.value.startswith("Of a script other") for caption in at.main.caption)
+
+
+def test_the_run_page_takes_the_setup_of_the_model_equations_page(julia):
+    at = choose(equations_page(), "east", "outflow")
+    at = run_page(at)
+    assert not at.exception
+    options = me.normalise(me.Options(east="outflow"))
+    assert at.text_area[0].value == js.script(options, cells=16)
+    assert "- Page: Run a simulation" in report_lines(at)
+    assert any(line.startswith("- Setup: ") and line.endswith("?east=outflow")
+               for line in report_lines(at))
+
+
+def test_the_run_page_takes_a_setup_from_its_address(julia):
+    at = AppTest.from_file(str(APP / "streamlit_app.py"), default_timeout=60)
+    at.query_params["east"] = "outflow"
+    at = at.run().switch_page("run_page.py").run()
+    assert at.text_area[0].value == js.script(me.Options(east="outflow"), cells=16)
+
+
+def test_the_navigation_puts_the_run_page_with_the_package():
+    source = (APP / "streamlit_app.py").read_text()
+    assert source.index('"verification_page.py"') < source.index('"run_page.py"')
+    assert source.index('"run_page.py"') < source.index('"Validation gallery"')
+    assert run_page().title[0].value == "Run a simulation"
+
+
+def test_in_the_browser_the_app_leaves_the_run_page_out(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "emscripten")
+    at = start()
+    assert not at.exception
+    at.switch_page("api_page.py")
+    with pytest.raises(ValueError, match="Could not find a navigation page"):
+        at.switch_page("run_page.py")

@@ -1,0 +1,4 @@
+# What the app needs where it runs locally: what the site needs, and juliacall, with which
+# the page Run a simulation runs a setup in Julia, which does not run in the browser.
+-r requirements.txt
+juliacall
