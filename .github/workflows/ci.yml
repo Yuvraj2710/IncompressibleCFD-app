@@ -60,6 +60,18 @@ jobs:
         run: julia --project=julia -e 'using Pkg; Pkg.instantiate(); Pkg.status()'
       - name: Load it
         run: julia --project=julia -e 'using IncompressibleCFD; println(pkgversion(IncompressibleCFD))'
+      # The page writes the scripts in Python, from the standard library alone
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Run the scripts of the setups on a coarse grid
+        run: |
+          python julia/write_scripts.py scripts
+          julia --project=julia julia/run_scripts.jl scripts
+      - name: Check that the run fails on a script that fails
+        run: |
+          mkdir broken && echo 'error("a script that fails")' > broken/failing.jl
+          ! julia --project=julia julia/run_scripts.jl broken
 
   site:
     name: Build the site

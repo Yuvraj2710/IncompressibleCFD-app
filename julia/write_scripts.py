@@ -1,0 +1,76 @@
+"""Writes the Julia scripts that CI runs on a coarse grid, to the folder given:
+
+    python julia/write_scripts.py scripts
+
+Each script defines a problem type of its own, so Julia compiles the solver anew for each,
+about a second apiece: the thousands of distinct scripts would take an hour. CI runs
+instead the scripts of the page's examples, and enough others that between them they hold
+every line any script of the page has.
+"""
+
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+APP = Path(__file__).resolve().parent.parent
+if str(APP) not in sys.path:
+    sys.path.insert(0, str(APP))
+
+import julia_script as js
+import model_equations as me
+
+#: A coarse grid, run for a few steps.
+CELLS = 16
+TEND = 0.05
+
+
+def candidates() -> list[me.Options]:
+    """Setups whose scripts hold every line of the page's scripts: every flow, with and
+    without a scalar of each kind, and each model and spacing."""
+    flows = list(me.all_options(scalar=False, viscosity="constant", density="constant",
+                                x_spacing="uniform", y_spacing="uniform"))
+    neumann = {f"scalar_{side}": "neumann" for side in me.SIDES}
+    mixed = {"scalar_east": "neumann", "scalar_west": "neumann"}
+    scalars = [{"source": True, "initial": True}, neumann | {"buoyancy": True}, mixed,
+               {"source": True, "buoyancy": True}]
+    found = [replace(flow, scalar=True, **scalar) for flow in flows for scalar in scalars]
+    found += flows
+    found += [me.Options(viscosity=model) for model in me.VISCOSITIES]
+    found += [me.Options(scalar=True, density=model) for model in me.DENSITIES]
+    found += [me.Options(x_spacing=x, y_spacing=y) for x in me.SPACINGS["x"]
+              for y in me.SPACINGS["y"]]
+    return [me.normalise(options) for options in found]
+
+
+def lines(options: me.Options) -> set[str]:
+    """The lines of a setup's script that run: not its comments."""
+    return {line for line in js.script(options).splitlines()
+            if line.strip() and not line.lstrip().startswith("#")}
+
+
+def selected() -> list[me.Options]:
+    """The examples, then, greedily, the candidate that adds the most lines not yet run,
+    until no candidate adds one."""
+    chosen = list(me.EXAMPLES.values())
+    covered = set().union(*map(lines, chosen))
+    left = {options: lines(options) - covered for options in candidates()}
+    while True:
+        best = max(left, key=lambda options: len(left[options]), default=None)
+        if best is None or not left[best]:
+            return chosen
+        chosen.append(best)
+        covered |= left.pop(best)
+        left = {options: found - covered for options, found in left.items()}
+
+
+def main(folder: str) -> None:
+    out = Path(folder)
+    out.mkdir(parents=True, exist_ok=True)
+    chosen = selected()
+    for number, options in enumerate(chosen):
+        (out / f"{number:03}.jl").write_text(js.script(options, cells=CELLS, tend=TEND))
+    print(f"Wrote {len(chosen)} scripts to {out}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

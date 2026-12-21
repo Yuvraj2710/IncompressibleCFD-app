@@ -122,15 +122,16 @@ def _problem(o: me.Options) -> list[str]:
     return lines
 
 
-def _discretization(o: me.Options) -> str:
+def _discretization(o: me.Options, cells: int) -> str:
     spacings = [f"{d} = {_spacing(o, d)}" for d in ("x", "y")
                 if getattr(o, f"{d}_spacing") != "uniform"]
-    cells = f"MAC2({CELLS}, {CELLS}"
-    return cells + ("; " + ",\n            ".join(spacings) if spacings else "") + ")"
+    mac = f"MAC2({cells}, {cells}"
+    return mac + ("; " + ",\n            ".join(spacings) if spacings else "") + ")"
 
 
-def script(options: me.Options) -> str:
-    """The Julia script of a setup: build it, run it to a steady state, report the run."""
+def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -> str:
+    """The Julia script of a setup: build it on cells × cells cells, run it to a steady
+    state, or up to the time tend, and report the run."""
     o = me.normalise(options)
     lines = [
         "# " + line for line in _wrap(me.summary(o).replace("$", ""), 90)
@@ -141,9 +142,10 @@ def script(options: me.Options) -> str:
         "",
         *_problem(o),
         "",
-        f"disc = {_discretization(o)}",
-        "# To a steady state, or up to a time with tend = … in place of tol",
-        f"s = simulate(pb, disc, RK3CN(); tol = {TOLERANCE})",
+        f"disc = {_discretization(o, cells)}",
+        *(["# To a steady state, or up to a time with tend = … in place of tol",
+           f"s = simulate(pb, disc, RK3CN(); tol = {TOLERANCE})"] if tend is None else
+          [f"s = simulate(pb, disc, RK3CN(); tend = {tend})"]),
         'println("steps: ", s.iters, ", time: ", s.t, ", max |div u|: ", s.divmax)',
     ]
     return "\n".join(lines) + "\n"
