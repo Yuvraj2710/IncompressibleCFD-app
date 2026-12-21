@@ -12,9 +12,9 @@ it. The **Model equations** page sets out the equations the package solves for a
 picked in the sidebar, a lid-driven cavity with a condition on each side, of a constant
 or varying viscosity and density, that may carry a scalar, passive or buoyant, on
 uniform or stretched cells, with each symbol's Julia keyword, field or method, and
-downloads them as LaTeX or as a PDF that the browser makes. The solver is Julia, which
-does not run in the browser: the pages that show its results will show results worked
-out beforehand.
+downloads them as LaTeX, as a PDF that the browser makes, or as the Julia script that
+runs the setup. The solver is Julia, which does not run in the browser: the pages that
+show its results will show results worked out beforehand.
 
 ## Running it locally
 
@@ -34,12 +34,13 @@ python3 -m venv .venv
 ```
 
 `test_model_equations.py` checks the equations of every setup the model equations page
-offers, and compiles their LaTeX when pdflatex is installed; `test_app.py` drives the
-pages through Streamlit's testing API, `test_app_site.py`
-reads back the static build, `test_theme.py` checks the contrast of the theme's
-colours, and `test_feedback.py` the links to the app's issues. CI sends the coverage to
-Codecov, which checks each pull request: the coverage of the whole app may not fall by
-more than 1%, and 90% of the lines a pull request adds or changes have to be covered
+offers, and compiles their LaTeX when pdflatex is installed; `test_julia_script.py`
+checks the Julia script of each, which Julia parses where it is installed; `test_app.py`
+drives the pages through Streamlit's testing API, `test_app_site.py` reads back the
+static build, `test_theme.py` checks the contrast of the theme's colours, and
+`test_feedback.py` the links to the app's issues. CI sends the coverage to Codecov,
+which checks each pull request: the coverage of the whole app may not fall by more than
+1%, and 90% of the lines a pull request adds or changes have to be covered
 (`codecov.yml`).
 
 ## The Julia project
