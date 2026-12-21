@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -25,6 +26,22 @@ import model_equations as me
 @lru_cache(maxsize=None)
 def setups():
     return tuple(me.all_options())
+
+
+@lru_cache(maxsize=None)
+def covering():
+    """Every flow setup without a scalar and, with one, its sides all Dirichlet with a
+    source and an initial value, all Neumann, and mixed: every equation, text and symbol
+    of the setups, in a fifteenth of them (test_the_covering_setups_have_every_part)."""
+    found = {}
+    for options in setups():
+        if not options.scalar:
+            found[options] = None
+            mixed = {f"scalar_{side}": "neumann" for side in ("east", "west")}
+            for scalar in ({"source": True, "initial": True},
+                           {f"scalar_{side}": "neumann" for side in me.SIDES}, mixed):
+                found[me.normalise(replace(options, scalar=True, **scalar))] = None
+    return tuple(found)
 
 
 @lru_cache(maxsize=None)
@@ -69,12 +86,19 @@ def test_every_setup_is_distinct_and_normalised():
         assert {options.condition(side) for options in found} == set(me.CONDITIONS)
 
 
-def test_the_setups_are_every_pairing_of_the_sides():
+def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
     # A pair of opposite sides is periodic together, or each side is one of the other
-    # five conditions: 26 pairs. A moving north wall is the lid, with or without a ramp.
-    pairs = 1 + 5 * 5
-    lids = 1 * 5 * 26       # north moving, south one of the five others, east-west any pair
-    assert len(setups()) == pairs * pairs + lids
+    # five conditions. A moving north wall is the lid, with or without a ramp: 30
+    # south-north pairs that are not periodic, and 25 east-west ones.
+    flows = (30 + 1) * (25 + 1)
+    assert sum(not options.scalar for options in setups()) == flows
+
+    # A scalar is Dirichlet or Neumann on each side that is not periodic, with or
+    # without a source and an initial value
+    def scalars(not_periodic):
+        return 4 * 2 ** not_periodic
+    with_scalar = (30 * 25 * scalars(4) + 30 * scalars(2) + 25 * scalars(2) + scalars(0))
+    assert len(setups()) == flows + with_scalar == 49690
 
 
 def test_periodic_sides_come_in_opposite_pairs():
@@ -105,7 +129,7 @@ def test_an_unknown_option_is_refused():
 def test_only_the_default_sides_are_the_cavity_walls():
     assert me.Options().cavity_walls
     assert me.Options(ramp=True).cavity_walls
-    assert sum(options.cavity_walls for options in setups()) == 2
+    assert sum(options.cavity_walls for options in setups() if not options.scalar) == 2
 
 
 # ── the address ──────────────────────────────────────────────────────────────
@@ -191,7 +215,7 @@ def test_the_default_setup_is_the_cavity_with_its_lid():
 
 def test_each_side_gets_its_condition_where_it_lies():
     where = {"south": "y = 0", "east": "x = L_x", "north": "y = L_y", "west": "x = 0"}
-    for options in setups():
+    for options in covering():
         equations = section(options, "Boundary conditions").equations
         pairs = (options.south == "periodic") + (options.east == "periodic")
         assert len(equations) == 4 - pairs
@@ -223,7 +247,7 @@ def test_a_periodic_pair_gives_one_equation_for_the_velocity_and_the_pressure():
 
 
 def test_the_pressure_is_fixed_by_an_outflow_or_only_up_to_a_constant():
-    for options in setups():
+    for options in covering():
         sides = {options.condition(side) for side in me.SIDES}
         after = section(options, "Boundary conditions").after
         assert ("holds $p = 0$" in after) == ("outflow" in sides)
@@ -232,13 +256,13 @@ def test_the_pressure_is_fixed_by_an_outflow_or_only_up_to_a_constant():
 
 
 def test_sides_other_than_the_cavity_walls_name_the_method_that_sets_them():
-    for options in setups():
+    for options in covering():
         text = section(options, "Boundary conditions").text
         assert ("IncompressibleCFD.boundary_conditions" in text) == (not options.cavity_walls)
 
 
 def test_the_lid_speed_follows_the_lid_and_its_ramp():
-    for options in setups():
+    for options in covering():
         titles = [found.title for found in me.sections(options)]
         assert ("Lid speed" in titles) == options.lid
         if options.lid:
@@ -255,6 +279,115 @@ def test_varying_data_is_mentioned_only_for_the_conditions_that_have_it():
     layer = section(me.Options(south="moving"), "Boundary conditions").text
     assert "`NoSlip((s, t) -> u)`" in layer and "Inflow((s, t)" not in layer
     assert "may vary" not in section(me.Options(), "Boundary conditions").text
+
+
+def test_the_covering_setups_have_every_part():
+    covered = tuple(dict.fromkeys(section for options in covering()
+                                  for section in me.sections(options)))
+
+    def parts(found):
+        return ({equation for section in found for equation in section.equations},
+                {(section.title, section.text, section.after) for section in found},
+                {symbol for section in found for symbol in section.symbols})
+    assert parts(covered) == parts(distinct_sections())
+
+
+# ── the scalar ───────────────────────────────────────────────────────────────
+
+def test_a_scalar_is_periodic_where_the_flow_is_and_only_there():
+    for options in setups():
+        for side in me.SIDES:
+            if options.scalar:
+                assert (options.scalar_condition(side) == "periodic") == (
+                    options.condition(side) == "periodic")
+    assert me.choices("scalar_south", me.Options()) is None
+    assert me.choices("source", me.Options()) is None
+    assert set(me.choices("scalar_south", me.Options(scalar=True))) == {"dirichlet", "neumann"}
+    assert set(me.choices("scalar_east", me.Options(scalar=True, east="periodic"))) == {"periodic"}
+
+
+def test_the_scalar_is_carried_by_the_flow_and_diffuses():
+    options = me.Options(scalar=True)
+    titles = [found.title for found in me.sections(options)]
+    assert titles == ["Mass and momentum", "Scalar transport", "Initial condition",
+                      "Boundary conditions", "Scalar boundary conditions", "Lid speed"]
+    (equation,) = section(options, "Scalar transport").equations
+    assert equation == (r"\frac{\partial c}{\partial t} + \nabla \cdot (\mathbf{u}\, c) "
+                        r"= \kappa \nabla^2 c")
+    assert section(me.Options(scalar=True, source=True), "Scalar transport").equations[0].endswith(
+        r"\kappa \nabla^2 c + s(x, y, t)")
+    assert "Scalar transport" not in [found.title for found in me.sections(me.Options())]
+
+
+def test_the_scalar_starts_at_zero_or_at_its_initial_value():
+    assert section(me.Options(scalar=True), "Initial condition").equations[1] == "c(x, y, 0) = 0"
+    started = section(me.Options(scalar=True, initial=True), "Initial condition")
+    assert started.equations[1] == "c(x, y, 0) = c_0(x, y)"
+    assert [symbol.julia for symbol in started.symbols] == ["Scalar:initial"]
+    assert len(section(me.Options(), "Initial condition").equations) == 1
+
+
+@pytest.mark.parametrize("side, condition, expected", [
+    ("south", "dirichlet", r"c = c_{\mathrm{S}}(x, t) \qquad \mathrm{at}\ y = 0"),
+    ("east", "dirichlet", r"c = c_{\mathrm{E}}(y, t) \qquad \mathrm{at}\ x = L_x"),
+    # Along the outward normal: toward decreasing y on the south side, increasing on the north
+    ("south", "neumann", r"-\frac{\partial c}{\partial y} = q_{\mathrm{S}}(x, t) "
+     r"\qquad \mathrm{at}\ y = 0"),
+    ("north", "neumann", r"\frac{\partial c}{\partial y} = q_{\mathrm{N}}(x, t) "
+     r"\qquad \mathrm{at}\ y = L_y"),
+    ("west", "neumann", r"-\frac{\partial c}{\partial x} = q_{\mathrm{W}}(y, t) "
+     r"\qquad \mathrm{at}\ x = 0"),
+    ("east", "neumann", r"\frac{\partial c}{\partial x} = q_{\mathrm{E}}(y, t) "
+     r"\qquad \mathrm{at}\ x = L_x"),
+])
+def test_each_scalar_condition_holds_on_its_side(side, condition, expected):
+    options = me.Options(scalar=True, **{f"scalar_{side}": condition})
+    assert expected in section(options, "Scalar boundary conditions").equations
+
+
+def test_a_periodic_scalar_gives_one_equation_for_the_pair():
+    options = me.normalise(me.Options(east="periodic", scalar=True))
+    equations = section(options, "Scalar boundary conditions").equations
+    assert len(equations) == 3
+    assert "c(0, y, t) = c(L_x, y, t)" in equations
+
+
+def test_the_scalar_symbols_name_the_package_keywords_and_fields():
+    options = me.Options(scalar=True, source=True, initial=True, scalar_west="neumann")
+    references = {symbol.tex: symbol.julia for symbol in me.symbols(options)}
+    assert references["c"] == "WithScalars.scalars"
+    assert references[r"\kappa"] == "Scalar:diffusivity"
+    assert references["s(x, y, t)"] == "Scalar:source"
+    assert references[r"c_{\mathrm{S}}"] == "Dirichlet.value"
+    assert references[r"q_{\mathrm{W}}"] == "Neumann.derivative"
+
+
+def test_the_varying_data_of_the_scalar_follows_its_conditions():
+    text = section(me.Options(scalar=True), "Scalar boundary conditions").text
+    assert "`Dirichlet((s, t) -> c)`" in text and "Neumann((s, t)" not in text
+    mixed = section(me.Options(scalar=True, scalar_east="neumann"), "Scalar boundary conditions")
+    assert "`Dirichlet((s, t) -> c)` and `Neumann((s, t) -> q)`" in mixed.text
+    periodic = me.normalise(me.Options(south="periodic", east="periodic", scalar=True))
+    assert "may vary" not in section(periodic, "Scalar boundary conditions").text
+
+
+@pytest.mark.parametrize("options, text", [
+    (me.Options(scalar=True), "It carries a scalar, set by its value on the south, east, north "
+                              "and west sides."),
+    (me.Options(scalar=True, scalar_east="neumann", source=True),
+     "It carries a scalar, set by its value on the south, north and west sides and by its "
+     "normal derivative on the east side, with a source."),
+    (me.Options(south="periodic", east="periodic", scalar=True, initial=True),
+     "It carries a scalar, periodic with the flow, with an initial value of its own."),
+])
+def test_the_summary_names_the_scalar(options, text):
+    assert me.summary(options).endswith(" " + text)
+
+
+def test_the_assumptions_say_the_scalar_is_passive():
+    assert "The scalar is passive: it does not act on the flow." in me.assumptions(
+        me.Options(scalar=True))
+    assert not any("scalar" in text for text in me.assumptions(me.Options()))
 
 
 # ── numbers and the symbol table ─────────────────────────────────────────────
@@ -283,7 +416,7 @@ def test_a_tagged_equation_ends_in_its_number():
 
 
 def test_the_symbol_table_has_a_row_of_four_cells_for_each_symbol():
-    for options in setups():
+    for options in covering():
         rows = me.symbol_table(options).splitlines()
         found = me.symbols(options)
         assert len(rows) == 2 + len(found)
@@ -342,7 +475,7 @@ def test_the_assumptions_follow_the_sides():
 # ── the LaTeX download ───────────────────────────────────────────────────────
 
 def test_the_latex_is_ascii_but_for_a_dash_and_an_ellipsis():
-    for options in setups():
+    for options in covering():
         assert set(me.latex_document(options)) - set(map(chr, range(128))) <= set("–…")
 
 
@@ -376,7 +509,7 @@ def combined_latex():
     a single symbol table with every distinct row, so that one run compiles them all."""
     preamble = table_head = table_tail = ""
     chunks, rows = {}, {}
-    for options in setups():
+    for options in covering():
         head, body = me.latex_document(options).split(r"\maketitle", 1)
         preamble = head + r"\maketitle"
         first, *parts = body.rsplit(r"\end{document}", 1)[0].split(r"\section*{")
@@ -435,9 +568,9 @@ def test_each_example_gives_a_pdf_of_its_own():
 def combined_pdf_parts():
     """Every distinct summary, assumption, section and symbol row of every setup, to
     set in one PDF."""
-    summaries = dict.fromkeys(me.summary(options) for options in setups())
-    assumptions = dict.fromkeys(text for options in setups() for text in me.assumptions(options))
-    rows = dict.fromkeys(row for options in setups() for row in me._symbol_rows(options))
+    summaries = dict.fromkeys(me.summary(options) for options in covering())
+    assumptions = dict.fromkeys(text for options in covering() for text in me.assumptions(options))
+    rows = dict.fromkeys(row for options in covering() for row in me._symbol_rows(options))
     numbered, number = [], 1
     for found in distinct_sections():
         numbered.append((found, list(range(number, number + len(found.equations)))))

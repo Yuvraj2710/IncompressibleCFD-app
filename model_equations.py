@@ -27,6 +27,12 @@ CONDITIONS = {
     "inflow": "Inflow",
     "outflow": "Outflow",
 }
+#: The conditions of a scalar on a side: periodic where the flow is, and only there.
+SCALAR_CONDITIONS = {
+    "dirichlet": "Dirichlet: its value",
+    "neumann": "Neumann: its normal derivative",
+    "periodic": "Periodic",
+}
 BOOLEAN = {False: "No", True: "Yes"}
 
 
@@ -35,13 +41,21 @@ class Options:
     """A flow setup as the visitor picks it. Choices that do not apply are ignored.
 
     A moving north wall is the cavity's lid, which slides at the lid speed; a moving
-    wall on another side slides at a speed of its own."""
+    wall on another side slides at a speed of its own. The flow may carry a scalar, with
+    a condition of its own on each side."""
 
     south: str = "no_slip"
     east: str = "no_slip"
     north: str = "moving"
     west: str = "no_slip"
     ramp: bool = False
+    scalar: bool = False
+    scalar_south: str = "dirichlet"
+    scalar_east: str = "dirichlet"
+    scalar_north: str = "dirichlet"
+    scalar_west: str = "dirichlet"
+    source: bool = False
+    initial: bool = False
 
     @property
     def lid(self) -> bool:
@@ -49,6 +63,9 @@ class Options:
 
     def condition(self, side: str) -> str:
         return getattr(self, side)
+
+    def scalar_condition(self, side: str) -> str:
+        return getattr(self, f"scalar_{side}")
 
     @property
     def cavity_walls(self) -> bool:
@@ -68,6 +85,11 @@ EXAMPLES = {
     "Couette flow, periodic along x": Options(east="periodic", west="periodic"),
     "Layer over a moving wall, periodic along x": Options(south="moving", east="periodic",
                                                           north="free_slip", west="periodic"),
+    "Lid-driven cavity carrying a scalar between two walls": Options(
+        scalar=True, scalar_east="neumann", scalar_west="neumann"),
+    "Channel heated from one wall": Options(
+        east="outflow", north="no_slip", west="inflow", scalar=True, scalar_east="neumann",
+        scalar_north="neumann"),
 }
 
 
@@ -79,7 +101,8 @@ def choices(name: str, options: Options) -> Optional[dict]:
     """The choices for one option, given the options before it, or None where it does not apply.
 
     A periodic side pairs with the side across from it: north is periodic exactly when
-    south is, and west exactly when east is.
+    south is, and west exactly when east is. A scalar is periodic on the sides where the
+    flow is, and only there.
     """
     if name in ("south", "east"):
         return CONDITIONS
@@ -89,6 +112,16 @@ def choices(name: str, options: Options) -> Optional[dict]:
         return _without(CONDITIONS, "periodic")
     if name == "ramp":
         return BOOLEAN if options.lid else None
+    if name == "scalar":
+        return BOOLEAN
+    if name.startswith("scalar_") and name.removeprefix("scalar_") in SIDES:
+        if not options.scalar:
+            return None
+        if options.condition(name.removeprefix("scalar_")) == "periodic":
+            return {"periodic": SCALAR_CONDITIONS["periodic"]}
+        return _without(SCALAR_CONDITIONS, "periodic")
+    if name in ("source", "initial"):
+        return BOOLEAN if options.scalar else None
     raise ValueError(f"No option is called {name!r}")
 
 
@@ -113,6 +146,9 @@ def normalise(options: Options) -> Options:
 # ── the setup in an address ──────────────────────────────────────────────────
 
 _TRUE, _FALSE = "yes", "no"
+#: Every value each option that is not yes or no can take, in any setup.
+_ALL_VALUES = {side: CONDITIONS for side in SIDES} | {
+    f"scalar_{side}": SCALAR_CONDITIONS for side in SIDES}
 
 
 def to_query(options: Options) -> dict[str, str]:
@@ -138,7 +174,7 @@ def from_query(query: dict[str, str]) -> dict:
         if isinstance(getattr(Options(), name), bool):
             if value in (_TRUE, _FALSE):
                 found[name] = value == _TRUE
-        elif value in CONDITIONS:
+        elif value in _ALL_VALUES[name]:
             found[name] = value
     return found
 
@@ -272,12 +308,43 @@ def _mass_and_momentum(o: Options) -> Section:
     )
 
 
+SYMBOL_C = Symbol("c", "scalar the flow carries, such as a temperature or a concentration",
+                  "WithScalars.scalars")
+
+
+def _scalar_transport(o: Options) -> Section:
+    source = " + s(x, y, t)" if o.source else ""
+    symbols = [SYMBOL_C, Symbol(r"\kappa", "diffusivity of the scalar", "Scalar:diffusivity")]
+    after = "A run to a steady state waits for the scalar to settle too."
+    if o.source:
+        symbols.append(Symbol("s(x, y, t)", "source of the scalar", "Scalar:source"))
+        after = "`source` gives $s$ as a function `(x, y, t) -> s`. " + after
+    return Section(
+        "Scalar transport",
+        "A scalar $c$, such as a temperature or a concentration, rides on the flow and "
+        "diffuses. `WithScalars(problem, (; c = Scalar(diffusivity = …, bcs = …)))` adds it "
+        "to the problem; each scalar has a diffusivity, a source and conditions of its own, "
+        "and the page shows one. It is passive: the flow is the same with it or without.",
+        (r"\frac{\partial c}{\partial t} + \nabla \cdot (\mathbf{u}\, c) = \kappa \nabla^2 c"
+         + source,),
+        tuple(symbols), after)
+
+
 def _initial_condition(o: Options) -> Section:
     text = "The flow starts at rest: `LidDrivenCavity` has no initial velocity of its own."
     if o.lid:
         text += (" The lid speeds up from rest, [eq:Lid speed]." if o.ramp else
                  " The lid starts at full speed at once.")
-    return Section("Initial condition", text, (r"\mathbf{u}(x, y, 0) = \mathbf{0}",))
+    equations = [r"\mathbf{u}(x, y, 0) = \mathbf{0}"]
+    symbols = []
+    if o.scalar and o.initial:
+        text += " The scalar starts at $c_0$, which `initial` gives as a function `(x, y) -> c`."
+        equations.append(r"c(x, y, 0) = c_0(x, y)")
+        symbols.append(Symbol("c_0(x, y)", "initial value of the scalar", "Scalar:initial"))
+    elif o.scalar:
+        text += " The scalar starts at zero, as `Scalar` has it without an `initial` value."
+        equations.append(r"c(x, y, 0) = 0")
+    return Section("Initial condition", text, tuple(equations), tuple(symbols))
 
 
 def _boundary_conditions(o: Options) -> Section:
@@ -319,6 +386,47 @@ def _boundary_conditions(o: Options) -> Section:
     return Section("Boundary conditions", text, tuple(equations), tuple(symbols), after)
 
 
+def _scalar_side_equation(o: Options, side: str) -> tuple[str, tuple[Symbol, ...]]:
+    """The scalar's condition on one side, with the symbols it brings."""
+    across, at, letter = _SIDE[side]
+    along = _along(side)
+    where = rf" \qquad \mathrm{{at}}\ {across} = {at}"
+    condition = o.scalar_condition(side)
+    if condition == "dirichlet":
+        value = rf"c_{{\mathrm{{{letter}}}}}"
+        return (rf"c = {value}({along}, t){where}",
+                (Symbol(value, f"value of $c$ on the {side} side", "Dirichlet.value"),))
+    if condition == "neumann":
+        flux = rf"q_{{\mathrm{{{letter}}}}}"
+        # The derivative along the outward normal, which points toward decreasing x or y
+        # on the west and south sides
+        sign = "-" if at == "0" else ""
+        return (rf"{sign}\frac{{\partial c}}{{\partial {across}}} = {flux}({along}, t){where}",
+                (Symbol(flux, f"derivative of $c$ along the outward normal of the {side} side; "
+                        "zero for an insulated wall", "Neumann.derivative"),))
+    ends = ("(x, 0, t)", "(x, L_y, t)") if across == "y" else ("(0, y, t)", "(L_x, y, t)")
+    return rf"c{ends[0]} = c{ends[1]}", ()
+
+
+def _scalar_boundary_conditions(o: Options) -> Section:
+    equations, symbols = [], []
+    for side in SIDES:
+        if o.scalar_condition(side) == "periodic" and side in ("north", "west"):
+            continue
+        equation, brought = _scalar_side_equation(o, side)
+        equations.append(equation)
+        symbols += brought
+    kinds = {o.scalar_condition(side) for side in SIDES} - {"periodic"}
+    text = ("Each side takes a condition for the scalar too, given as `Scalar(bcs = (; south, "
+            "east, north, west))`: `Dirichlet` sets its value, `Neumann` its derivative along "
+            "the outward normal, and `Periodic` goes where the flow is periodic, and only there.")
+    if kinds:
+        codes = {"dirichlet": "`Dirichlet((s, t) -> c)`", "neumann": "`Neumann((s, t) -> q)`"}
+        text += (" A value or a derivative may vary along the side and in time, as in "
+                 + _and([codes[kind] for kind in sorted(kinds)]) + ".")
+    return Section("Scalar boundary conditions", text, tuple(equations), tuple(symbols))
+
+
 def _lid_speed(o: Options) -> Section:
     if not o.ramp:
         return Section("Lid speed", "The lid slides at a constant speed, `ulid`.",
@@ -339,7 +447,12 @@ def _lid_speed(o: Options) -> Section:
 def sections(options: Options) -> list[Section]:
     """The equations of a setup, from the balances to the conditions on the sides."""
     o = normalise(options)
-    found = [_mass_and_momentum(o), _initial_condition(o), _boundary_conditions(o)]
+    found = [_mass_and_momentum(o)]
+    if o.scalar:
+        found.append(_scalar_transport(o))
+    found += [_initial_condition(o), _boundary_conditions(o)]
+    if o.scalar:
+        found.append(_scalar_boundary_conditions(o))
     if o.lid:
         found.append(_lid_speed(o))
     return _referred(found)
@@ -479,7 +592,20 @@ def summary(options: Options) -> str:
             one, several = _PHRASES[condition]
             phrases.append((one if len(sides) == 1 else several).format(_and(sides)))
     head = "A lid-driven cavity" if o.cavity_walls else "A flow in a rectangle"
-    return f"{head}, with {_and(phrases)}."
+    return f"{head}, with {_and(phrases)}." + (" " + _scalar_summary(o) if o.scalar else "")
+
+
+def _scalar_summary(o: Options) -> str:
+    """One sentence that names the scalar of a setup."""
+    by_kind = {kind: [side for side in SIDES if o.scalar_condition(side) == kind]
+               for kind in ("dirichlet", "neumann")}
+    how = {"dirichlet": "its value", "neumann": "its normal derivative"}
+    set_by = [f"{how[kind]} on the {_and(sides)} side{'s' if len(sides) > 1 else ''}"
+              for kind, sides in by_kind.items() if sides]
+    text = "It carries a scalar" + (", set by " + " and by ".join(set_by) if set_by
+                                    else ", periodic with the flow")
+    extras = ["a source"] * o.source + ["an initial value of its own"] * o.initial
+    return text + (", with " + _and(extras) if extras else "") + "."
 
 
 def assumptions(options: Options) -> list[str]:
@@ -499,6 +625,9 @@ def assumptions(options: Options) -> list[str]:
         found.append("The flow repeats along $x$ with the period $L_x$.")
     if o.lid and not o.ramp:
         found.append("The lid starts at full speed at once.")
+    if o.scalar:
+        found += ["The scalar is passive: it does not act on the flow.",
+                  "The diffusivity of the scalar is constant."]
     return found
 
 
