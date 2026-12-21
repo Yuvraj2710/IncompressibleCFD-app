@@ -123,6 +123,13 @@ def _problem(o: me.Options) -> list[str]:
 
 
 def _discretization(o: me.Options, cells: int) -> str:
+    """MAC2 on cells × cells cells, stretched as the setup has them; MAC4 on as many; or
+    the DGSEM on elements of degree 4, with about as many nodes along each direction."""
+    if o.discretization == "mac4":
+        return f"MAC4({cells})"
+    if o.discretization == "dgsem":
+        elements = max(cells // 8, 1)
+        return f"DGSEM({elements}, {elements}, 4)"
     spacings = [f"{d} = {_spacing(o, d)}" for d in ("x", "y")
                 if getattr(o, f"{d}_spacing") != "uniform"]
     mac = f"MAC2({cells}, {cells}"
@@ -142,6 +149,9 @@ def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -
         "",
         *_problem(o),
         "",
+        *["# " + line for line in _wrap(
+            "This setup is beyond the discretization: " + " ".join(me.unsupported(o)), 90)
+          if me.unsupported(o)],
         f"disc = {_discretization(o, cells)}",
         *(["# To a steady state, or up to a time with tend = … in place of tol",
            f"s = simulate(pb, disc, RK3CN(); tol = {TOLERANCE})"] if tend is None else

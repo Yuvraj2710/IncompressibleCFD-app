@@ -57,6 +57,12 @@ SPACINGS = {
                 high: f"Clustered toward the {high} side",
                 "mapped": "Mapped by a function of one's own"}
     for direction, (low, high) in {"x": ("west", "east"), "y": ("south", "north")}.items()}
+#: The package's spatial discretizations. A setup may be beyond one: unsupported() says why.
+DISCRETIZATIONS = {
+    "mac2": "MAC2: staggered grid, second order",
+    "mac4": "MAC4: staggered grid, fourth order",
+    "dgsem": "DGSEM: spectral elements",
+}
 BOOLEAN = {False: "No", True: "Yes"}
 
 
@@ -83,6 +89,7 @@ class Options:
     initial: bool = False
     buoyancy: bool = False
     density: str = "constant"
+    discretization: str = "mac2"
     x_spacing: str = "uniform"
     y_spacing: str = "uniform"
 
@@ -170,6 +177,8 @@ def choices(name: str, options: Options) -> Optional[dict]:
         if options.buoyancy:
             return {"constant": DENSITIES["constant"]}
         return DENSITIES if options.scalar else _without(DENSITIES, "scalar")
+    if name == "discretization":
+        return DISCRETIZATIONS
     if name in ("x_spacing", "y_spacing"):
         return SPACINGS[name[0]]
     if name in ("source", "initial", "buoyancy"):
@@ -200,7 +209,7 @@ def normalise(options: Options) -> Options:
 _TRUE, _FALSE = "yes", "no"
 #: Every value each option that is not yes or no can take, in any setup.
 _ALL_VALUES = {side: CONDITIONS for side in SIDES} | {
-    "viscosity": VISCOSITIES, "density": DENSITIES,
+    "viscosity": VISCOSITIES, "density": DENSITIES, "discretization": DISCRETIZATIONS,
     "x_spacing": SPACINGS["x"], "y_spacing": SPACINGS["y"]} | {
     f"scalar_{side}": SCALAR_CONDITIONS for side in SIDES}
 
@@ -737,6 +746,102 @@ def _grid(o: Options) -> Section:
         tuple(equations), tuple(symbols), after)
 
 
+def unsupported(options: Options) -> list[str]:
+    """Why the discretization of a setup cannot take it, or nothing where it can: what
+    simulate refuses, and the stretched cells that MAC2 alone has."""
+    o = normalise(options)
+    name = {"mac2": "MAC2", "mac4": "MAC4", "dgsem": "The DGSEM"}[o.discretization]
+    reasons = []
+    if o.discretization == "mac4":
+        if not o.cavity_walls:
+            reasons.append(f"{name} imposes the cavity's walls only.")
+        if o.scalar:
+            reasons.append(f"{name} carries no scalar.")
+    if o.discretization != "mac2":
+        if o.viscosity != "constant":
+            reasons.append(f"{name} refuses a variable viscosity.")
+        if o.density != "constant":
+            reasons.append(f"{name} refuses a variable density.")
+        if (o.x_spacing, o.y_spacing) != ("uniform", "uniform"):
+            reasons.append(f"{name} has uniform cells only." if o.discretization == "mac4"
+                           else f"{name} has uniform elements only.")
+    return reasons
+
+
+#: Where the staggered grid holds its unknowns: the pressure at the centres of the cells,
+#: each velocity component at the middle of the faces normal to it.
+_STAGGERED = (r"p_{i,j} \approx p(x_{i-1/2}, y_{j-1/2}), \quad "
+              r"u_{i,j} \approx u(x_i, y_{j-1/2}), \quad v_{i,j} \approx v(x_{i-1/2}, y_j)")
+SYMBOL_H = Symbol("h", "width of the cells, or of the elements")
+SYMBOL_FACES = (Symbol("x_i", "positions of the cell faces along $x$",
+                       "IncompressibleCFD.cell_faces"),
+                Symbol("y_i", "positions of the cell faces along $y$",
+                       "IncompressibleCFD.cell_faces"))
+SYMBOL_CELLS = (Symbol("N_x", "number of cells along $x$, even", "MAC2.Nx"),
+                Symbol("N_y", "number of cells along $y$, even", "MAC2.Ny"))
+
+
+def _discretization(o: Options) -> Section:
+    reasons = unsupported(o)
+    beyond = (" This setup is beyond it: " + " ".join(reasons)) if reasons else ""
+    if o.discretization == "dgsem":
+        return Section(
+            "Discretization",
+            "`DGSEM(Kx, Ky, p)` covers the rectangle with $K_x \\times K_y$ elements: in each, "
+            "the velocity is a polynomial of degree $k$ in each direction, held at the "
+            "Legendre–Gauss–Lobatto nodes, and the pressure one degree lower, at Gauss nodes. "
+            "Convection is skew-symmetric with a local Lax–Friedrichs flux, the viscous term "
+            "takes interior penalties, every boundary condition is imposed weakly, and the "
+            "projection leaves the velocity divergence-free to rounding. Fast "
+            "diagonalization inverts the pressure and viscous systems." + beyond,
+            (r"\mathbf{u}_h \vert_{\Omega_e} \in Q_k(\Omega_e)^2, \quad "
+             r"p_h \vert_{\Omega_e} \in Q_{k-1}(\Omega_e)",
+             r"\Vert \mathbf{u}_h - \mathbf{u} \Vert = O(h^{k+1}), \quad "
+             r"\Vert p_h - p \Vert \approx O(h^k)"),
+            (Symbol(r"\mathbf{u}_h, p_h", "discrete velocity and pressure"),
+             Symbol(r"\Omega_e", "an element"),
+             Symbol("K_x", "number of elements along $x$", "DGSEM.Kx"),
+             Symbol("K_y", "number of elements along $y$", "DGSEM.Ky"),
+             Symbol("k", "degree of the velocity's polynomials", "DGSEM.p"),
+             Symbol(r"Q_k(\Omega_e)", "polynomials of degree $k$ in each direction on "
+                    "$\\Omega_e$"),
+             SYMBOL_H),
+            "The DGSEM takes every side and scalars with their buoyancy, on any rectangle; "
+            "it refuses a variable viscosity or density, and its elements are uniform.",
+        )
+    order = 4 if o.discretization == "mac4" else 2
+    if o.discretization == "mac4":
+        text = ("`MAC4(N)` lays the staggered grid on $N \\times N$ cells of the unit square: "
+                "fourth-order differences and interpolations inside, one-sided closures at "
+                "the walls that need no pressure boundary condition, and fast "
+                "diagonalization for the pressure and viscous systems, which are not "
+                "symmetric.")
+        after = ("MAC4 takes the cavity's walls only, on the unit square and uniform cells, "
+                 "and neither scalars nor models of the fluid.")
+        cells = (Symbol("N", "number of cells along each side of the unit square, 8 or more"),)
+    else:
+        text = ("`MAC2(Nx, Ny)` holds the pressure at the centres of $N_x \\times N_y$ cells "
+                "and each velocity component at the middle of the faces normal to it, the "
+                "staggered layout that keeps the pressure and the velocity coupled. "
+                "Second-order differences and interpolations make its operators, and fast "
+                "transforms matched to the sides solve for the pressure.")
+        after = ("The pressure converges at second order too, but at first order within a few "
+                 "cells of a corner where an inflow meets another side. "
+                 "MAC2 takes every side, scalars with their buoyancy, a variable viscosity "
+                 "and density, and stretched cells. With `psolver = :cg` conjugate gradients "
+                 "solve for the pressure instead, between walls and inflows only.")
+        cells = SYMBOL_CELLS
+    return Section(
+        "Discretization", text + beyond,
+        (_STAGGERED,
+         rf"\Vert \mathbf{{u}}_h - \mathbf{{u}} \Vert = O(h^{order})"),
+        (Symbol(r"p_{i,j}, u_{i,j}, v_{i,j}", "the unknowns of the staggered grid"),
+         *SYMBOL_FACES, *cells,
+         Symbol(r"\mathbf{u}_h, p_h", "discrete velocity and pressure"), SYMBOL_H),
+        after,
+    )
+
+
 def sections(options: Options) -> list[Section]:
     """The equations of a setup, from the balances to the conditions on the sides."""
     o = normalise(options)
@@ -748,6 +853,7 @@ def sections(options: Options) -> list[Section]:
         found.append(_scalar_boundary_conditions(o))
     if o.lid:
         found.append(_lid_speed(o))
+    found.append(_discretization(o))
     if (o.x_spacing, o.y_spacing) != ("uniform", "uniform"):
         found.append(_grid(o))
     return _referred(found)
@@ -889,7 +995,12 @@ def summary(options: Options) -> str:
     head = "A lid-driven cavity" if o.cavity_walls else "A flow in a rectangle"
     return (f"{head}, with {_and(phrases)}." + _VISCOSITY_SUMMARY.get(o.viscosity, "")
             + (" " + _scalar_summary(o) if o.scalar else "") + _DENSITY_SUMMARY.get(o.density, "")
-            + _grid_summary(o))
+            + _grid_summary(o) + _DISCRETIZATION_SUMMARY[o.discretization])
+
+
+#: How the summary names the discretization, but the default.
+_DISCRETIZATION_SUMMARY = {"mac2": "", "mac4": " MAC4 discretizes it.",
+                           "dgsem": " The DGSEM discretizes it."}
 
 
 def _grid_summary(o: Options) -> str:
