@@ -43,7 +43,7 @@ def test_every_setup_has_a_script_that_builds_it_and_runs_it():
         code = js.script(options)
         assert code.startswith("# ") and code.endswith("\n")
         assert "using IncompressibleCFD\n" in code
-        assert "s = simulate(pb, disc, RK3CN(); tol = 1e-6)" in code
+        assert f"s = simulate(pb, disc, {js._SCHEMES[options.time_scheme]}; tol = 1e-6)" in code
         assert ("struct Setup <: Problem" in code) == (not options.cavity_walls)
         assert ("WithScalars(pb, (; c))" in code) == options.scalar
 
@@ -211,6 +211,14 @@ def test_a_setup_beyond_its_discretization_says_so_in_its_script():
     comment = before[before.index("# This setup is beyond"):].splitlines()
     assert " ".join(line.removeprefix("# ") for line in comment) == (
         "This setup is beyond the discretization: " + " ".join(me.unsupported(options)))
+
+
+@pytest.mark.parametrize("scheme, constructor", [
+    ("euler", "Euler()"), ("ab2", "AB2()"), ("rk3", "RK3()"), ("rk3cn", "RK3CN()"),
+])
+def test_the_script_steps_with_the_time_scheme(scheme, constructor):
+    code = js.script(me.Options(time_scheme=scheme))
+    assert f"s = simulate(pb, disc, {constructor}; tol = 1e-6)" in code
 
 
 def test_ci_runs_no_setup_beyond_its_discretization():

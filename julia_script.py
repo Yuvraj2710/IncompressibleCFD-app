@@ -136,10 +136,14 @@ def _discretization(o: me.Options, cells: int) -> str:
     return mac + ("; " + ",\n            ".join(spacings) if spacings else "") + ")"
 
 
+_SCHEMES = {"euler": "Euler()", "ab2": "AB2()", "rk3": "RK3()", "rk3cn": "RK3CN()"}
+
+
 def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -> str:
     """The Julia script of a setup: build it on cells × cells cells, run it to a steady
     state, or up to the time tend, and report the run."""
     o = me.normalise(options)
+    scheme = _SCHEMES[o.time_scheme]
     lines = [
         "# " + line for line in _wrap(me.summary(o).replace("$", ""), 90)
     ] + [
@@ -154,8 +158,8 @@ def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -
           if me.unsupported(o)],
         f"disc = {_discretization(o, cells)}",
         *(["# To a steady state, or up to a time with tend = … in place of tol",
-           f"s = simulate(pb, disc, RK3CN(); tol = {TOLERANCE})"] if tend is None else
-          [f"s = simulate(pb, disc, RK3CN(); tend = {tend})"]),
+           f"s = simulate(pb, disc, {scheme}; tol = {TOLERANCE})"] if tend is None else
+          [f"s = simulate(pb, disc, {scheme}; tend = {tend})"]),
         'println("steps: ", s.iters, ", time: ", s.t, ", max |div u|: ", s.divmax)',
     ]
     return "\n".join(lines) + "\n"
