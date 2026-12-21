@@ -18,9 +18,9 @@ import model_equations as me
 SIDEBAR = (
     ("Boundary conditions", ("south", "east", "north", "west")),
     ("Lid", ("ramp",)),
-    ("Fluid", ("viscosity",)),
     ("Scalar", ("scalar", "scalar_south", "scalar_east", "scalar_north", "scalar_west",
                 "source", "initial", "buoyancy")),
+    ("Fluid", ("viscosity", "density")),
 )
 LABELS = {
     "south": "South side, y = 0",
@@ -29,6 +29,7 @@ LABELS = {
     "west": "West side, x = 0",
     "ramp": "Speed the lid up from rest",
     "viscosity": "Viscosity",
+    "density": "Density",
     "scalar": "Carry a scalar",
     "scalar_south": "Scalar on the south side",
     "scalar_east": "Scalar on the east side",
@@ -47,6 +48,9 @@ HELP = {
     "viscosity": "A constant viscosity, or one that varies: prescribed in space and time, or "
                  "with the strain rate, as in a power-law fluid, a Bingham plastic or a Carreau "
                  "fluid.",
+    "density": "A constant density, or one that varies: prescribed in space and time, or a "
+               "function of the scalar, which carries it. The density stays constant where "
+               "the scalar's buoyancy pushes the flow, as the Boussinesq approximation has it.",
     "scalar": "A passive scalar, such as a temperature or a concentration, that the flow "
               "carries and that diffuses.",
     "scalar_south": "The scalar is periodic on a side where the flow is, and only there.",
