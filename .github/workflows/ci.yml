@@ -1,7 +1,7 @@
 name: CI
 
-# Tests the app and builds the site that runs it in the browser; a push to main also
-# publishes the site to GitHub Pages.
+# Tests the app, sets up its Julia project and builds the site that runs it in the
+# browser; a push to main also publishes the site to GitHub Pages.
 
 on:
   push:
@@ -42,6 +42,21 @@ jobs:
           files: coverage.xml
           disable_search: true
           fail_ci_if_error: false
+
+  julia:
+    name: Julia project
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The project's [sources] entry needs Julia 1.11 or later
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1'
+      - uses: julia-actions/cache@v3
+      - name: Install the package at its newest master commit
+        run: julia --project=julia -e 'using Pkg; Pkg.instantiate(); Pkg.status()'
+      - name: Load it
+        run: julia --project=julia -e 'using IncompressibleCFD; println(pkgversion(IncompressibleCFD))'
 
   site:
     name: Build the site
