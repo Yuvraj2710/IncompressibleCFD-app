@@ -1,0 +1,94 @@
+# The largest velocity and pressure errors (L-infinity) of the flows with exact solutions, n being
+# the cells (MAC2) or elements (DGSEM) across a side of length 1 (or pi, or 2 pi); with an inflow,
+# the pressure's a quarter of the shorter side away from every corner too (NaN without one)
+solution,flow,n,velocity,pressure,pressure_away
+MAC2 central,Taylor–Green (free-slip walls),16,6.260113279e-5,0.004464809784,NaN
+MAC2 central,Taylor–Green (free-slip walls),32,1.57218329e-5,0.00113374288,NaN
+MAC2 central,Taylor–Green (free-slip walls),64,3.934938008e-6,0.0002831308674,NaN
+MAC2 central,Taylor–Green (free-slip walls),128,9.840146645e-7,6.935635822e-5,NaN
+MAC2 central,Taylor–Green (periodic),16,0.0002458555709,0.01667200343,NaN
+MAC2 central,Taylor–Green (periodic),32,6.260113235e-5,0.004464809784,NaN
+MAC2 central,Taylor–Green (periodic),64,1.572183308e-5,0.00113374288,NaN
+MAC2 central,Taylor–Green (periodic),128,3.934937564e-6,0.0002831308677,NaN
+MAC2 central,Couette,16,0.0004813821256,0.0,NaN
+MAC2 central,Couette,32,0.0001208251276,0.0,NaN
+MAC2 central,Couette,64,3.023464303e-5,0.0,NaN
+MAC2 central,Couette,128,7.558790653e-6,0.0,NaN
+MAC2 central,Poiseuille (periodic),16,0.003906249991,0.0,NaN
+MAC2 central,Poiseuille (periodic),32,0.0009765624953,0.0,NaN
+MAC2 central,Poiseuille (periodic),64,0.0002441406226,0.0,NaN
+MAC2 central,Poiseuille (periodic),128,6.103515502e-5,0.0,NaN
+MAC2 central,Poiseuille (inflow and outflow),16,0.003180360083,0.01646986245,0.005175606034
+MAC2 central,Poiseuille (inflow and outflow),32,0.0008853216605,0.007753241125,0.001380178677
+MAC2 central,Poiseuille (inflow and outflow),64,0.0002327197327,0.003754596411,0.0003506427203
+MAC2 central,Poiseuille (inflow and outflow),128,5.960705126e-5,0.001847118091,8.840398886e-5
+MAC2 central,Kovasznay (Re = 40),16,0.0212750678,0.01888689567,0.01457874362
+MAC2 central,Kovasznay (Re = 40),32,0.005606655424,0.01174918199,0.004883683026
+MAC2 central,Kovasznay (Re = 40),64,0.001488441633,0.00640490601,0.00137393445
+MAC2 central,Kovasznay (Re = 40),128,0.0003978190529,0.003341245212,0.000359239312
+MAC2 central,Stokes' second problem,16,0.01054861818,0.0,NaN
+MAC2 central,Stokes' second problem,32,0.002573521943,0.0,NaN
+MAC2 central,Stokes' second problem,64,0.0006386129928,0.0,NaN
+MAC2 central,Stokes' second problem,128,0.0001597102788,0.0,NaN
+MAC2 AB2,Taylor–Green (periodic),16,0.0002458554985,0.01666848946,NaN
+MAC2 AB2,Taylor–Green (periodic),32,6.260105789e-5,0.004460933259,NaN
+MAC2 AB2,Taylor–Green (periodic),64,1.572175748e-5,0.001129771667,NaN
+MAC2 AB2,Taylor–Green (periodic),128,3.934862137e-6,0.0002791357242,NaN
+MAC2 van Leer,Taylor–Green (free-slip walls),16,0.008368865581,0.00473092305,NaN
+MAC2 van Leer,Taylor–Green (free-slip walls),32,0.00213444757,0.001292556034,NaN
+MAC2 van Leer,Taylor–Green (free-slip walls),64,0.0003662684377,0.0004269286476,NaN
+MAC2 van Leer,Taylor–Green (free-slip walls),128,4.923567554e-5,0.0001283012237,NaN
+MAC2 van Leer,Taylor–Green (periodic),16,0.01182564479,0.01418757736,NaN
+MAC2 van Leer,Taylor–Green (periodic),32,0.003179013227,0.004244565589,NaN
+MAC2 van Leer,Taylor–Green (periodic),64,0.000727487565,0.001119624145,NaN
+MAC2 van Leer,Taylor–Green (periodic),128,0.0001089125575,0.0002859415787,NaN
+MAC2 van Leer,Poiseuille (inflow and outflow),16,0.003180551724,0.01676545356,0.005187791197
+MAC2 van Leer,Poiseuille (inflow and outflow),32,0.0008853275641,0.007800753672,0.001381610578
+MAC2 van Leer,Poiseuille (inflow and outflow),64,0.0002327199273,0.00376115087,0.0003507663901
+MAC2 van Leer,Poiseuille (inflow and outflow),128,5.96070575e-5,0.001847969399,8.841219639e-5
+MAC2 van Leer,Kovasznay (Re = 40),16,0.01725493501,0.1181419788,0.09849690367
+MAC2 van Leer,Kovasznay (Re = 40),32,0.005160226573,0.07087481853,0.0587220858
+MAC2 van Leer,Kovasznay (Re = 40),64,0.001416894264,0.03830113888,0.03146393271
+MAC2 van Leer,Kovasznay (Re = 40),128,0.0003841151617,0.01965947354,0.0160713586
+DGSEM p=3,Taylor–Green (free-slip walls),4,0.03729817599,0.009129381564,NaN
+DGSEM p=3,Taylor–Green (free-slip walls),8,0.002507196213,0.0002710593669,NaN
+DGSEM p=3,Taylor–Green (free-slip walls),16,8.258783062e-5,9.32025093e-6,NaN
+DGSEM p=3,Taylor–Green (periodic),4,0.1813945923,0.06199210747,NaN
+DGSEM p=3,Taylor–Green (periodic),8,0.02590231108,0.005293355201,NaN
+DGSEM p=3,Taylor–Green (periodic),16,0.0008000629015,0.0001136050969,NaN
+DGSEM p=3,Couette,4,4.039617626e-5,2.373159917e-13,NaN
+DGSEM p=3,Couette,8,1.309892269e-6,4.031435541e-13,NaN
+DGSEM p=3,Couette,16,4.133431053e-8,1.494108433e-13,NaN
+DGSEM p=3,Poiseuille (periodic),4,7.771561171999999e-16,2.232479036e-15,NaN
+DGSEM p=3,Poiseuille (periodic),8,1.110223025e-15,5.668369337e-15,NaN
+DGSEM p=3,Poiseuille (periodic),16,1.887379142e-15,8.234894558e-15,NaN
+DGSEM p=3,Poiseuille (inflow and outflow),4,1.33226763e-15,1.687538997e-14,1.687538997e-14
+DGSEM p=3,Poiseuille (inflow and outflow),8,1.776356839e-15,1.8540724510000003e-14,1.8540724510000003e-14
+DGSEM p=3,Poiseuille (inflow and outflow),16,3.969047313e-15,1.768585278e-13,1.768585278e-13
+DGSEM p=3,Kovasznay (Re = 40),4,0.01654004335,0.005706015001,0.005706015001
+DGSEM p=3,Kovasznay (Re = 40),8,0.000935160517,0.0003774874322,0.0002516448259
+DGSEM p=3,Kovasznay (Re = 40),16,5.034031078e-5,5.534849631e-5,2.106149607e-5
+DGSEM p=3,Stokes' second problem,4,0.009980926849,1.031104686e-13,NaN
+DGSEM p=3,Stokes' second problem,8,0.0008813793188,1.222271442e-13,NaN
+DGSEM p=3,Stokes' second problem,16,6.411720191e-5,1.226820485e-13,NaN
+DGSEM p=4,Taylor–Green (free-slip walls),4,0.005137524605,0.001027709789,NaN
+DGSEM p=4,Taylor–Green (free-slip walls),8,0.0002190425642,2.824852701e-5,NaN
+DGSEM p=4,Taylor–Green (free-slip walls),16,6.845915202e-6,9.826946558e-7,NaN
+DGSEM p=4,Taylor–Green (periodic),4,0.01727685176,0.004197042336,NaN
+DGSEM p=4,Taylor–Green (periodic),8,0.00183228478,0.0004685771975,NaN
+DGSEM p=4,Taylor–Green (periodic),16,7.44355948e-5,1.553542829e-5,NaN
+DGSEM p=4,Couette,4,5.438450406e-6,1.935523009e-13,NaN
+DGSEM p=4,Couette,8,1.715628051e-7,1.602985134e-13,NaN
+DGSEM p=4,Couette,16,5.372491341e-9,3.017823509e-13,NaN
+DGSEM p=4,Poiseuille (periodic),4,1.221245327e-15,4.725190471e-15,NaN
+DGSEM p=4,Poiseuille (periodic),8,1.887379142e-15,1.06989085e-14,NaN
+DGSEM p=4,Poiseuille (periodic),16,3.108624469e-15,1.412889573e-14,NaN
+DGSEM p=4,Poiseuille (inflow and outflow),4,1.554312234e-15,4.396483178e-14,4.396483178e-14
+DGSEM p=4,Poiseuille (inflow and outflow),8,2.886579864e-15,1.272315586e-13,1.27009514e-13
+DGSEM p=4,Poiseuille (inflow and outflow),16,1.5194632260000002e-14,2.753353101e-13,2.753353101e-13
+DGSEM p=4,Kovasznay (Re = 40),4,0.0004015925254,0.0002512105073,0.0001936677077
+DGSEM p=4,Kovasznay (Re = 40),8,2.04765504e-5,2.264363504e-5,2.264363504e-5
+DGSEM p=4,Kovasznay (Re = 40),16,4.51913734e-7,1.187436833e-6,1.187436833e-6
+DGSEM p=4,Stokes' second problem,4,0.001131183955,1.917527835e-13,NaN
+DGSEM p=4,Stokes' second problem,8,3.959801379e-5,1.275336239e-13,NaN
+DGSEM p=4,Stokes' second problem,16,1.266038354e-6,1.772928182e-13,NaN
