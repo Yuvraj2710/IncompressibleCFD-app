@@ -48,6 +48,9 @@ st.code("using IncompressibleCFD\n\n"
         "s.u_cl    # u along the vertical centreline", language="julia")
 
 st.header("More")
+st.markdown("The model equations page sets out the equations of a setup you pick, with the "
+            "Julia keyword, field or method that sets each symbol.")
+st.page_link("equations_page.py", label="Model equations", icon=":material/function:")
 st.markdown(
     f"The package's [README]({README}) has the details and the validation cases, and "
     f"its [roadmap]({ROADMAP}) sets out what comes next.")
