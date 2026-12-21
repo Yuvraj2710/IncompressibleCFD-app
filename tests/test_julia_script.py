@@ -17,6 +17,9 @@ import julia_script as js
 import model_equations as me
 from test_model_equations import covering
 
+sys.path.insert(0, str(APP / "julia"))
+import write_scripts  # noqa: E402
+
 
 def balanced(code):
     """Whether the brackets of code pair up, outside strings."""
@@ -156,3 +159,37 @@ def test_julia_parses_every_distinct_script(tmp_path):
                            capture_output=True, text=True, timeout=600)
     assert found.returncode == 0, found.stderr
     assert found.stdout == ""
+
+
+def test_a_script_for_ci_runs_on_a_coarse_grid_up_to_a_time():
+    code = js.script(me.Options(x_spacing="both"), cells=16, tend=0.05)
+    assert "disc = MAC2(16, 16; x = ClusteredSpacing(1.5))" in code
+    assert "s = simulate(pb, disc, RK3CN(); tend = 0.05)" in code
+    assert "tol =" not in code
+
+
+def test_ci_runs_the_examples_and_every_line_of_every_script():
+    chosen = write_scripts.selected()
+    assert chosen[:len(me.EXAMPLES)] == list(me.EXAMPLES.values())
+    assert len(set(chosen)) == len(chosen)
+    run = set().union(*map(write_scripts.lines, chosen))
+    # The candidates hold every line of the covering setups' scripts, which have every flow,
+    # and every kind of scalar, model and spacing
+    every = set().union(*map(write_scripts.lines, covering()))
+    assert every <= set().union(*map(write_scripts.lines, write_scripts.candidates()))
+    assert every <= run
+
+
+def test_the_script_writer_writes_the_chosen_scripts(tmp_path):
+    write_scripts.main(str(tmp_path / "scripts"))
+    written = sorted((tmp_path / "scripts").iterdir())
+    assert len(written) == len(write_scripts.selected())
+    assert written[0].read_text() == js.script(me.EXAMPLES["Lid-driven cavity"], cells=16,
+                                               tend=0.05)
+
+
+def test_ci_writes_and_runs_the_scripts():
+    workflow = (APP / ".github" / "workflows" / "ci.yml").read_text()
+    assert "python julia/write_scripts.py scripts" in workflow
+    assert "julia --project=julia julia/run_scripts.jl scripts" in workflow
+    assert "! julia --project=julia julia/run_scripts.jl broken" in workflow
