@@ -39,7 +39,7 @@ def test_there_are_fast_and_slow_scripts():
 
 
 def test_each_result_is_listed_and_each_listed_result_is_there():
-    files = sorted(path.name for path in DATA.iterdir() if path.name != "manifest.toml")
+    files = sorted(path.name for path in DATA.iterdir() if path.name not in ("manifest.toml", "api.json"))
     assert files == sorted(MANIFEST)
     assert all(name.endswith(".csv") for name in files)
 

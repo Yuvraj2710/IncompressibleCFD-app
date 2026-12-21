@@ -154,12 +154,12 @@ PAGE = """\
 
 
 def sources() -> dict[str, Path]:
-    """The files the app runs from, by where the page mounts them: its scripts, and the
-    precomputed results in data/ with their manifest."""
+    """The files the app runs from, by where the page mounts them: its scripts, and in data/
+    the precomputed results with their manifest and the package's API."""
     scripts = {path.name: path for path in sorted(APP.glob("*.py"))
                if path.name != Path(__file__).name}
     return scripts | {f"data/{path.name}": path for path in sorted((APP / "data").iterdir())
-                      if path.suffix in (".csv", ".toml")}
+                      if path.suffix in (".csv", ".toml", ".json")}
 
 
 #: The module the site holds the commit it was built from in, which the app reads.
