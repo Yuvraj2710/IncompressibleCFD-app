@@ -4,6 +4,8 @@ They need the app's requirements, requirements.txt, so these tests skip themselv
 without them.
 """
 
+import re
+import sys
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -14,6 +16,10 @@ pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest
 
 APP = Path(__file__).resolve().parent.parent
+if str(APP) not in sys.path:
+    sys.path.insert(0, str(APP))
+
+import model_equations as me
 
 
 def start():
@@ -46,3 +52,224 @@ def test_the_sidebar_reports_a_bug_on_the_page_on_show():
     body = parse_qs(urlsplit(buttons["Report a bug"]).query)["body"][0]
     assert "- Page: Getting started" in body
     assert buttons["Open an issue"].endswith("/issues/new/choose")
+
+
+
+def test_getting_started_links_to_the_model_equations_page():
+    at = start()
+    assert [link.proto.page for link in at.main.get("page_link")] == ["model-equations"]
+
+
+# ── the model equations page ─────────────────────────────────────────────────
+
+def equations_page(**query):
+    at = AppTest.from_file(str(APP / "streamlit_app.py"), default_timeout=60)
+    for name, value in query.items():
+        at.query_params[name] = value
+    return at.run().switch_page("equations_page.py").run()
+
+
+def choose(at, name, value):
+    return at.sidebar.selectbox(key=f"option_{name}").select(value).run()
+
+
+def texts(at):
+    return [element.value for element in at.main.markdown]
+
+
+def tagged_equations(at):
+    """The equations of the page with their numbers, as given to st.latex, which wraps
+    each in $$ lines."""
+    return [re.fullmatch(r"\$\$\n(.*)\n\$\$", latex.value, flags=re.S).group(1)
+            for latex in at.main.latex]
+
+
+def equations(at):
+    """The equations of the page without their numbers."""
+    return [re.sub(r" \\tag\{\d+\}$", "", equation) for equation in tagged_equations(at)]
+
+
+def expected_equations(options):
+    return [equation for section in me.sections(options) for equation in section.equations]
+
+
+def options_shown(at):
+    return {widget.key.removeprefix("option_")
+            for widget in [*at.sidebar.selectbox, *at.sidebar.toggle] if widget.key != "example"}
+
+
+def report_lines(at):
+    button = at.sidebar.get("link_button")[0]
+    return parse_qs(urlsplit(button.proto.url).query)["body"][0].splitlines()
+
+
+def test_the_default_setup_renders_its_equations():
+    at = equations_page()
+    assert not at.exception
+    options = me.Options()
+    assert at.title[0].value == "Model equations"
+    assert me.summary(options) in texts(at)
+    titles = [subheader.value for subheader in at.main.subheader]
+    assert titles == [section.title for section in me.sections(options)]
+    assert equations(at) == expected_equations(options)
+    assert [button.proto.label for button in at.get("download_button")] == ["Equations as LaTeX"]
+    assert at.button(key="make_pdf").label == "Equations as PDF"
+
+
+@pytest.mark.parametrize("choices", [
+    {"south": "moving"},
+    {"east": "outflow", "west": "inflow"},
+    {"north": "free_slip"},
+    {"south": "periodic", "east": "periodic"},
+])
+def test_each_condition_renders_its_equations(choices):
+    at = equations_page()
+    for name, value in choices.items():
+        choose(at, name, value)
+    assert not at.exception
+    assert equations(at) == expected_equations(me.normalise(me.Options(**choices)))
+
+
+def test_periodic_sides_come_in_opposite_pairs_in_the_sidebar():
+    at = equations_page()
+    north = at.sidebar.selectbox(key="option_north")
+    assert "periodic" not in north.options and not north.disabled
+    choose(at, "south", "periodic")
+    north = at.sidebar.selectbox(key="option_north")
+    assert north.value == "periodic" and north.disabled
+
+
+def test_the_ramp_shows_only_with_the_lid():
+    at = equations_page()
+    assert options_shown(at) == {"south", "east", "north", "west", "ramp"}
+    choose(at, "north", "free_slip")
+    assert options_shown(at) == {"south", "east", "north", "west"}
+
+
+def test_a_choice_ruled_out_comes_back_when_it_is_allowed_again():
+    at = choose(equations_page(), "north", "free_slip")
+    choose(at, "south", "periodic")
+    assert at.sidebar.selectbox(key="option_north").value == "periodic"
+    choose(at, "south", "no_slip")
+    assert at.sidebar.selectbox(key="option_north").value == "free_slip"
+
+
+def test_the_toggles_hide_the_descriptions_and_show_the_assumptions():
+    at = equations_page()
+    options = me.Options()
+    description = me.sections(options)[0].text
+    assumptions = "\n".join(f"- {text}" for text in me.assumptions(options))
+    assert description in texts(at) and assumptions not in texts(at)
+    at.toggle(key="show_description").set_value(False).run()
+    at.toggle(key="show_assumptions").set_value(True).run()
+    assert description not in texts(at) and assumptions in texts(at)
+    assert equations(at) == expected_equations(options)
+
+
+def test_the_latex_of_each_equation_shows_to_copy():
+    at = equations_page()
+    assert not [code for code in at.main.code if code.language == "latex"]
+    at.toggle(key="show_source").set_value(True).run()
+    sources = [code.value for code in at.main.code if code.language == "latex"]
+    assert sources == expected_equations(me.Options())
+
+
+def test_each_equation_shows_its_number():
+    at = equations_page()
+    expected = [me.tagged(equation, number) for section, numbers in me.numbered(me.Options())
+                for equation, number in zip(section.equations, numbers)]
+    assert tagged_equations(at) == expected
+
+
+def test_the_page_comes_in_tabs_with_the_downloads_above_them():
+    at = equations_page()
+    assert [tab.label.split(" ", 1)[1] for tab in at.tabs] == ["Equations", "Symbols"]
+    equations_tab, symbols_tab = at.tabs
+    shown = [latex.value for latex in at.main.latex]
+    assert [latex.value for latex in equations_tab.latex] == shown
+    table = next(markdown.value for markdown in symbols_tab.markdown
+                 if markdown.value.startswith("|"))
+    assert table == me.symbol_table(me.Options())
+    # The downloads come before the tabs, so they show without scrolling
+    assert not any(tab.get("download_button") for tab in at.tabs)
+
+
+def test_the_page_builds_no_pdf_until_it_is_asked_for(monkeypatch):
+    def refuse(options):
+        raise AssertionError("the PDF was built before it was asked for")
+    monkeypatch.setattr(me, "pdf_document", refuse)
+    at = equations_page()
+    assert not at.exception
+
+
+def test_one_button_makes_the_pdf_and_another_downloads_it(monkeypatch):
+    made = []
+
+    def pdf_document(options):
+        made.append(options)
+        return b"%PDF-"
+    monkeypatch.setattr(me, "pdf_document", pdf_document)
+    at = equations_page()
+    at.button(key="make_pdf").click().run()
+    assert not at.exception
+    assert made == [me.Options()]
+    labels = [button.proto.label for button in at.get("download_button")]
+    assert labels == ["Equations as LaTeX", "Download the PDF"]
+    # Another setup has no PDF yet
+    choose(at, "east", "outflow")
+    assert at.button(key="make_pdf")
+    assert len(at.get("download_button")) == 1
+
+
+def test_a_link_opens_the_page_at_its_setup():
+    at = equations_page(west="inflow", east="outflow", north="no_slip")
+    assert not at.exception
+    assert at.sidebar.selectbox(key="option_west").value == "inflow"
+    assert equations(at) == expected_equations(me.Options(west="inflow", east="outflow",
+                                                          north="no_slip"))
+
+
+def test_the_address_and_the_share_link_follow_the_sidebar():
+    at = equations_page()
+    assert not at.query_params
+    choose(at, "east", "outflow")
+    assert dict(at.query_params) == {"east": "outflow"}
+    assert at.main.code[0].value.endswith("?east=outflow")
+    choose(at, "east", "no_slip")
+    assert not at.query_params
+
+
+def test_reset_brings_back_the_defaults():
+    at = equations_page()
+    assert at.sidebar.button(key="reset_setup").disabled
+    choose(at, "east", "outflow")
+    at.sidebar.toggle(key="option_ramp").set_value(True).run()
+    assert not at.sidebar.button(key="reset_setup").disabled
+    at.sidebar.button(key="reset_setup").click().run()
+    assert not at.exception
+    assert equations(at) == expected_equations(me.Options())
+    assert not at.query_params
+    assert at.sidebar.button(key="reset_setup").disabled
+
+
+@pytest.mark.parametrize("name", list(me.EXAMPLES))
+def test_an_example_sets_up_the_sidebar(name):
+    at = equations_page()
+    at.sidebar.selectbox(key="example").select(name).run()
+    assert not at.exception
+    options = me.EXAMPLES[name]
+    assert equations(at) == expected_equations(options)
+    for side in me.SIDES:
+        assert at.sidebar.selectbox(key=f"option_{side}").value == options.condition(side)
+    # The menu clears, so it names no setup the visitor goes on to change
+    assert at.sidebar.selectbox(key="example").value is None
+
+
+def test_a_bug_report_from_the_page_names_its_setup_and_no_other_page_keeps_it():
+    at = choose(equations_page(), "east", "outflow")
+    assert "- Page: Model equations" in report_lines(at)
+    assert any(line.startswith("- Setup: ") and line.endswith("?east=outflow")
+               for line in report_lines(at))
+    at.switch_page("getting_started_page.py").run()
+    assert "- Page: Getting started" in report_lines(at)
+    assert not any(line.startswith("- Setup") for line in report_lines(at))

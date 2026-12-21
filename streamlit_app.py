@@ -42,7 +42,11 @@ div:has(> [data-testid="stMarkdownContainer"] > .katex-display),
 page = st.navigation([
     st.Page("getting_started_page.py", title="Getting started", icon=":material/school:",
             default=True),
+    st.Page("equations_page.py", title="Model equations", icon=":material/function:",
+            url_path="model-equations"),
 ])
+# A page that has a setup puts its link here as it runs; another page leaves none behind.
+st.session_state.pop("report_setup", None)
 page.run()
 
 st.sidebar.divider()
@@ -50,7 +54,8 @@ st.sidebar.divider()
 with st.sidebar.container(horizontal=True):
     st.link_button(
         "Report a bug", icon=":material/bug_report:",
-        url=feedback.bug_report_url(page.title, feedback.app_commit()),
+        url=feedback.bug_report_url(page.title, feedback.app_commit(),
+                                    st.session_state.get("report_setup")),
         help="Opens a bug report on GitHub, filled in with this page.")
     st.link_button(
         "Open an issue", icon=":material/add_comment:", url=feedback.CHOOSE_ISSUE,

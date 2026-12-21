@@ -1,0 +1,184 @@
+"""The model equations page: pick a flow setup in the sidebar and read its equations.
+
+The content comes from model_equations, which the tests check without Streamlit. The
+PDF takes matplotlib, which takes a while to load in the browser, so the page builds it
+only when the visitor asks for it. A download button cannot build its file when clicked
+on the site, where stlite has no server to fetch it from: one button builds the PDF,
+and a second downloads it.
+"""
+
+from dataclasses import asdict
+from urllib.parse import urlencode
+
+import streamlit as st
+
+import model_equations as me
+
+# The sidebar under its headings. The choices for an option depend only on those above it.
+SIDEBAR = (
+    ("Boundary conditions", ("south", "east", "north", "west")),
+    ("Lid", ("ramp",)),
+)
+LABELS = {
+    "south": "South side, y = 0",
+    "east": "East side, x = Lx",
+    "north": "North side, y = Ly",
+    "west": "West side, x = 0",
+    "ramp": "Speed the lid up from rest",
+}
+HELP = {
+    "north": "A moving north wall is the cavity's lid. Periodic sides come in opposite pairs: "
+             "the north side is periodic when the south side is, and only then.",
+    "west": "Periodic sides come in opposite pairs: the west side is periodic when the east "
+            "side is, and only then.",
+    "ramp": "Speed the lid up smoothly over the time tramp, rather than start it at full speed.",
+}
+
+
+def _remember(name: str) -> None:
+    """Keep the visitor's choice, so that it comes back when a choice that rules it out goes."""
+    st.session_state["setup"][name] = st.session_state[f"option_{name}"]
+
+
+def _option(name: str, allowed: dict):
+    key = f"option_{name}"
+    wanted = st.session_state["setup"].get(name, getattr(me.Options(), name))
+    st.session_state[key] = wanted if wanted in allowed else next(iter(allowed))
+    common = dict(key=key, help=HELP.get(name), on_change=_remember, args=(name,))
+    if allowed is me.BOOLEAN:
+        return st.sidebar.toggle(LABELS[name], **common)
+    return st.sidebar.selectbox(LABELS[name], list(allowed), format_func=allowed.get,
+                                disabled=len(allowed) == 1, **common)
+
+
+def _load_example() -> None:
+    """Start from the example picked, and clear the pick: the menu names no setup the
+    visitor has since changed."""
+    st.session_state["setup"] = asdict(me.EXAMPLES[st.session_state["example"]])
+    st.session_state["example"] = None
+
+
+def _reset() -> None:
+    st.session_state["setup"] = {}
+
+
+def start_from() -> None:
+    """The top of the sidebar: an example to start from, and a way back to the defaults."""
+    st.sidebar.selectbox("Start from an example", list(me.EXAMPLES), index=None,
+                         placeholder="Pick an example setup", key="example",
+                         on_change=_load_example)
+    current = me.normalise(me.Options(**st.session_state["setup"]))
+    st.sidebar.button("Reset to defaults", icon=":material/restart_alt:", key="reset_setup",
+                      on_click=_reset, disabled=current == me.Options(), width="stretch")
+
+
+def setup() -> me.Options:
+    """The setup the sidebar picks, with an option shown only where it applies. A visit
+    starts at the setup its address names, and the address follows the sidebar."""
+    if "setup" not in st.session_state:
+        st.session_state["setup"] = me.from_query(st.query_params.to_dict())
+    start_from()
+    defaults = me.Options()
+    values: dict = {}
+    for heading, names in SIDEBAR:
+        shown = False
+        for name in names:
+            allowed = me.choices(name, me.Options(**values))
+            if allowed is None:
+                values[name] = getattr(defaults, name)
+                continue
+            if not shown:
+                st.sidebar.subheader(heading)
+                shown = True
+            values[name] = _option(name, allowed)
+    options = me.normalise(me.Options(**values))
+    query = me.to_query(options)
+    if st.query_params.to_dict() != query:
+        st.query_params.from_dict(query)
+    return options
+
+
+def page_link(options: me.Options) -> str:
+    """The address of the page at this setup."""
+    query = me.to_query(options)
+    return (st.context.url or "") + (f"?{urlencode(query)}" if query else "")
+
+
+def share(options: me.Options) -> None:
+    """A link to the page at this setup, to copy."""
+    with st.popover("Share this setup", icon=":material/link:"):
+        st.caption("The address of the page follows the sidebar: this link opens it at "
+                   "the setup it shows now.")
+        st.code(page_link(options), language=None)
+
+
+@st.cache_data(show_spinner="Making the PDF…")
+def pdf(options: me.Options) -> bytes:
+    return me.pdf_document(options)
+
+
+def _ask_for_pdf(options: me.Options) -> None:
+    st.session_state["pdf_for"] = options
+
+
+def pdf_download(options: me.Options) -> None:
+    """A button that makes the PDF of the setup, which a second button then downloads.
+
+    Changing the setup brings back the first."""
+    if st.session_state.get("pdf_for") != options:
+        st.button("Equations as PDF", icon=":material/picture_as_pdf:", key="make_pdf",
+                  on_click=_ask_for_pdf, args=(options,),
+                  help="Makes the PDF in the browser, which takes a few seconds.")
+        return
+    st.download_button("Download the PDF", pdf(options), file_name="model_equations.pdf",
+                       mime="application/pdf", icon=":material/download:", key="download_pdf",
+                       type="primary")
+
+
+options = setup()
+# The sidebar's bug report names the setup on show
+st.session_state["report_setup"] = page_link(options)
+
+st.title("Model equations")
+st.caption("Pick a setup in the sidebar. The page sets out the equations the package solves "
+           "for it, and the symbols with the Julia keyword, field or method that sets each.")
+st.markdown(me.summary(options))
+
+# What a visitor takes away, at the top rather than at the end of a long page. A row
+# that wraps, rather than columns, which squash on a narrow screen.
+with st.container(horizontal=True, vertical_alignment="center"):
+    share(options)
+    st.download_button("Equations as LaTeX", me.latex_document(options),
+                       file_name="model_equations.tex", mime="application/x-tex",
+                       icon=":material/download:", key="download_tex")
+    pdf_download(options)
+
+equations_tab, symbols_tab = st.tabs([":material/function: Equations", ":material/table: Symbols"])
+
+with equations_tab:
+    with st.container(horizontal=True, gap="medium"):
+        describe = st.toggle("Show equation description", value=True, key="show_description")
+        show_assumptions = st.toggle("Show model assumptions", value=False,
+                                     key="show_assumptions")
+        show_source = st.toggle("Show LaTeX source", value=False, key="show_source",
+                                help="Put the LaTeX of each equation under it, to copy.")
+
+    if show_assumptions:
+        st.subheader("Assumptions")
+        st.markdown("\n".join(f"- {text}" for text in me.assumptions(options)))
+
+    for section, numbers in me.numbered(options):
+        st.subheader(section.title)
+        if describe and section.text:
+            st.markdown(section.text)
+        for equation, number in zip(section.equations, numbers):
+            st.latex(me.tagged(equation, number))
+            if show_source:
+                st.code(equation, language="latex")
+        if describe and section.after:
+            st.markdown(section.after)
+
+with symbols_tab:
+    st.caption("Each symbol of the equations, with the Julia keyword, field or method that "
+               "sets it.")
+    st.markdown(me.symbol_table(options))
