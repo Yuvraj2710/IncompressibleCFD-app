@@ -39,11 +39,11 @@ python3 -m venv .venv
 offers, and compiles their LaTeX when pdflatex is installed; `test_julia_script.py`
 checks the Julia script of each, which Julia parses where it is installed; `test_app.py`
 drives the pages through Streamlit's testing API, `test_app_site.py` reads back the
-static build, `test_theme.py` checks the contrast of the theme's colours, and
-`test_feedback.py` the links to the app's issues. CI sends the coverage to Codecov,
-which checks each pull request: the coverage of the whole app may not fall by more than
-1%, and 90% of the lines a pull request adds or changes have to be covered
-(`codecov.yml`).
+static build, `test_theme.py` checks the contrast of the theme's colours,
+`test_feedback.py` the links to the app's issues, and `test_results.py` the precomputed
+results. CI sends the coverage to Codecov, which checks each pull request: the coverage
+of the whole app may not fall by more than 1%, and 90% of the lines a pull request adds
+or changes have to be covered (`codecov.yml`).
 
 ## The Julia project
 
@@ -73,6 +73,30 @@ distinct scripts would take an hour:
 ```sh
 python julia/write_scripts.py scripts
 julia --project=julia julia/run_scripts.jl scripts
+```
+
+## Precomputed results
+
+The solver does not run in the browser, so the results of the package's benchmarks are
+worked out beforehand, by the scripts in `julia/results/`, and committed in `data/` with
+the reference tables they are compared with. `data/manifest.toml` records which script
+wrote each, the SHA-256 of the script and of `common.jl`, which all share, and the
+package's version. The scripts in
+`julia/results/fast/` take seconds; those in `julia/results/slow/` take longer and are
+run by hand:
+
+```sh
+julia --project=julia julia/results/run.jl fast
+julia --project=julia julia/results/run.jl slow
+```
+
+CI runs the fast scripts again and checks that they write the committed results to within
+rounding, and that every result was written by its script as it stands and by the
+package's current version, so that a change to either asks for the results to be run
+again:
+
+```sh
+julia --project=julia julia/results/check.jl
 ```
 
 ## The site
