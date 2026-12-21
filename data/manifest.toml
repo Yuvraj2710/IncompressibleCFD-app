@@ -1,3 +1,28 @@
+["bingham_creeping.csv"]
+package_version = "0.6.0"
+script = "slow/bingham_creeping.jl"
+sources_sha256 = "8b400edc858c272aa3cba76629e840237f79a5d89c132b805a1f260bffae413d"
+
+["bingham_creeping_field.csv"]
+package_version = "0.6.0"
+script = "slow/bingham_creeping.jl"
+sources_sha256 = "8b400edc858c272aa3cba76629e840237f79a5d89c132b805a1f260bffae413d"
+
+["bingham_re1000.csv"]
+package_version = "0.6.0"
+script = "slow/bingham_re1000.jl"
+sources_sha256 = "4a0d9775634ce93cbc61dc3139af7de99b074cb4bb15786a400783db14ef642f"
+
+["bingham_re1000_field.csv"]
+package_version = "0.6.0"
+script = "slow/bingham_re1000.jl"
+sources_sha256 = "4a0d9775634ce93cbc61dc3139af7de99b074cb4bb15786a400783db14ef642f"
+
+["bingham_re1000_norms.csv"]
+package_version = "0.6.0"
+script = "slow/bingham_re1000.jl"
+sources_sha256 = "4a0d9775634ce93cbc61dc3139af7de99b074cb4bb15786a400783db14ef642f"
+
 ["botella_re1000_u.csv"]
 package_version = "0.6.0"
 script = "slow/cavity_re1000.jl"
@@ -103,6 +128,21 @@ package_version = "0.6.0"
 script = "slow/mixed_convection.jl"
 sources_sha256 = "0b869f2ce57138e02663d96bf11f6b53c9212dcf424c64ce8f11f3482108b0a0"
 
+["power_law.csv"]
+package_version = "0.6.0"
+script = "slow/power_law.jl"
+sources_sha256 = "7506f065bac33e07499a8418ac6195a30ad1fc4b9822ae6007d39212cf2b1252"
+
+["power_law_references.csv"]
+package_version = "0.6.0"
+script = "slow/power_law.jl"
+sources_sha256 = "7506f065bac33e07499a8418ac6195a30ad1fc4b9822ae6007d39212cf2b1252"
+
+["power_law_viscosity.csv"]
+package_version = "0.6.0"
+script = "slow/power_law.jl"
+sources_sha256 = "7506f065bac33e07499a8418ac6195a30ad1fc4b9822ae6007d39212cf2b1252"
+
 ["rayleigh_benard_box.csv"]
 package_version = "0.6.0"
 script = "slow/rayleigh_benard_box.jl"
@@ -172,6 +212,16 @@ sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee
 package_version = "0.6.0"
 script = "slow/step_re800.jl"
 sources_sha256 = "d3d74156d72f66cd990dacaeacefe471b09ebeb5b8ab956e9f7ee8916064ee05"
+
+["syrakos2013_bn2.csv"]
+package_version = "0.6.0"
+script = "slow/bingham_creeping.jl"
+sources_sha256 = "8b400edc858c272aa3cba76629e840237f79a5d89c132b805a1f260bffae413d"
+
+["syrakos2014_re1000_bn10.csv"]
+package_version = "0.6.0"
+script = "slow/bingham_re1000.jl"
+sources_sha256 = "4a0d9775634ce93cbc61dc3139af7de99b074cb4bb15786a400783db14ef642f"
 
 ["tall_cavity.csv"]
 package_version = "0.6.0"
