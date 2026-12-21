@@ -188,6 +188,44 @@ def test_the_navigation_puts_convection_after_the_step():
     assert source.index('"step_page.py"') < source.index('"convection_page.py"')
     assert 'url_path="natural-and-mixed-convection"' in source
 
+
+# ── non-Newtonian fluids ─────────────────────────────────────────────────────
+
+def non_newtonian_page():
+    return start().switch_page("non_newtonian_page.py").run()
+
+
+def test_the_non_newtonian_page_shows_each_case_from_the_data():
+    at = non_newtonian_page()
+    assert not at.exception
+    assert at.title[0].value == "Non-Newtonian fluids"
+    assert [header.value for header in at.main.header] == ["Bingham plastic", "Power-law fluids"]
+    assert [sub.value for sub in at.main.subheader] == ["Creeping flow, Bn = 2", "Re = 1000, Bn = 10"]
+    # Each Bingham case's profile and unyielded zones, and two power-law fluids' viscosity
+    assert len(at.main.get("vega_lite_chart")) == 6
+    captions = [caption.value for caption in at.main.caption]
+    assert sum(caption.startswith("Worked out beforehand by") for caption in captions) == 3
+
+
+def test_the_non_newtonian_tables_hold_the_committed_results():
+    at = non_newtonian_page()
+    frames = [frame.value for frame in at.main.dataframe]
+    creeping, = [frame for frame in frames if "Theirs, change from the grid before" in frame]
+    found = va.read("bingham_creeping.csv")
+    theirs = va.at_heights(va.read("syrakos2013_bn2.csv"), found.column("y"))
+    assert creeping["Largest difference from theirs"].iloc[2] == (
+        f"{va.largest_difference(found.column('u256'), theirs['u256']):.2e}")
+    re1000, = [frame for frame in frames if "Largest error, Syrakos et al." in frame]
+    assert list(re1000["Grid"]) == [f"{N} × {N}" for N in (64, 128, 256, 512, 1024)]
+    power, = [frame for frame in frames if "Centre, N=256" in frame]
+    assert len(power) == 7 and list(power["n"])[:4] == [0.5, 0.75, 1.0, 1.5]
+
+
+def test_the_navigation_puts_non_newtonian_fluids_after_convection():
+    source = (APP / "streamlit_app.py").read_text()
+    assert source.index('"convection_page.py"') < source.index('"non_newtonian_page.py"')
+    assert 'url_path="non-newtonian-fluids"' in source
+
 # ── the model equations page ─────────────────────────────────────────────────
 
 def equations_page(**query):
