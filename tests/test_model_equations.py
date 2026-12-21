@@ -7,6 +7,8 @@ names can be checked against.
 """
 
 import re
+import shutil
+import subprocess
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -334,3 +336,68 @@ def test_the_assumptions_follow_the_sides():
     for options in setups():
         for text in me.assumptions(options):
             inline_math(text)
+
+
+
+# ── the LaTeX download ───────────────────────────────────────────────────────
+
+def test_the_latex_is_ascii_but_for_a_dash_and_an_ellipsis():
+    for options in setups():
+        assert set(me.latex_document(options)) - set(map(chr, range(128))) <= set("–…")
+
+
+def test_the_latex_numbers_each_equation_as_the_page_does():
+    for options in me.EXAMPLES.values():
+        document = me.latex_document(options)
+        total = sum(len(found.equations) for found in me.sections(options))
+        assert document.count(r"\begin{equation}") == total
+        assert re.findall(r"\\label\{eq:(\d+)\}", document) == [str(n) for n in range(1, total + 1)]
+        for found in me.sections(options):
+            for equation in found.equations:
+                assert f"\\begin{{equation}}\n{equation}\n" in document
+
+
+def test_the_latex_holds_the_summary_the_assumptions_and_a_row_for_each_symbol():
+    options = me.Options(south="moving", east="periodic", north="free_slip", west="periodic")
+    document = me.latex_document(options)
+    assert "A flow in a rectangle, with a wall moving along itself on the south side" in document
+    assert document.count(r"\item ") == len(me.assumptions(options))
+    rows = document.split("\\endhead\n", 1)[1].split(r"\bottomrule", 1)[0].splitlines()
+    assert [row.split(" & ")[0] for row in rows] == [f"${s.tex}$" for s in me.symbols(options)]
+    assert r"\texttt{NoSlip(\allowbreak{}wall\_velocity)}" in document
+
+
+def test_text_outside_math_is_escaped():
+    assert me._tex_text("a_b & `x_y` $u_{x}$") == r"a\_b \& \texttt{x\_y} $u_{x}$"
+
+
+def combined_latex():
+    """One LaTeX document with every distinct section of every setup's document, and
+    a single symbol table with every distinct row, so that one run compiles them all."""
+    preamble = table_head = table_tail = ""
+    chunks, rows = {}, {}
+    for options in setups():
+        head, body = me.latex_document(options).split(r"\maketitle", 1)
+        preamble = head + r"\maketitle"
+        first, *parts = body.rsplit(r"\end{document}", 1)[0].split(r"\section*{")
+        chunks.setdefault(first, None)
+        for part in (r"\section*{" + part for part in parts):
+            if part.startswith(r"\section*{Symbols}"):
+                start, rest = part.split("\\endhead\n", 1)
+                table, end = rest.split(r"\bottomrule", 1)
+                table_head, table_tail = start + "\\endhead\n", r"\bottomrule" + end
+                rows.update(dict.fromkeys(table.splitlines()))
+            else:
+                chunks.setdefault(part, None)
+    table = table_head + "\n".join(rows) + "\n" + table_tail
+    return "\n".join([preamble, *chunks, table, r"\end{document}", ""])
+
+
+@pytest.mark.skipif(shutil.which("pdflatex") is None, reason="pdflatex not found")
+def test_every_part_of_the_latex_documents_compiles_within_the_margins(tmp_path):
+    (tmp_path / "all.tex").write_text(combined_latex(), encoding="utf-8")
+    result = subprocess.run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "all.tex"],
+                            cwd=tmp_path, capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result.stdout[-3000:]
+    log = (tmp_path / "all.log").read_text(encoding="latin-1")
+    assert re.findall(r"Overfull \\hbox.*", log) == []
