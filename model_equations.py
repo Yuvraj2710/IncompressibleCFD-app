@@ -41,6 +41,12 @@ VISCOSITIES = {
     "bingham": "Bingham plastic",
     "carreau": "Carreau fluid",
 }
+#: How the density varies: not at all, prescribed, or with the scalar, which carries it.
+DENSITIES = {
+    "constant": "Constant",
+    "prescribed": "Prescribed in space and time",
+    "scalar": "A function of the scalar",
+}
 BOOLEAN = {False: "No", True: "Yes"}
 
 
@@ -66,6 +72,7 @@ class Options:
     source: bool = False
     initial: bool = False
     buoyancy: bool = False
+    density: str = "constant"
 
     @property
     def lid(self) -> bool:
@@ -110,6 +117,9 @@ EXAMPLES = {
         scalar_west="periodic", initial=True, buoyancy=True),
     "Bingham plastic in a lid-driven cavity": Options(viscosity="bingham"),
     "Power-law fluid in a lid-driven cavity": Options(viscosity="power_law"),
+    "Lid-driven cavity of a density the scalar carries": Options(
+        scalar=True, scalar_south="neumann", scalar_east="neumann", scalar_north="neumann",
+        scalar_west="neumann", initial=True, density="scalar"),
 }
 
 
@@ -122,7 +132,8 @@ def choices(name: str, options: Options) -> Optional[dict]:
 
     A periodic side pairs with the side across from it: north is periodic exactly when
     south is, and west exactly when east is. A scalar is periodic on the sides where the
-    flow is, and only there.
+    flow is, and only there. The density may follow the scalar where there is one, and
+    stays constant where the scalar's buoyancy pushes the flow.
     """
     if name in ("south", "east"):
         return CONDITIONS
@@ -142,6 +153,11 @@ def choices(name: str, options: Options) -> Optional[dict]:
         if options.condition(name.removeprefix("scalar_")) == "periodic":
             return {"periodic": SCALAR_CONDITIONS["periodic"]}
         return _without(SCALAR_CONDITIONS, "periodic")
+    if name == "density":
+        # The Boussinesq approximation keeps the density constant but in the weight
+        if options.buoyancy:
+            return {"constant": DENSITIES["constant"]}
+        return DENSITIES if options.scalar else _without(DENSITIES, "scalar")
     if name in ("source", "initial", "buoyancy"):
         return BOOLEAN if options.scalar else None
     raise ValueError(f"No option is called {name!r}")
@@ -169,7 +185,8 @@ def normalise(options: Options) -> Options:
 
 _TRUE, _FALSE = "yes", "no"
 #: Every value each option that is not yes or no can take, in any setup.
-_ALL_VALUES = {side: CONDITIONS for side in SIDES} | {"viscosity": VISCOSITIES} | {
+_ALL_VALUES = {side: CONDITIONS for side in SIDES} | {
+    "viscosity": VISCOSITIES, "density": DENSITIES} | {
     f"scalar_{side}": SCALAR_CONDITIONS for side in SIDES}
 
 
@@ -320,8 +337,8 @@ BUOYANCY_SYMBOLS = (
 #: For each viscosity model: its equation, its symbols, and what sets it.
 _VISCOSITY = {
     "prescribed": (
-        r"\nu = f(x, y, t)",
-        (Symbol("f(x, y, t)", "viscosity the model prescribes", "PrescribedViscosity.f"),),
+        r"\nu = f_\nu(x, y, t)",
+        (Symbol(r"f_\nu(x, y, t)", "viscosity the model prescribes", "PrescribedViscosity.f"),),
         "`PrescribedViscosity((x, y, t) -> f; bounds = …)` sets it, whose `bounds` give the "
         "default time step only."),
     "power_law": (
@@ -361,6 +378,26 @@ SYMBOL_STRAIN_RATE = Symbol(r"\dot{\gamma}", "strain rate; in a simple shear "
                             "$\\mathbf{u} = (\\dot{\\gamma} y, 0)$, $\\dot{\\gamma}$ itself")
 
 
+#: For each density model: its equation, its symbol, and what sets it.
+_DENSITY = {
+    "prescribed": (
+        r"\rho = f_\rho(x, y, t)",
+        Symbol(r"f_\rho(x, y, t)", "density the model prescribes", "PrescribedDensity.f"),
+        "`WithDensity(problem, PrescribedDensity((x, y, t) -> f; bounds = …))` sets it, whose "
+        "`bounds` give the default time step only. A density the flow does not carry "
+        "conserves no mass unless the flow runs along its contours."),
+    "scalar": (
+        r"\rho = f_\rho(c)",
+        Symbol(r"f_\rho(c)", "density as a function of the scalar", "ScalarDensity.f"),
+        "`WithDensity(problem, ScalarDensity(c -> f; bounds = …))` sets it from the scalars' "
+        "values at the point, named as in `WithScalars`, so that the flow carries it. With "
+        "$\\rho = c$ and no diffusivity, the scalar obeys "
+        "$\\partial \\rho / \\partial t + \\mathbf{u} \\cdot \\nabla \\rho = 0$, the mass "
+        "balance of an incompressible fluid."),
+}
+SYMBOL_RHO = Symbol(r"\rho", "density relative to the reference density", "WithDensity.model")
+
+
 def _mass_and_momentum(o: Options) -> Section:
     buoyancy, symbols, after = "", (), ""
     if o.buoyancy:
@@ -373,8 +410,6 @@ def _mass_and_momentum(o: Options) -> Section:
                  "$\\mathbf{g} = (0, -1)$ and $c_{\\mathrm{ref}} = 0$, make the force $c$ "
                  "along $y$. `DifferentiallyHeatedCavity` and `RayleighBenard` set up natural "
                  "convection with this buoyancy, in free-fall units of their own.")
-    momentum = (r"\frac{\partial \mathbf{u}}{\partial t} + "
-                r"\nabla \cdot (\mathbf{u} \otimes \mathbf{u}) = -\nabla p + ")
     head = (Symbol(r"\mathbf{u} = (u, v)", "velocity"),
             Symbol("p", "pressure divided by the density"),
             SYMBOL_T)
@@ -385,40 +420,52 @@ def _mass_and_momentum(o: Options) -> Section:
             "in divergence form, as the package discretizes it. `simulate` solves them, to a "
             "steady state or up to a time `tend`.")
     if o.viscosity == "constant":
-        return Section(
-            "Mass and momentum", text,
-            (r"\nabla \cdot \mathbf{u} = 0",
-             momentum + r"\nu \nabla^2 \mathbf{u}" + buoyancy,
-             r"\nu = \frac{|U_{\mathrm{lid}}|}{\mathrm{Re}}"),
-            (*head,
-             Symbol(r"\nu", "kinematic viscosity", "IncompressibleCFD.viscosity"),
-             Symbol(r"\mathrm{Re}", "Reynolds number, $\\vert U_{\\mathrm{lid}} \\vert\\,L / \\nu$",
-                    "LidDrivenCavity:Re"),
-             SYMBOL_U_LID, *size, *symbols),
-            "The equations are nondimensional: lengths are in units of the $L$ in "
-            "$\\mathrm{Re}$, so with $L_x = 1$ the Reynolds number is based on the width of "
-            "the cavity. $U_{\\mathrm{lid}}$ sets $\\nu$ even where no wall moves." + after,
-        )
-    model, model_symbols, sets = _VISCOSITY[o.viscosity]
-    by_flow = o.viscosity != "prescribed"
+        viscous = r"\nu \nabla^2 \mathbf{u}"
+        equations = [r"\nu = \frac{|U_{\mathrm{lid}}|}{\mathrm{Re}}"]
+        viscosity_symbols = (
+            Symbol(r"\nu", "kinematic viscosity", "IncompressibleCFD.viscosity"),
+            Symbol(r"\mathrm{Re}", "Reynolds number, $\\vert U_{\\mathrm{lid}} \\vert\\,L / \\nu$",
+                   "LidDrivenCavity:Re"),
+            SYMBOL_U_LID)
+        before = ("The equations are nondimensional: lengths are in units of the $L$ in "
+                  "$\\mathrm{Re}$, so with $L_x = 1$ the Reynolds number is based on the width "
+                  "of the cavity. $U_{\\mathrm{lid}}$ sets $\\nu$ even where no wall moves.")
+    else:
+        model, model_symbols, sets = _VISCOSITY[o.viscosity]
+        by_flow = o.viscosity != "prescribed"
+        text += (" The viscosity varies, so the viscous term is the divergence of the stress "
+                 + ("$2 \\nu \\mathbf{S}$, $\\nu$ varying with the strain rate $\\dot{\\gamma}$."
+                    if by_flow else "$2 \\nu \\mathbf{S}$, $\\nu$ varying in space and time."))
+        viscous = r"\nabla \cdot [2 \nu\, \mathbf{S}(\mathbf{u})]"
+        equations = [r"\mathbf{S}(\mathbf{u}) = \frac{1}{2} "
+                     r"(\nabla \mathbf{u} + \nabla \mathbf{u}^{\mathrm{T}})"
+                     + (r", \quad \dot{\gamma} = \sqrt{2\, \mathbf{S} : \mathbf{S}}"
+                        if by_flow else ""), model]
+        viscosity_symbols = (Symbol(r"\nu", "kinematic viscosity", "WithViscosity.model"),
+                             SYMBOL_STRAIN, *((SYMBOL_STRAIN_RATE,) if by_flow else ()),
+                             *model_symbols)
+        before = ("The equations are nondimensional. `WithViscosity(problem, model)` gives the "
+                  "problem its viscosity: " + sets + " `LidDrivenCavity(Re = …)` then sets "
+                  "only the problem's reference viscosity, the one in its Reynolds number.")
+    forces = r"-\nabla p + " + viscous
+    density_symbols: tuple[Symbol, ...] = ()
+    if o.density != "constant":
+        equation, symbol, sets = _DENSITY[o.density]
+        text += (" The density $\\rho$ varies, so the pressure and viscous forces accelerate "
+                 "each part of the fluid in inverse proportion to its density.")
+        forces = rf"\frac{{1}}{{\rho}} \left({forces}\right)"
+        equations.append(equation)
+        density_symbols = (SYMBOL_RHO, symbol)
+        before += (" $\\rho$ is relative to a reference density, by which $p$ and $\\nu$ are "
+                   "divided. " + sets)
     return Section(
-        "Mass and momentum",
-        text + " The viscosity varies, so the viscous term is the divergence of the stress "
-        + ("$2 \\nu \\mathbf{S}$, $\\nu$ varying with the strain rate $\\dot{\\gamma}$."
-           if by_flow else "$2 \\nu \\mathbf{S}$, $\\nu$ varying in space and time."),
+        "Mass and momentum", text,
         (r"\nabla \cdot \mathbf{u} = 0",
-         momentum + r"\nabla \cdot [2 \nu\, \mathbf{S}(\mathbf{u})]" + buoyancy,
-         r"\mathbf{S}(\mathbf{u}) = \frac{1}{2} "
-         r"(\nabla \mathbf{u} + \nabla \mathbf{u}^{\mathrm{T}})"
-         + (r", \quad \dot{\gamma} = \sqrt{2\, \mathbf{S} : \mathbf{S}}" if by_flow else ""),
-         model),
-        (*head,
-         Symbol(r"\nu", "kinematic viscosity", "WithViscosity.model"),
-         SYMBOL_STRAIN, *((SYMBOL_STRAIN_RATE,) if by_flow else ()),
-         *model_symbols, *size, *symbols),
-        "The equations are nondimensional. `WithViscosity(problem, model)` gives the problem "
-        "its viscosity: " + sets + " `LidDrivenCavity(Re = …)` then sets only the problem's "
-        "reference viscosity, the one in its Reynolds number." + after,
+         r"\frac{\partial \mathbf{u}}{\partial t} + "
+         r"\nabla \cdot (\mathbf{u} \otimes \mathbf{u}) = " + forces + buoyancy,
+         *equations),
+        (*head, *viscosity_symbols, *density_symbols, *size, *symbols),
+        before + after,
     )
 
 
@@ -436,6 +483,7 @@ def _scalar_transport(o: Options) -> Section:
         "to the problem; each scalar has a diffusivity, a source and conditions of its own, "
         "and the page shows one. "
         + ("It pushes the flow by its buoyancy, in the momentum balance above." if o.buoyancy
+           else "It sets the density, in the momentum balance above." if o.density == "scalar"
            else "It is passive: the flow is the same with it or without."),
         (r"\frac{\partial c}{\partial t} + \nabla \cdot (\mathbf{u}\, c) = \kappa \nabla^2 c"
          + source,),
@@ -705,7 +753,14 @@ def summary(options: Options) -> str:
             phrases.append((one if len(sides) == 1 else several).format(_and(sides)))
     head = "A lid-driven cavity" if o.cavity_walls else "A flow in a rectangle"
     return (f"{head}, with {_and(phrases)}." + _VISCOSITY_SUMMARY.get(o.viscosity, "")
-            + (" " + _scalar_summary(o) if o.scalar else ""))
+            + (" " + _scalar_summary(o) if o.scalar else "") + _DENSITY_SUMMARY.get(o.density, ""))
+
+
+#: How the summary names a fluid whose density varies.
+_DENSITY_SUMMARY = {
+    "prescribed": " Its density is prescribed in space and time.",
+    "scalar": " Its density is a function of the scalar, which carries it.",
+}
 
 
 #: How the summary names a fluid whose viscosity varies.
@@ -731,14 +786,20 @@ def _scalar_summary(o: Options) -> str:
             + (" The scalar pushes the flow by its buoyancy." if o.buoyancy else ""))
 
 
-#: The fluid, by whether its viscosity is constant and whether a buoyant scalar varies its
-#: density.
-_FLUID = {
-    (True, False): "The fluid is incompressible and Newtonian, with a constant density and "
-                   "viscosity.",
-    (True, True): "The fluid is incompressible and Newtonian, with a constant viscosity.",
-    (False, False): "The fluid is incompressible, with a constant density.",
-    (False, True): "The fluid is incompressible.",
+def _fluid(o: Options) -> str:
+    """The fluid as the assumptions name it: Newtonian where its viscosity is constant, and
+    with what of its density and viscosity stays constant. A buoyant scalar varies its
+    density in the weight, and a density model throughout."""
+    constant = (["density"] * (o.density == "constant" and not o.buoyancy)
+                + ["viscosity"] * (o.viscosity == "constant"))
+    return ("The fluid is incompressible" + (" and Newtonian" if o.viscosity == "constant" else "")
+            + (", with a constant " + " and ".join(constant) if constant else "") + ".")
+
+
+#: What each density model takes for granted.
+_DENSITY_ASSUMPTIONS = {
+    "prescribed": ["The density varies in space and time, but not with the flow."],
+    "scalar": ["The density follows the scalar at each point, at once."],
 }
 #: What each viscosity model takes for granted.
 _VISCOSITY_ASSUMPTIONS = {
@@ -758,12 +819,15 @@ def assumptions(options: Options) -> list[str]:
     """What the equations of a setup take for granted."""
     o = normalise(options)
     conditions = {o.condition(side) for side in SIDES}
-    found = [_FLUID[o.viscosity == "constant", o.buoyancy],
+    found = [_fluid(o),
              "The flow is two-dimensional, and no body force acts on it." if not o.buoyancy else
              "The flow is two-dimensional, and no body force acts on it but the buoyancy of the "
              "scalar.",
-             "The equations are nondimensional, and $p$ is the pressure divided by the density."]
-    found += _VISCOSITY_ASSUMPTIONS.get(o.viscosity, [])
+             "The equations are nondimensional, and $p$ is the pressure divided by the density."
+             if o.density == "constant" else
+             "The equations are nondimensional, and $p$ and $\\nu$ are divided by the "
+             "reference density, to which $\\rho$ is relative."]
+    found += _VISCOSITY_ASSUMPTIONS.get(o.viscosity, []) + _DENSITY_ASSUMPTIONS.get(o.density, [])
     if "outflow" not in conditions:
         found.append("No side fixes the pressure, which is determined only up to a constant.")
         if "inflow" in conditions:
@@ -775,9 +839,11 @@ def assumptions(options: Options) -> list[str]:
     if o.lid and not o.ramp:
         found.append("The lid starts at full speed at once.")
     if o.scalar:
-        found.append("The density varies with the scalar, linearly and only in the weight: "
-                     "the Boussinesq approximation." if o.buoyancy else
-                     "The scalar is passive: it does not act on the flow.")
+        if o.buoyancy:
+            found.append("The density varies with the scalar, linearly and only in the "
+                         "weight: the Boussinesq approximation.")
+        elif o.density != "scalar":
+            found.append("The scalar is passive: it does not act on the flow.")
         found.append("The diffusivity of the scalar is constant.")
     return found
 

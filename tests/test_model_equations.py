@@ -25,22 +25,30 @@ import model_equations as me
 
 @lru_cache(maxsize=None)
 def setups():
-    """Every setup of a constant viscosity. A viscosity model changes only the mass and
-    momentum balance (test_a_viscosity_model_changes_only_the_momentum_balance), so the
-    tests check the models on viscous_setups()."""
-    return tuple(options for options in me.all_options() if options.viscosity == "constant")
+    """Every setup of a constant viscosity and density. A viscosity or density model
+    changes only the mass and momentum balance
+    (test_a_model_of_the_fluid_changes_only_the_momentum_balance), so the tests check the
+    models on viscous_setups()."""
+    return tuple(options for options in me.all_options()
+                 if options.viscosity == "constant" and options.density == "constant")
 
 
 MODELS = [name for name in me.VISCOSITIES if name != "constant"]
+DENSITY_MODELS = [name for name in me.DENSITIES if name != "constant"]
 
 
 @lru_cache(maxsize=None)
 def viscous_setups():
     """Each viscosity model in a cavity, in a rectangle without a lid, and with a buoyant
-    scalar that has a source."""
-    return tuple(me.normalise(replace(options, viscosity=model)) for model in MODELS
-                 for options in (me.Options(), me.Options(north="no_slip"),
-                                 me.Options(scalar=True, buoyancy=True, source=True)))
+    scalar that has a source; each density model with a scalar, with and without each
+    viscosity model, and in a rectangle without a lid."""
+    viscous = [replace(options, viscosity=model) for model in MODELS
+               for options in (me.Options(), me.Options(north="no_slip"),
+                               me.Options(scalar=True, buoyancy=True, source=True))]
+    dense = [replace(me.Options(scalar=True, north="no_slip"), viscosity=viscosity,
+                     density=density) for density in DENSITY_MODELS
+             for viscosity in me.VISCOSITIES]
+    return tuple(me.normalise(options) for options in viscous + dense)
 
 
 @lru_cache(maxsize=None)
@@ -117,8 +125,11 @@ def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
         return 8 * 2 ** not_periodic
     with_scalar = (30 * 25 * scalars(4) + 30 * scalars(2) + 25 * scalars(2) + scalars(0))
     assert len(setups()) == flows + with_scalar == 98574
-    # and each with any of the viscosities
-    assert sum(1 for _ in me.all_options()) == len(me.VISCOSITIES) * len(setups())
+    # and each with any of the viscosities, and a density that is constant, prescribed, or,
+    # with a scalar that does not push the flow, a function of it
+    buoyant = sum(options.buoyancy for options in setups())
+    densities = 2 * flows + 3 * (with_scalar - buoyant) + buoyant
+    assert sum(1 for _ in me.all_options()) == len(me.VISCOSITIES) * densities
 
 
 def test_periodic_sides_come_in_opposite_pairs():
@@ -324,24 +335,33 @@ def test_the_covering_setups_have_every_part():
     assert parts(covered) == parts(distinct_sections())
 
 
-def test_a_viscosity_model_changes_only_the_momentum_balance():
+def test_a_model_of_the_fluid_changes_only_the_momentum_balance():
     def without_numbers(found):
         return [replace(section, text=re.sub(r"\(\d+\)", "(N)", section.text),
                         after=re.sub(r"\(\d+\)", "(N)", section.after)) for section in found]
     for options in covering():
-        if options.viscosity != "constant":
+        if (options.viscosity, options.density) != ("constant", "constant"):
             continue
         constant = without_numbers(me.sections(options))
-        for model in MODELS:
-            varying = without_numbers(me.sections(replace(options, viscosity=model)))
+        changed = [{"viscosity": model} for model in MODELS] + [
+            {"density": model} for model in DENSITY_MODELS
+            if model in me.choices("density", options)]
+        for change in changed:
+            varying = without_numbers(me.sections(replace(options, **change)))
             assert varying[0].title == "Mass and momentum" and varying[0] != constant[0]
+            # A density that follows the scalar also makes the scalar act on the flow
+            if change.get("density") == "scalar":
+                assert varying[1].title == "Scalar transport"
+                assert varying[1].text.endswith("It sets the density, in the momentum balance "
+                                                "above.")
+                varying[1] = constant[1]
             assert varying[1:] == constant[1:]
 
 
 # ── the viscosity ────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("model, equation, references", [
-    ("prescribed", r"\nu = f(x, y, t)", {"f(x, y, t)": "PrescribedViscosity.f"}),
+    ("prescribed", r"\nu = f_\nu(x, y, t)", {r"f_\nu(x, y, t)": "PrescribedViscosity.f"}),
     ("power_law", r"\nu = \min\left(\max\left(K \dot{\gamma}^{\,n - 1}, \nu_{\mathrm{min}}"
                   r"\right), \nu_{\mathrm{max}}\right)",
      {"K": "PowerLaw:consistency", "n": "PowerLaw:index",
@@ -378,6 +398,8 @@ def test_the_strain_rate_appears_only_where_the_viscosity_follows_it():
 
 def test_a_viscosity_model_leaves_out_the_reynolds_number():
     for options in viscous_setups():
+        if options.viscosity == "constant":
+            continue
         found = {symbol.tex for symbol in me.symbols(options)}
         assert r"\mathrm{Re}" not in found
         # The lid speed still takes U_lid, which no longer sets the viscosity
@@ -405,6 +427,62 @@ def test_the_assumptions_follow_the_viscosity():
     assert any("regularized" in text for text in me.assumptions(me.Options(viscosity="bingham")))
     assert me.assumptions(me.Options(viscosity="carreau", scalar=True, buoyancy=True))[0] == \
         "The fluid is incompressible."
+
+
+# ── the density ──────────────────────────────────────────────────────────────
+
+def test_the_density_follows_the_scalar_only_where_there_is_one_that_does_not_push():
+    assert set(me.choices("density", me.Options())) == {"constant", "prescribed"}
+    assert set(me.choices("density", me.Options(scalar=True))) == set(me.DENSITIES)
+    assert set(me.choices("density", me.Options(scalar=True, buoyancy=True))) == {"constant"}
+    assert me.normalise(me.Options(density="scalar")).density == "constant"
+
+
+@pytest.mark.parametrize("model, equation, symbol", [
+    ("prescribed", r"\rho = f_\rho(x, y, t)",
+     me.Symbol(r"f_\rho(x, y, t)", "density the model prescribes", "PrescribedDensity.f")),
+    ("scalar", r"\rho = f_\rho(c)",
+     me.Symbol(r"f_\rho(c)", "density as a function of the scalar", "ScalarDensity.f")),
+])
+@pytest.mark.parametrize("viscosity", ["constant", "bingham"])
+def test_a_varying_density_divides_the_forces(model, equation, symbol, viscosity):
+    options = me.Options(scalar=True, density=model, viscosity=viscosity)
+    balance = section(options, "Mass and momentum")
+    viscous = (r"\nu \nabla^2 \mathbf{u}" if viscosity == "constant"
+               else r"\nabla \cdot [2 \nu\, \mathbf{S}(\mathbf{u})]")
+    assert balance.equations[1].endswith(
+        rf"= \frac{{1}}{{\rho}} \left(-\nabla p + {viscous}\right)")
+    assert balance.equations[-1] == equation
+    assert {me.SYMBOL_RHO, symbol} <= set(balance.symbols)
+    assert me.SYMBOL_RHO.julia == "WithDensity.model"
+    assert "`WithDensity(problem, " in balance.after
+
+
+def test_a_density_the_scalar_carries_obeys_the_mass_balance():
+    after = section(me.Options(scalar=True, density="scalar"), "Mass and momentum").after
+    assert r"$\partial \rho / \partial t + \mathbf{u} \cdot \nabla \rho = 0$" in after
+    prescribed = section(me.Options(density="prescribed"), "Mass and momentum").after
+    assert "conserves no mass unless the flow runs along its contours" in prescribed
+
+
+@pytest.mark.parametrize("options, text", [
+    (me.Options(density="prescribed"), " Its density is prescribed in space and time."),
+    (me.Options(scalar=True, density="scalar"),
+     " Its density is a function of the scalar, which carries it."),
+])
+def test_the_summary_names_the_density(options, text):
+    assert me.summary(options).endswith(text)
+
+
+def test_the_assumptions_follow_the_density():
+    found = me.assumptions(me.Options(density="prescribed"))
+    assert found[0] == "The fluid is incompressible and Newtonian, with a constant viscosity."
+    assert "reference density" in found[2]
+    assert "The density varies in space and time, but not with the flow." in found
+    found = me.assumptions(me.Options(scalar=True, density="scalar", viscosity="power_law"))
+    assert found[0] == "The fluid is incompressible."
+    assert "The density follows the scalar at each point, at once." in found
+    assert not any("passive" in text for text in found)
 
 
 # ── the scalar ───────────────────────────────────────────────────────────────

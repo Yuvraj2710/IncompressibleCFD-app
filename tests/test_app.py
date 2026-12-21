@@ -141,9 +141,11 @@ def test_periodic_sides_come_in_opposite_pairs_in_the_sidebar():
 
 def test_the_ramp_shows_only_with_the_lid():
     at = equations_page()
-    assert options_shown(at) == {"south", "east", "north", "west", "ramp", "viscosity", "scalar"}
+    assert options_shown(at) == {"south", "east", "north", "west", "ramp", "viscosity", "density",
+                                 "scalar"}
     choose(at, "north", "free_slip")
-    assert options_shown(at) == {"south", "east", "north", "west", "viscosity", "scalar"}
+    assert options_shown(at) == {"south", "east", "north", "west", "viscosity", "density",
+                                 "scalar"}
 
 
 SCALAR_OPTIONS = {"scalar_south", "scalar_east", "scalar_north", "scalar_west", "source",
@@ -181,6 +183,18 @@ def test_each_viscosity_model_renders_its_equations(model):
     assert not at.exception
     assert equations(at) == expected_equations(me.Options(viscosity=model))
     assert at.query_params["viscosity"] == model
+
+
+def test_the_density_follows_the_scalar_where_it_does_not_push():
+    at = equations_page()
+    assert me.DENSITIES["scalar"] not in at.sidebar.selectbox(key="option_density").options
+    at.sidebar.toggle(key="option_scalar").set_value(True).run()
+    choose(at, "density", "scalar")
+    assert not at.exception
+    assert equations(at) == expected_equations(me.Options(scalar=True, density="scalar"))
+    at.sidebar.toggle(key="option_buoyancy").set_value(True).run()
+    density = at.sidebar.selectbox(key="option_density")
+    assert density.value == "constant" and density.disabled
 
 
 def test_a_scalar_setup_opens_from_its_address():
