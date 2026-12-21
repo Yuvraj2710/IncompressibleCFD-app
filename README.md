@@ -8,8 +8,11 @@ flow. It runs in the browser at **https://yuvraj2710.github.io/IncompressibleCFD
 the first visit takes a while, as the browser loads Python.
 
 The **Getting started** page explains what the package solves and how to install and
-run it. The solver is Julia, which does not run in the browser: the pages that show
-its results will show results worked out beforehand.
+run it. The **Model equations** page sets out the equations the package solves for a
+setup picked in the sidebar, a lid-driven cavity with a condition on each side, with
+each symbol's Julia keyword, field or method, and downloads them as LaTeX or as a PDF
+that the browser makes. The solver is Julia, which does not run in the browser: the
+pages that show its results will show results worked out beforehand.
 
 ## Running it locally
 
@@ -28,7 +31,9 @@ python3 -m venv .venv
 .venv/bin/python -m pytest tests --cov
 ```
 
-`test_app.py` drives the pages through Streamlit's testing API, `test_app_site.py`
+`test_model_equations.py` checks the equations of every setup the model equations page
+offers, and compiles their LaTeX when pdflatex is installed; `test_app.py` drives the
+pages through Streamlit's testing API, `test_app_site.py`
 reads back the static build, `test_theme.py` checks the contrast of the theme's
 colours, and `test_feedback.py` the links to the app's issues. CI sends the coverage to
 Codecov, which checks each pull request: the coverage of the whole app may not fall by
