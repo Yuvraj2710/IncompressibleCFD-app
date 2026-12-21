@@ -147,7 +147,7 @@ def test_the_ramp_shows_only_with_the_lid():
 
 
 SCALAR_OPTIONS = {"scalar_south", "scalar_east", "scalar_north", "scalar_west", "source",
-                  "initial"}
+                  "initial", "buoyancy"}
 
 
 def test_the_scalar_options_show_only_with_the_scalar():
@@ -164,6 +164,15 @@ def test_the_scalar_is_periodic_with_the_flow_in_the_sidebar():
     choose(at, "east", "periodic")
     west = at.sidebar.selectbox(key="option_scalar_west")
     assert west.value == "periodic" and west.disabled
+
+
+def test_the_buoyancy_adds_its_force_to_the_momentum_balance():
+    at = equations_page()
+    at.sidebar.toggle(key="option_scalar").set_value(True).run()
+    at.sidebar.toggle(key="option_buoyancy").set_value(True).run()
+    assert not at.exception
+    assert equations(at) == expected_equations(me.Options(scalar=True, buoyancy=True))
+    assert at.query_params["buoyancy"] == "yes"
 
 
 def test_a_scalar_setup_opens_from_its_address():

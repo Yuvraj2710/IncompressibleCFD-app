@@ -42,7 +42,7 @@ class Options:
 
     A moving north wall is the cavity's lid, which slides at the lid speed; a moving
     wall on another side slides at a speed of its own. The flow may carry a scalar, with
-    a condition of its own on each side."""
+    a condition of its own on each side, which may push the flow by its buoyancy."""
 
     south: str = "no_slip"
     east: str = "no_slip"
@@ -56,6 +56,7 @@ class Options:
     scalar_west: str = "dirichlet"
     source: bool = False
     initial: bool = False
+    buoyancy: bool = False
 
     @property
     def lid(self) -> bool:
@@ -90,6 +91,14 @@ EXAMPLES = {
     "Channel heated from one wall": Options(
         east="outflow", north="no_slip", west="inflow", scalar=True, scalar_east="neumann",
         scalar_north="neumann"),
+    "Mixed convection in a lid-driven cavity": Options(
+        scalar=True, scalar_east="neumann", scalar_west="neumann", buoyancy=True),
+    "Cavity heated from the side": Options(
+        north="no_slip", scalar=True, scalar_south="neumann", scalar_north="neumann",
+        buoyancy=True),
+    "Layer heated from below, periodic along x": Options(
+        east="periodic", north="no_slip", west="periodic", scalar=True, scalar_east="periodic",
+        scalar_west="periodic", initial=True, buoyancy=True),
 }
 
 
@@ -120,7 +129,7 @@ def choices(name: str, options: Options) -> Optional[dict]:
         if options.condition(name.removeprefix("scalar_")) == "periodic":
             return {"periodic": SCALAR_CONDITIONS["periodic"]}
         return _without(SCALAR_CONDITIONS, "periodic")
-    if name in ("source", "initial"):
+    if name in ("source", "initial", "buoyancy"):
         return BOOLEAN if options.scalar else None
     raise ValueError(f"No option is called {name!r}")
 
@@ -283,7 +292,31 @@ def _side_equation(o: Options, side: str) -> tuple[str, tuple[Symbol, ...]]:
     return (rf"\mathbf{{u}}{ends[0]} = \mathbf{{u}}{ends[1]}, \quad p{ends[0]} = p{ends[1]}", ())
 
 
+SYMBOL_C = Symbol("c", "scalar the flow carries, such as a temperature or a concentration",
+                  "WithScalars.scalars")
+#: The buoyancy of the scalar, the Boussinesq approximation's body force.
+BUOYANCY = r" - \beta\, (c - c_{\mathrm{ref}})\, \mathbf{g}"
+BUOYANCY_SYMBOLS = (
+    SYMBOL_C,
+    Symbol(r"\beta", "expansion coefficient: the density falls by $\\beta$ per unit of $c$",
+           "Buoyancy:expansion"),
+    Symbol(r"c_{\mathrm{ref}}", "reference value of the scalar, at which it does not push "
+           "the flow", "Buoyancy:reference"),
+    Symbol(r"\mathbf{g} = (g_x, g_y)", "gravity", "Buoyancy:gravity"))
+
+
 def _mass_and_momentum(o: Options) -> Section:
+    buoyancy, symbols, after = "", (), ""
+    if o.buoyancy:
+        buoyancy, symbols = BUOYANCY, BUOYANCY_SYMBOLS
+        after = (" The scalar $c$ pushes the flow by its buoyancy, the Boussinesq "
+                 "approximation: its density varies with $c$ only in the weight, and the "
+                 "pressure takes up the weight's constant part. "
+                 "`Scalar(buoyancy = Buoyancy(expansion = …, gravity = (gx, gy), "
+                 "reference = …))` sets it; the defaults, $\\beta = 1$, "
+                 "$\\mathbf{g} = (0, -1)$ and $c_{\\mathrm{ref}} = 0$, make the force $c$ "
+                 "along $y$. `DifferentiallyHeatedCavity` and `RayleighBenard` set up natural "
+                 "convection with this buoyancy, in free-fall units of their own.")
     return Section(
         "Mass and momentum",
         "An incompressible fluid fills the rectangle $(0, L_x) \\times (0, L_y)$. Its mass and "
@@ -292,7 +325,7 @@ def _mass_and_momentum(o: Options) -> Section:
         "state or up to a time `tend`.",
         (r"\nabla \cdot \mathbf{u} = 0",
          r"\frac{\partial \mathbf{u}}{\partial t} + \nabla \cdot (\mathbf{u} \otimes \mathbf{u})"
-         r" = -\nabla p + \nu \nabla^2 \mathbf{u}",
+         r" = -\nabla p + \nu \nabla^2 \mathbf{u}" + buoyancy,
          r"\nu = \frac{|U_{\mathrm{lid}}|}{\mathrm{Re}}"),
         (Symbol(r"\mathbf{u} = (u, v)", "velocity"),
          Symbol("p", "pressure divided by the density"),
@@ -302,14 +335,10 @@ def _mass_and_momentum(o: Options) -> Section:
                 "LidDrivenCavity:Re"),
          SYMBOL_U_LID,
          Symbol("L_x", "width of the rectangle", "LidDrivenCavity:Lx"),
-         Symbol("L_y", "height of the rectangle", "LidDrivenCavity:Ly")),
+         Symbol("L_y", "height of the rectangle", "LidDrivenCavity:Ly"), *symbols),
         "The equations are nondimensional: lengths are in units of the $L$ in $\\mathrm{Re}$, "
-        "so with $L_x = 1$ the Reynolds number is based on the width of the cavity.",
+        "so with $L_x = 1$ the Reynolds number is based on the width of the cavity." + after,
     )
-
-
-SYMBOL_C = Symbol("c", "scalar the flow carries, such as a temperature or a concentration",
-                  "WithScalars.scalars")
 
 
 def _scalar_transport(o: Options) -> Section:
@@ -324,7 +353,9 @@ def _scalar_transport(o: Options) -> Section:
         "A scalar $c$, such as a temperature or a concentration, rides on the flow and "
         "diffuses. `WithScalars(problem, (; c = Scalar(diffusivity = …, bcs = …)))` adds it "
         "to the problem; each scalar has a diffusivity, a source and conditions of its own, "
-        "and the page shows one. It is passive: the flow is the same with it or without.",
+        "and the page shows one. "
+        + ("It pushes the flow by its buoyancy, in the momentum balance above." if o.buoyancy
+           else "It is passive: the flow is the same with it or without."),
         (r"\frac{\partial c}{\partial t} + \nabla \cdot (\mathbf{u}\, c) = \kappa \nabla^2 c"
          + source,),
         tuple(symbols), after)
@@ -605,15 +636,20 @@ def _scalar_summary(o: Options) -> str:
     text = "It carries a scalar" + (", set by " + " and by ".join(set_by) if set_by
                                     else ", periodic with the flow")
     extras = ["a source"] * o.source + ["an initial value of its own"] * o.initial
-    return text + (", with " + _and(extras) if extras else "") + "."
+    return (text + (", with " + _and(extras) if extras else "") + "."
+            + (" The scalar pushes the flow by its buoyancy." if o.buoyancy else ""))
 
 
 def assumptions(options: Options) -> list[str]:
     """What the equations of a setup take for granted."""
     o = normalise(options)
     conditions = {o.condition(side) for side in SIDES}
-    found = ["The fluid is incompressible and Newtonian, with a constant density and viscosity.",
-             "The flow is two-dimensional, and no body force acts on it.",
+    found = ["The fluid is incompressible and Newtonian, with a constant density and viscosity."
+             if not o.buoyancy else
+             "The fluid is incompressible and Newtonian, with a constant viscosity.",
+             "The flow is two-dimensional, and no body force acts on it." if not o.buoyancy else
+             "The flow is two-dimensional, and no body force acts on it but the buoyancy of the "
+             "scalar.",
              "The equations are nondimensional, and $p$ is the pressure divided by the density."]
     if "outflow" not in conditions:
         found.append("No side fixes the pressure, which is determined only up to a constant.")
@@ -626,8 +662,10 @@ def assumptions(options: Options) -> list[str]:
     if o.lid and not o.ramp:
         found.append("The lid starts at full speed at once.")
     if o.scalar:
-        found += ["The scalar is passive: it does not act on the flow.",
-                  "The diffusivity of the scalar is constant."]
+        found.append("The density varies with the scalar, linearly and only in the weight: "
+                     "the Boussinesq approximation." if o.buoyancy else
+                     "The scalar is passive: it does not act on the flow.")
+        found.append("The diffusivity of the scalar is constant.")
     return found
 
 

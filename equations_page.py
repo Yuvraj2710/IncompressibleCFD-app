@@ -19,7 +19,7 @@ SIDEBAR = (
     ("Boundary conditions", ("south", "east", "north", "west")),
     ("Lid", ("ramp",)),
     ("Scalar", ("scalar", "scalar_south", "scalar_east", "scalar_north", "scalar_west",
-                "source", "initial")),
+                "source", "initial", "buoyancy")),
 )
 LABELS = {
     "south": "South side, y = 0",
@@ -34,6 +34,7 @@ LABELS = {
     "scalar_west": "Scalar on the west side",
     "source": "Source of the scalar",
     "initial": "Initial value of the scalar",
+    "buoyancy": "Buoyancy of the scalar",
 }
 HELP = {
     "north": "A moving north wall is the cavity's lid. Periodic sides come in opposite pairs: "
@@ -46,6 +47,8 @@ HELP = {
     "scalar_south": "The scalar is periodic on a side where the flow is, and only there.",
     "source": "A source s(x, y, t) of the scalar, rather than none.",
     "initial": "An initial value c₀(x, y) of the scalar, rather than zero.",
+    "buoyancy": "Let the scalar push the flow by its buoyancy, as a temperature does in "
+                "natural convection (the Boussinesq approximation), rather than ride on it.",
 }
 
 

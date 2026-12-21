@@ -31,15 +31,17 @@ def setups():
 @lru_cache(maxsize=None)
 def covering():
     """Every flow setup without a scalar and, with one, its sides all Dirichlet with a
-    source and an initial value, all Neumann, and mixed: every equation, text and symbol
-    of the setups, in a fifteenth of them (test_the_covering_setups_have_every_part)."""
+    source and an initial value, all Neumann with buoyancy, mixed, and all Dirichlet with a
+    source and buoyancy: every equation, text and symbol of the setups, in a twentieth of
+    them (test_the_covering_setups_have_every_part)."""
     found = {}
     for options in setups():
         if not options.scalar:
             found[options] = None
             mixed = {f"scalar_{side}": "neumann" for side in ("east", "west")}
             for scalar in ({"source": True, "initial": True},
-                           {f"scalar_{side}": "neumann" for side in me.SIDES}, mixed):
+                           {f"scalar_{side}": "neumann" for side in me.SIDES} | {"buoyancy": True},
+                           mixed, {"source": True, "buoyancy": True}):
                 found[me.normalise(replace(options, scalar=True, **scalar))] = None
     return tuple(found)
 
@@ -94,11 +96,11 @@ def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
     assert sum(not options.scalar for options in setups()) == flows
 
     # A scalar is Dirichlet or Neumann on each side that is not periodic, with or
-    # without a source and an initial value
+    # without a source, an initial value and buoyancy
     def scalars(not_periodic):
-        return 4 * 2 ** not_periodic
+        return 8 * 2 ** not_periodic
     with_scalar = (30 * 25 * scalars(4) + 30 * scalars(2) + 25 * scalars(2) + scalars(0))
-    assert len(setups()) == flows + with_scalar == 49690
+    assert len(setups()) == flows + with_scalar == 98574
 
 
 def test_periodic_sides_come_in_opposite_pairs():
@@ -382,6 +384,45 @@ def test_the_varying_data_of_the_scalar_follows_its_conditions():
 ])
 def test_the_summary_names_the_scalar(options, text):
     assert me.summary(options).endswith(" " + text)
+
+
+def test_the_buoyancy_of_the_scalar_pushes_the_flow():
+    options = me.Options(scalar=True, buoyancy=True)
+    momentum = section(options, "Mass and momentum").equations[1]
+    assert momentum.endswith(r"\nu \nabla^2 \mathbf{u} - \beta\, (c - c_{\mathrm{ref}})\, "
+                             r"\mathbf{g}")
+    assert section(me.Options(scalar=True), "Mass and momentum").equations[1].endswith(
+        r"\nu \nabla^2 \mathbf{u}")
+    assert "It pushes the flow by its buoyancy" in section(options, "Scalar transport").text
+    assert me.choices("buoyancy", me.Options()) is None
+    assert me.choices("buoyancy", me.Options(scalar=True)) is me.BOOLEAN
+
+
+def test_the_buoyancy_symbols_name_the_keywords_of_buoyancy():
+    references = {symbol.tex: symbol.julia
+                  for symbol in me.symbols(me.Options(scalar=True, buoyancy=True))}
+    assert references[r"\beta"] == "Buoyancy:expansion"
+    assert references[r"c_{\mathrm{ref}}"] == "Buoyancy:reference"
+    assert references[r"\mathbf{g} = (g_x, g_y)"] == "Buoyancy:gravity"
+    # The scalar appears first in the momentum balance, which it pushes
+    assert me.used_in(me.Options(scalar=True, buoyancy=True))["c"][:2] == [1, 2]
+    assert r"\beta" not in {symbol.tex for symbol in me.symbols(me.Options(scalar=True))}
+
+
+def test_the_buoyancy_names_its_defaults_and_the_problems_that_use_it():
+    after = section(me.Options(scalar=True, buoyancy=True), "Mass and momentum").after
+    assert "$\\beta = 1$, $\\mathbf{g} = (0, -1)$ and $c_{\\mathrm{ref}} = 0$" in after
+    assert "`DifferentiallyHeatedCavity` and `RayleighBenard`" in after
+
+
+def test_the_summary_and_assumptions_name_the_buoyancy():
+    options = me.Options(scalar=True, buoyancy=True)
+    assert me.summary(options).endswith(" The scalar pushes the flow by its buoyancy.")
+    found = me.assumptions(options)
+    assert "The density varies with the scalar, linearly and only in the weight: the "\
+           "Boussinesq approximation." in found
+    assert not any("passive" in text or "constant density" in text for text in found)
+    assert "no body force acts on it but the buoyancy of the scalar" in found[1]
 
 
 def test_the_assumptions_say_the_scalar_is_passive():
