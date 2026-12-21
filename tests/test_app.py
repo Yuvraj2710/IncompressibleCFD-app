@@ -114,7 +114,7 @@ def test_the_default_setup_renders_its_equations():
     assert titles == [section.title for section in me.sections(options)]
     assert equations(at) == expected_equations(options)
     assert [button.proto.label for button in at.get("download_button")] == [
-        "Equations as LaTeX", "Julia script"]
+        "Equations as LaTeX", "Setup as JSON", "Julia script"]
     assert at.button(key="make_pdf").label == "Equations as PDF"
 
 
@@ -209,6 +209,33 @@ def test_stretched_cells_add_the_grid():
     assert at.query_params["x_spacing"] == "west"
 
 
+def uploader(at):
+    return at.sidebar.get("file_uploader")[0]
+
+
+def test_a_setup_file_opens_the_setup_it_names():
+    options = me.EXAMPLES["Cavity heated from the side"]
+    at = equations_page()
+    uploader(at).set_value(("setup.json", me.to_config(options).encode(), "application/json"))
+    at.run()
+    assert not at.exception and not at.sidebar.error
+    assert equations(at) == expected_equations(options)
+    assert at.query_params["north"] == "no_slip"
+    # The uploader clears, so that it names no setup the visitor then changes
+    assert uploader(at).value in (None, [])
+
+
+def test_a_file_that_is_not_a_setup_says_so_and_keeps_the_setup():
+    at = choose(equations_page(), "east", "outflow")
+    uploader(at).set_value(("notes.json", b'{"kind": "notes"}', "application/json"))
+    at.run()
+    assert not at.exception
+    assert at.sidebar.error[0].value.startswith("notes.json: The file is not a setup file")
+    assert equations(at) == expected_equations(me.Options(east="outflow"))
+    at.sidebar.button(key="reset_setup").click().run()
+    assert not at.sidebar.error
+
+
 def test_a_scalar_setup_opens_from_its_address():
     options = me.Options(scalar=True, scalar_east="neumann", source=True)
     at = equations_page(**me.to_query(options))
@@ -288,11 +315,11 @@ def test_one_button_makes_the_pdf_and_another_downloads_it(monkeypatch):
     assert not at.exception
     assert made == [me.Options()]
     labels = [button.proto.label for button in at.get("download_button")]
-    assert labels == ["Equations as LaTeX", "Download the PDF", "Julia script"]
+    assert labels == ["Equations as LaTeX", "Download the PDF", "Setup as JSON", "Julia script"]
     # Another setup has no PDF yet
     choose(at, "east", "outflow")
     assert at.button(key="make_pdf")
-    assert len(at.get("download_button")) == 2
+    assert len(at.get("download_button")) == 3
 
 
 def test_a_link_opens_the_page_at_its_setup():
