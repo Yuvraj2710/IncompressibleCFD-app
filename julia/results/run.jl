@@ -2,7 +2,9 @@
 #   julia --project=julia julia/results/run.jl fast        the fast scripts
 #   julia --project=julia julia/results/run.jl slow        the slow ones, by hand
 #   julia --project=julia julia/results/run.jl fast/x.jl   one script
+# Several runs may go at once, each with its own scripts.
 include(joinpath(@__DIR__, "common.jl"))
+using FileWatching.Pidfile: mkpidlock
 
 function record(script)
     out = mktempdir()
@@ -10,6 +12,14 @@ function record(script)
     t = @elapsed run_script(script, out)
     written = readdir(out)
     isempty(written) && error("$script wrote no result")
+    # Runs of other scripts may finish at the same time: one updates the manifest at a time
+    mkpidlock(joinpath(DATA, ".manifest.lock")) do
+        save(script, out, written)
+    end
+    println(rpad(script, 28), join(written, ", "), " in ", round(t, digits = 1), " s")
+end
+
+function save(script, out, written)
     path = joinpath(DATA, MANIFEST)
     manifest = isfile(path) ? TOML.parsefile(path) : Dict{String, Any}()
     for (file, entry) in collect(manifest)               # the script's results from an earlier run
@@ -24,7 +34,6 @@ function record(script)
                               "package_version" => package_version())
     end
     open(io -> TOML.print(io, manifest; sorted = true), path, "w")
-    println(rpad(script, 28), join(written, ", "), " in ", round(t, digits = 1), " s")
 end
 
 mkpath(DATA)
