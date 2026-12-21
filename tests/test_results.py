@@ -19,6 +19,8 @@ APP = Path(__file__).resolve().parent.parent
 DATA = APP / "data"
 RESULTS = APP / "julia" / "results"
 MANIFEST = tomllib.loads((DATA / "manifest.toml").read_text())
+#: The columns that hold names rather than numbers.
+TEXT = {"solution", "source", "quantity", "series"}
 
 
 def scripts(speed):
@@ -63,10 +65,12 @@ def test_each_result_is_a_table_of_numbers_with_a_header_and_comments(name):
     header, found = rows(path)
     assert found and all(len(row) == len(header) for row in found)
     assert all(re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", column) for column in header)
-    for row in found:
-        numbers = row[1:] if header[0] == "solution" else row
-        for cell in numbers:
-            float(cell)          # a number, or NaN where a reference gives none
+    for column, cells in zip(header, zip(*found)):
+        if column in TEXT:
+            assert all(cell and cell == cell.strip() for cell in cells)
+        else:
+            for cell in cells:
+                float(cell)      # a number, or NaN where a reference gives none
 
 
 @pytest.mark.parametrize("name, source", [
