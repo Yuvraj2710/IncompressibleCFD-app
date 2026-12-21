@@ -1,0 +1,68 @@
+# de Vahl Davis (1983), Int. J. Numer. Methods Fluids 3, 249-264, Table V; Hortmann, Perić &
+# Scheuerer (1990), Int. J. Numer. Methods Fluids 11, 189-207; Le Quéré (1991), Comput. Fluids 20,
+# 29-41; as the package's example quotes them
+Ra,source,quantity,value
+1000.0,de Vahl Davis (1983),psi_mid,1.174
+1000.0,de Vahl Davis (1983),u_max,3.649
+1000.0,de Vahl Davis (1983),u_max_y,0.813
+1000.0,de Vahl Davis (1983),v_max,3.697
+1000.0,de Vahl Davis (1983),v_max_x,0.178
+1000.0,de Vahl Davis (1983),Nu,1.118
+1000.0,de Vahl Davis (1983),Nu_max,1.505
+1000.0,de Vahl Davis (1983),Nu_max_y,0.092
+10000.0,de Vahl Davis (1983),psi_mid,5.071
+10000.0,de Vahl Davis (1983),u_max,16.178
+10000.0,de Vahl Davis (1983),u_max_y,0.823
+10000.0,de Vahl Davis (1983),v_max,19.617
+10000.0,de Vahl Davis (1983),v_max_x,0.119
+10000.0,de Vahl Davis (1983),Nu,2.243
+10000.0,de Vahl Davis (1983),Nu_max,3.528
+10000.0,de Vahl Davis (1983),Nu_max_y,0.143
+100000.0,de Vahl Davis (1983),psi_mid,9.111
+100000.0,de Vahl Davis (1983),psi_max,9.612
+100000.0,de Vahl Davis (1983),psi_max_x,0.285
+100000.0,de Vahl Davis (1983),psi_max_y,0.601
+100000.0,de Vahl Davis (1983),u_max,34.73
+100000.0,de Vahl Davis (1983),u_max_y,0.855
+100000.0,de Vahl Davis (1983),v_max,68.59
+100000.0,de Vahl Davis (1983),v_max_x,0.066
+100000.0,de Vahl Davis (1983),Nu,4.519
+100000.0,de Vahl Davis (1983),Nu_max,7.717
+100000.0,de Vahl Davis (1983),Nu_max_y,0.081
+1.0e6,de Vahl Davis (1983),psi_mid,16.32
+1.0e6,de Vahl Davis (1983),psi_max,16.75
+1.0e6,de Vahl Davis (1983),psi_max_x,0.151
+1.0e6,de Vahl Davis (1983),psi_max_y,0.547
+1.0e6,de Vahl Davis (1983),u_max,64.63
+1.0e6,de Vahl Davis (1983),u_max_y,0.85
+1.0e6,de Vahl Davis (1983),v_max,219.36
+1.0e6,de Vahl Davis (1983),v_max_x,0.0379
+1.0e6,de Vahl Davis (1983),Nu,8.8
+1.0e6,de Vahl Davis (1983),Nu_max,17.925
+1.0e6,de Vahl Davis (1983),Nu_max_y,0.0378
+10000.0,Hortmann et al. (1990),u_max,16.1802
+10000.0,Hortmann et al. (1990),u_max_y,0.8265
+10000.0,Hortmann et al. (1990),v_max,19.6295
+10000.0,Hortmann et al. (1990),v_max_x,0.1193
+10000.0,Hortmann et al. (1990),Nu,2.2448
+10000.0,Hortmann et al. (1990),Nu_max,3.5309
+10000.0,Hortmann et al. (1990),Nu_max_y,0.1469
+100000.0,Hortmann et al. (1990),u_max,34.7399
+100000.0,Hortmann et al. (1990),u_max_y,0.8558
+100000.0,Hortmann et al. (1990),v_max,68.6396
+100000.0,Hortmann et al. (1990),v_max_x,0.0657
+100000.0,Hortmann et al. (1990),Nu,4.5216
+100000.0,Hortmann et al. (1990),Nu_max,7.7201
+100000.0,Hortmann et al. (1990),Nu_max_y,0.082
+1.0e6,Hortmann et al. (1990),u_max,64.8367
+1.0e6,Hortmann et al. (1990),u_max_y,0.8505
+1.0e6,Hortmann et al. (1990),v_max,220.461
+1.0e6,Hortmann et al. (1990),v_max_x,0.039
+1.0e6,Hortmann et al. (1990),Nu,8.8251
+1.0e6,Hortmann et al. (1990),Nu_max,17.536
+1.0e6,Hortmann et al. (1990),Nu_max_y,0.0392
+1.0e6,Le Quéré (1991),psi_mid,16.386
+1.0e6,Le Quéré (1991),psi_max,16.811
+1.0e6,Le Quéré (1991),psi_max_x,0.15
+1.0e6,Le Quéré (1991),psi_max_y,0.547
+1.0e6,Le Quéré (1991),Nu,8.825

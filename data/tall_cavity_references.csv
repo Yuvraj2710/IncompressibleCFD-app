@@ -1,0 +1,11 @@
+# Christon, Gresho & Sutton (2002), Int. J. Numer. Methods Fluids 40, 953-980: Xin & Le Quéré's
+# Chebyshev solution (Table III, No. 31; period 3.4115) and the workshop's averages (Table IV)
+quantity,source,mean,amplitude
+u1,Xin & Le Quéré,0.056356,0.054828
+theta1,Xin & Le Quéré,0.26548,0.04274
+Nu,Xin & Le Quéré,4.57946,0.0071
+dP14,Xin & Le Quéré,0.00185,0.02038
+psi1,workshop,-0.07249,0.007864
+omega1,workshop,-2.2845,1.2325
+u_hat,workshop,0.2397,4.093e-5
+omega_hat,workshop,2.9998,0.003488

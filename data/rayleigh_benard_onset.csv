@@ -1,0 +1,11 @@
+# The critical Rayleigh number of a layer between rigid plates, one critical wavelength 2pi/3.117
+# long: MAC2 on 2N x N cells and the DGSEM on 2 x 1 elements of degree p. Linear theory: 1707.762
+# (Chandrasekhar 1961, section 15)
+solution,Ra_c
+MAC2 N=16,1674.041575
+MAC2 N=32,1699.054743
+MAC2 N=64,1705.56706
+DGSEM 2x1 p=5,1707.519921
+DGSEM 2x1 p=6,1707.753755
+DGSEM 2x1 p=7,1707.762873
+DGSEM 2x1 p=8,1707.761766
