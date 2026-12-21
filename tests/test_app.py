@@ -19,6 +19,7 @@ APP = Path(__file__).resolve().parent.parent
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
 
+import api
 import julia_script as js
 import model_equations as me
 import validation as va
@@ -266,6 +267,64 @@ def test_the_navigation_puts_verification_with_the_package():
     source = (APP / "streamlit_app.py").read_text()
     assert source.index('"equations_page.py"') < source.index('"verification_page.py"')
     assert source.index('"verification_page.py"') < source.index('"Validation gallery"')
+
+
+# ── the API reference ────────────────────────────────────────────────────────
+
+def api_page(**query):
+    at = start()
+    for key, value in query.items():
+        at.query_params[key] = value
+    return at.switch_page("api_page.py").run()
+
+
+def test_the_api_reference_lists_every_exported_name():
+    at = api_page()
+    assert not at.exception
+    assert at.title[0].value == "API reference"
+    labels = [expander.label for expander in at.main.expander]
+    assert labels == [f"`{e['name']}` · {e['kind']}" for e in api.load()["names"]]
+
+
+def test_the_search_narrows_the_list():
+    at = api_page()
+    at.text_input(key="api_search").input("papanastasiou").run()
+    assert [expander.label for expander in at.main.expander] == ["`Bingham` · type"]
+    at.multiselect(key="api_kinds").select("function").run()
+    assert not at.main.expander
+
+
+def test_a_name_in_the_address_opens_its_entry():
+    at = api_page(name="MAC2")
+    assert [header.value for header in at.main.header] == ["MAC2"]
+    assert any("cells along x" in str(frame.value.values) for frame in at.main.dataframe)
+    at.button[0].click().run()
+    assert not at.main.header and "name" not in at.query_params
+
+
+def test_a_name_the_package_does_not_export_is_reported():
+    at = api_page(name="NoSuchName")
+    assert not at.exception and "exports no name" in at.warning[0].value
+
+
+def test_each_link_of_the_symbol_table_opens_its_entry():
+    names = {api.name_of(r) for r in (APP / "julia" / "references.txt").read_text().split()}
+    names.discard(None)
+    table = "\n".join(me.symbol_table(o, link=api.link) for o in [me.Options()])
+    for address in re.findall(r"\]\((api-reference\?name=[^)]+)\)", table):
+        query = parse_qs(urlsplit(address).query)
+        at = api_page(name=query["name"][0])
+        assert [header.value for header in at.main.header] == query["name"]
+    for name in sorted(names):
+        at = api_page(name=name)
+        assert not at.exception and [header.value for header in at.main.header] == [name]
+
+
+def test_the_navigation_puts_the_api_reference_with_the_package():
+    source = (APP / "streamlit_app.py").read_text()
+    assert source.index('"equations_page.py"') < source.index('"api_page.py"')
+    assert source.index('"api_page.py"') < source.index('"Validation gallery"')
+    assert f'url_path="{api.PAGE}"' in source
 
 # ── the model equations page ─────────────────────────────────────────────────
 
@@ -524,7 +583,7 @@ def test_the_page_comes_in_tabs_with_the_downloads_above_them():
     assert [latex.value for latex in equations_tab.latex] == shown
     table = next(markdown.value for markdown in symbols_tab.markdown
                  if markdown.value.startswith("|"))
-    assert table == me.symbol_table(me.Options())
+    assert table == me.symbol_table(me.Options(), link=api.link)
     assert [code.value for code in script_tab.code] == [js.script(me.Options()).rstrip("\n")]
     # The downloads come before the tabs, so they show without scrolling
     assert not any(tab.get("download_button") for tab in at.tabs)

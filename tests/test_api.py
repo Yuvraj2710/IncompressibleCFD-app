@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+import api
+
 APP = Path(__file__).resolve().parent.parent
 API = json.loads((APP / "data" / "api.json").read_text())
 ENTRIES = {entry["name"]: entry for entry in API["names"]}
@@ -70,3 +72,33 @@ def test_each_reference_of_the_model_equations_has_its_entry(reference):
         if name == "IncompressibleCFD":                 # a function the package does not export
             return
         assert field in [f["name"] for f in ENTRIES[name]["fields"]]
+
+
+# ── the reading of it (api.py) ───────────────────────────────────────────────
+
+
+def test_api_reads_every_entry_by_name():
+    assert api.entries() == ENTRIES
+    assert api.load()["version"] == API["version"]
+
+
+def test_the_search_matches_every_word_and_puts_names_first():
+    assert len(api.search()) == len(ENTRIES)
+    found = [entry["name"] for entry in api.search("mac2")]
+    assert found[0] == "MAC2" and all("mac2" in json.dumps(ENTRIES[n]).lower() for n in found)
+    assert [entry["name"] for entry in api.search("bingham papanastasiou")] == ["Bingham"]
+    assert api.search("no such word anywhere") == []
+    kinds = {entry["kind"] for entry in api.search(kinds=("abstract type",))}
+    assert kinds == {"abstract type"}
+
+
+@pytest.mark.parametrize("reference, address", [
+    ("Bingham:yield_stress", "api-reference?name=Bingham"), ("Blend.γ", "api-reference?name=Blend"),
+    ("IncompressibleCFD.viscosity", None), ("NoSuchName:x", None)])
+def test_a_reference_links_to_the_entry_of_its_exported_name(reference, address):
+    assert api.link(reference) == address
+
+
+def test_plain_text_escapes_markdown_but_keeps_code():
+    assert api.plain("a_b *c* $x$ `ramp_time`") == r"a\_b \*c\* \$x\$ `ramp_time`"
+    assert api.plain("[0, Lx] x [0, Ly]") == r"\[0, Lx\] x \[0, Ly\]"

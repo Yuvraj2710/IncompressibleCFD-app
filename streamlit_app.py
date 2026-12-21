@@ -45,6 +45,8 @@ page = st.navigation({
                 default=True),
         st.Page("equations_page.py", title="Model equations", icon=":material/function:",
                 url_path="model-equations"),
+        st.Page("api_page.py", title="API reference", icon=":material/menu_book:",
+                url_path="api-reference"),
         st.Page("verification_page.py", title="Verification", icon=":material/verified:",
                 url_path="verification"),
     ],

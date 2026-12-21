@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 
 import streamlit as st
 
+import api
 import julia_script as js
 import model_equations as me
 
@@ -259,8 +260,8 @@ with equations_tab:
 
 with symbols_tab:
     st.caption("Each symbol of the equations, with the Julia keyword, field or method that "
-               "sets it.")
-    st.markdown(me.symbol_table(options))
+               "sets it; each exported name opens its entry in the API reference.")
+    st.markdown(me.symbol_table(options, link=api.link))
 
 with script_tab:
     st.caption("The setup as IncompressibleCFD.jl builds and runs it. The values are examples "
