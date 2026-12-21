@@ -161,12 +161,12 @@
         {
           "signature": "Buoyancy(expansion, gravity, reference)",
           "keywords": [],
-          "doc": "β"
+          "doc": ""
         },
         {
           "signature": "Buoyancy(expansion::Float64, gravity::Tuple{Float64, Float64}, reference::Float64)",
           "keywords": [],
-          "doc": "β"
+          "doc": ""
         }
       ]
     },
@@ -371,7 +371,7 @@
         {
           "signature": "DGSEM(Kx, Ky, p, ξ, w, D)",
           "keywords": [],
-          "doc": "elements along x"
+          "doc": ""
         },
         {
           "signature": "DGSEM(Kx::Int64, Ky::Int64, p::Int64)",
@@ -381,7 +381,7 @@
         {
           "signature": "DGSEM(Kx::Int64, Ky::Int64, p::Int64, ξ::Vector{Float64}, w::Vector{Float64}, D::Matrix{Float64})",
           "keywords": [],
-          "doc": "elements along x"
+          "doc": ""
         }
       ]
     },
@@ -830,7 +830,7 @@
         {
           "signature": "MAC2(Nx::Int64, Ny::Int64, scheme::S, scalar_scheme::T, psolver::Symbol, x::X, y::Y)",
           "keywords": [],
-          "doc": "cells along x"
+          "doc": ""
         },
         {
           "signature": "MAC2(Nx::Int64, Ny::Int64; scheme, scalar_scheme, psolver, x, y)",
@@ -1416,7 +1416,7 @@
         {
           "signature": "Scalar(diffusivity::Float64, bcs::B, source::S, initial::I, exact::E, buoyancy::G)",
           "keywords": [],
-          "doc": "κ"
+          "doc": ""
         }
       ]
     },
