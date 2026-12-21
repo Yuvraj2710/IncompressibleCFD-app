@@ -16,10 +16,11 @@ APP_REPOSITORY = "https://github.com/Yuvraj2710/IncompressibleCFD-app"
 TEAL, ORANGE, GREY = "#1a9aa1", "#e07b39", "#8a9a9c"
 
 
-def described(chart, summary: str, table: pd.DataFrame) -> None:
+def described(chart, summary: str, table: pd.DataFrame, width: int | None = None) -> None:
     """A chart with what it shows in words, for those who cannot see it: its summary as
-    the description a screen reader reads and as a caption, and its data as a table."""
-    st.altair_chart(chart.properties(description=summary), width="stretch")
+    the description a screen reader reads and as a caption, and its data as a table. The
+    chart fills the width unless given one in pixels, as a map keeps its own shape."""
+    st.altair_chart(chart.properties(description=summary), width=width or "stretch")
     st.caption(summary)
     with st.expander("Show the data", icon=":material/table:"):
         st.dataframe(table, hide_index=True, width="stretch")
