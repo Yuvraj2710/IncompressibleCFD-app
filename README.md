@@ -18,8 +18,10 @@ browser makes, or as the Julia script that runs the setup, and saves the setup a
 file that it opens again. The **Lid-driven cavity** page of the validation gallery sets
 the package's centreline profiles against Ghia, Ghia & Shin (1982) at Re = 100 and
 Botella & Peyret (1998) at Re = 1000, with their errors in L∞ and the order at which they
-fall. The solver is Julia, which does not run in the browser: the gallery shows results
-worked out beforehand (see Precomputed results).
+fall. The **Backward-facing step** page sets the eddies of Gartling's (1990) step at Re =
+800, on MAC2 and the DGSEM, against his and three independent studies, and its profiles
+against Erturk (2008). The solver is Julia, which does not run in the browser: the
+gallery shows results worked out beforehand (see Precomputed results).
 
 ## Running it locally
 
