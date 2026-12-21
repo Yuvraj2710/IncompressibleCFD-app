@@ -35,7 +35,9 @@ Sutton (2002). The **Non-Newtonian fluids** page sets the cavity filled with a B
 against Syrakos, Georgiou & Alexandrou (2013, 2014), and with power-law fluids against
 Neofytou (2005) and Li et al. (2014), with the errors in L∞. The solver is Julia, which
 does not run in the browser: the gallery shows results worked out beforehand (see
-Precomputed results).
+Precomputed results). Where the app runs locally, the **Run a simulation** page runs the
+setup of the model equations page with the package, on a coarse grid, through juliacall,
+and sets the cavity's centreline profiles against their references; the site leaves it out.
 
 ## Running it locally
 
@@ -46,6 +48,18 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/streamlit run streamlit_app.py --server.address localhost
 ```
+
+The **Run a simulation** page needs juliacall, which runs Julia from Python:
+`requirements-local.txt` adds it to `requirements.txt`.
+
+```sh
+.venv/bin/pip install -r requirements-local.txt
+```
+
+The first run installs the package at its master branch into juliacall's own Julia
+environment, `.venv/julia_env`, which takes a few minutes. Where juliaup is installed,
+juliacall runs the newest Julia release, which it adds through juliaup; elsewhere it runs
+the Julia on the PATH, or one it installs itself.
 
 ## Tests
 
@@ -63,7 +77,8 @@ static build, `test_theme.py` checks the contrast of the theme's colours,
 results, and `test_validation.py` how the gallery reads them, scoring the profiles again
 to find the errors Julia wrote and checking each benchmark's results, and the orders of
 the verification, against the package's findings; `test_api.py` checks the dump of the
-package's API and how the API reference reads and searches it. CI sends the coverage to Codecov, which checks each pull request: the
+package's API and how the API reference reads and searches it; and `test_live_run.py`
+runs a coarse cavity in Julia, and the run page with it, where juliacall is installed. CI sends the coverage to Codecov, which checks each pull request: the
 coverage of the whole app may not fall by more than 1%, and 90% of the lines a pull
 request adds or changes have to be covered (`codecov.yml`).
 
