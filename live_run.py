@@ -49,7 +49,39 @@ EXIT_WAIT = 10
 #: centre. The DGSEM's polynomials are taken at the centres of equal cells, twice as many
 #: along each direction as the pressure's nodes; Π takes the pressure to the velocity's
 #: nodes first, as point_value needs.
+#:
+#: A run's history is the residual after each of its steps from the second, as simulate's
+#: own loop works it out (driver.jl): the largest change over the step of the first
+#: velocity component and of each scalar, over the step's length. The script's module has a
+#: simulate of its own, which records it with the package's callback, and calls the
+#: script's own callback too, if it gives one. A script's last run is the one recorded, with
+#: the tolerance it was given, if the script gave one and no end time.
 _RUN = """
+function app_recorder(history::Ref{Any})
+    function simulate(args...; callback = nothing, kwargs...)
+        steps, residuals = Int[], Float64[]
+        old, before = Ref{Any}(nothing), Ref(0.0)
+        function recording(st, t, it)
+            now = (first(IncompressibleCFD.velocity(st)),
+                   values(IncompressibleCFD.scalar_fields(st))...)
+            if old[] === nothing
+                old[] = map(copy, now)
+            else
+                push!(steps, it)
+                push!(residuals, maximum(maximum(abs(a - b) for (a, b) in zip(f, o))
+                                         for (f, o) in zip(now, old[])) / (t - before[]))
+                foreach(copyto!, old[], now)
+            end
+            before[] = t
+            callback === nothing || callback(st, t, it)
+        end
+        s = IncompressibleCFD.simulate(args...; callback = recording, kwargs...)
+        tol = get(kwargs, :tend, nothing) === nothing ? get(kwargs, :tol, nothing) : nothing
+        history[] = (; steps, residuals, tol)
+        return s
+    end
+end
+
 function app_fields(st::IncompressibleCFD.Fields)
     g = st.grid
     I, J = 1:g.Nx, 1:g.Ny
@@ -77,6 +109,8 @@ app_fields(st) = nothing
 
 function app_run(code::String)
     m = Module(:Script)
+    history = Ref{Any}(nothing)
+    Core.eval(m, :(const simulate = $(app_recorder(history))))
     failure = nothing
     seconds, printed = mktemp() do path, io
         seconds = @elapsed try
@@ -98,7 +132,8 @@ function app_run(code::String)
         return (; failure, steps = s.iters, t = s.t, residual = s.residual,
                 divergence = s.divmax, seconds, printed, cavity, yu = collect(Float64, s.yu),
                 u_cl = collect(Float64, s.u_cl), xv = collect(Float64, s.xv),
-                v_cl = collect(Float64, s.v_cl), fields = app_fields(s.state))
+                v_cl = collect(Float64, s.v_cl), fields = app_fields(s.state),
+                history = history[])
     catch error
         return (; failure = "The script's s is no run of simulate: " * sprint(showerror, error),
                 printed)
@@ -124,13 +159,23 @@ class Fields:
 
 
 @dataclass
+class History:
+    """A run's history: the residual after each of its steps from the second, as simulate
+    works it out, and the tolerance a run to a steady state was given, if the script gave
+    one."""
+    steps: np.ndarray
+    residuals: np.ndarray
+    tol: float | None
+
+
+@dataclass
 class Result:
     """What a run gives back: its steps, the time it reached, the residual it stopped at and
     its largest divergence; its wall time, which on the first run includes compiling the
     package's methods; what it printed; the Reynolds number of the references' cavity, if it
     ran that; its velocity's centrelines, u at heights y along the vertical one and v at
-    abscissae x along the horizontal one; and its fields, unless its discretization is one
-    whose state the app does not read."""
+    abscissae x along the horizontal one; its fields, unless its discretization is one
+    whose state the app does not read; and its history, if the script ran simulate."""
     steps: int
     t: float
     residual: float
@@ -143,6 +188,7 @@ class Result:
     x: list[float]
     v: list[float]
     fields: Fields | None = None
+    history: History | None = None
 
 
 class RunError(Exception):
@@ -240,12 +286,19 @@ def _fields(fields) -> Fields | None:
                    for name, values in zip(fields.names, fields.scalars)})
 
 
+def _history(history) -> History | None:
+    if history is None:
+        return None
+    return History(np.array(history.steps, dtype=int), np.array(history.residuals, dtype=float),
+                   None if history.tol is None else float(history.tol))
+
+
 def _read(run) -> Result | RunError:
     if run.failure is not None:
         return RunError(run.failure, run.printed)
     return Result(run.steps, run.t, run.residual, run.divergence, run.seconds, run.printed,
                   run.cavity, list(run.yu), list(run.u_cl), list(run.xv), list(run.v_cl),
-                  _fields(run.fields))
+                  _fields(run.fields), _history(run.history))
 
 
 def _run(script: str) -> Result:

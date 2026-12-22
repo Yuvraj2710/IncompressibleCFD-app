@@ -96,10 +96,11 @@ def answering(monkeypatch, answer=None, error=None):
     monkeypatch.setattr(live_run, "_runner", lambda: SimpleNamespace(_jl_call_nogil=app_run))
 
 
-def an_answer(fields=None) -> Answer:
+def an_answer(fields=None, history=None) -> Answer:
     return Answer(failure=None, steps=274, t=22.25, residual=9.8e-7, divergence=8.9e-16,
                   seconds=3.2, printed="steps: 274\n", cavity=100.0, yu=(0.25, 0.75),
-                  u_cl=(-0.2, 0.3), xv=(0.25, 0.75), v_cl=(0.1, -0.1), fields=fields)
+                  u_cl=(-0.2, 0.3), xv=(0.25, 0.75), v_cl=(0.1, -0.1), fields=fields,
+                  history=history)
 
 
 def test_a_run_reads_julia_s_answer_into_python_s_values(monkeypatch):
@@ -123,6 +124,20 @@ def test_a_run_reads_julia_s_answer_into_python_s_values(monkeypatch):
 def test_a_run_of_a_state_the_app_does_not_read_has_no_fields(monkeypatch):
     answering(monkeypatch, an_answer(fields=None))
     assert live_run.run("the script").fields is None
+
+
+@pytest.mark.parametrize("tol", [1e-6, None])
+def test_a_run_reads_its_history(monkeypatch, tol):
+    answering(monkeypatch, an_answer(history=Answer(steps=(2, 3), residuals=(0.5, 0.25),
+                                                    tol=tol)))
+    history = live_run.run("the script").history
+    assert history.steps.tolist() == [2, 3] and history.residuals.tolist() == [0.5, 0.25]
+    assert history.steps.dtype == int and history.tol == tol
+
+
+def test_a_run_without_simulate_has_no_history(monkeypatch):
+    answering(monkeypatch, an_answer(history=None))
+    assert live_run.run("the script").history is None
 
 
 def test_a_run_julia_stopped_raises_its_message_and_what_it_printed(monkeypatch):
@@ -280,6 +295,47 @@ st.C.c .= [x^3 - y for x in m.x.x, y in m.y.x]
     assert np.allclose(fields.p, x * y - 3 * y**2, atol=1e-12)
     assert np.allclose(fields.scalars["c"], x**3 - y, atol=1e-12)
     assert not fields.solid.any() and fields.sampled
+
+
+@julia
+def test_a_run_s_history_ends_at_the_residual_it_stopped_at():
+    run = live_run.run(js.script(me.Options(), cells=16))
+    history = run.history
+    assert history.steps.tolist() == list(range(2, run.steps + 1))
+    assert (history.residuals > 0).all()
+    assert history.residuals[-1] == pytest.approx(run.residual, rel=1e-10)
+    assert history.tol == float(js.TOLERANCE)
+    assert history.residuals[-2] > history.tol >= history.residuals[-1]
+
+
+@julia
+def test_the_script_s_own_callback_runs_and_its_last_run_is_the_one_recorded():
+    run = live_run.run("""using IncompressibleCFD
+seen = Int[]
+first = simulate(LidDrivenCavity(Re = 10.0), MAC2(8), RK3CN(); dt = 0.01, tend = 0.05)
+s = simulate(LidDrivenCavity(Re = 10.0), MAC2(8), RK3CN(); dt = 0.01, tend = 0.1,
+             callback = (state, t, it) -> push!(seen, it))
+print(seen)
+""")
+    assert run.printed == str(list(range(1, 11)))
+    assert run.steps == 10
+    assert run.history.steps.tolist() == list(range(2, 11))
+    assert run.history.residuals[-1] == pytest.approx(run.residual, rel=1e-10)
+    assert run.history.tol is None
+
+
+@julia
+def test_a_run_s_history_takes_its_scalars_in():
+    # The lid at rest: only the scalar, warm on the west wall, changes
+    run = live_run.run("""using IncompressibleCFD
+c = Scalar(diffusivity = 0.01, bcs = (west = Dirichlet(1.0), east = Dirichlet(0.0),
+                                      south = Neumann(), north = Neumann()))
+pb = WithScalars(LidDrivenCavity(Re = 100.0, ulid = 0.0), (; c))
+s = simulate(pb, MAC2(8), RK3CN(); dt = 0.01, tend = 0.1)
+""")
+    assert (run.history.residuals > 0).all()
+    assert run.history.residuals[-1] == pytest.approx(run.residual, rel=1e-10)
+    assert np.abs(run.fields.u).max() == 0
 
 
 @julia
