@@ -1099,7 +1099,7 @@ def _convection(o: Options) -> Section:
         Symbol(r"\Delta x, \Delta y", "widths of the control volume"),
         Symbol("J_e, J_w, J_n, J_s", "fluxes through its east, west, north and south sides"),
         Symbol(r"\bar{u}_f", "velocity normal to side $f$, the mean of the faces either side"),
-        Symbol(r"\hat{\theta}_f", "value of $\theta$ on side $f$, from the convection scheme",
+        Symbol(r"\hat{\theta}_f", r"value of $\theta$ on side $f$, from the convection scheme",
                "MAC2:scheme"),
     ]
     scheme = o.convection

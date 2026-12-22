@@ -1473,9 +1473,13 @@ def test_the_assumptions_follow_the_sides():
 
 # ── the LaTeX download ───────────────────────────────────────────────────────
 
-def test_the_latex_is_ascii_but_for_a_dash_an_ellipsis_and_the_e_of_benard():
+def test_the_latex_is_printable_ascii_but_for_a_dash_an_ellipsis_and_the_e_of_benard():
     for options in covering():
-        assert set(me.latex_document(options)) - set(map(chr, range(128))) <= set("–…é")
+        document = me.latex_document(options)
+        assert set(document) - set(map(chr, range(128))) <= set("–…é")
+        # No control character but the newlines that end lines: a backslash that Python
+        # reads as an escape leaves one, as "$\theta$" would rather than "$\\theta$"
+        assert not re.search(r"[\x00-\x09\x0b-\x1f\x7f]", document)
 
 
 def test_the_latex_numbers_each_equation_as_the_page_does():
