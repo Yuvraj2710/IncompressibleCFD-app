@@ -11,6 +11,12 @@ release notes.
 
 ## [Unreleased]
 
+### Added
+
+- The run page maps a run's fields: its speed, with arrows along the velocity, its pressure
+  and each scalar, on the run's cells, or on equal cells at whose centres the DGSEM's
+  polynomials are taken.
+
 ### Changed
 
 - The API reference lists the names the package's k-ε models add, `KEpsilon`,

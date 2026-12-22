@@ -6,19 +6,85 @@ the browser, where Julia does not, leaves this page out.
 import zlib
 from urllib.parse import urlencode
 
+import altair as alt
+import numpy as np
 import streamlit as st
 
 import julia_script as js
 import live_run
 import model_equations as me
 import validation as va
-from charts import profile
+from charts import (MAP_ARROWS, MAP_BLOCKS, ORANGE, PAPER, TEAL, blocks, field_map, on_blocks,
+                    profile)
 
 #: The cells along each direction to choose from: even, as MAC2 needs, and few, so that a
 #: run takes seconds.
 CELLS = (8, 16, 24, 32, 48, 64)
 #: The Reynolds numbers of the cavity with references (validation.cavity_profiles).
 REFERENCES = (100, 1000)
+
+
+def extreme_at(frame, column: str, largest: bool = True) -> str:
+    """Where a map's blocks reach the largest, or least, value of a column."""
+    row = frame.loc[frame[column].idxmax() if largest else frame[column].idxmin()]
+    return f"({row['x']:.2f}, {row['y']:.2f})"
+
+
+def maps(fields: live_run.Fields) -> None:
+    """A run's fields as maps: its speed, with arrows along its velocity, its pressure and
+    each scalar."""
+    x, y, solid = fields.x, fields.y, fields.solid
+    along_x, along_y = blocks(x, MAP_BLOCKS), blocks(y, MAP_BLOCKS)
+    nx, ny = len(x) - 1, len(y) - 1
+    where = (f"at the centres of {nx} × {ny} equal cells, from the DGSEM's polynomials"
+             if fields.sampled else f"on the run's {nx} × {ny} cells")
+    kx, ky = (int(np.diff(starts, append=n).max()) for starts, n in ((along_x, nx), (along_y, ny)))
+    if kx * ky > 1:
+        where += f", averaged over blocks of {kx} × {ky} of them"
+    blank = " Blank where the cells are solid." if solid.any() else ""
+
+    def frame(values):
+        return on_blocks(x, y, solid, values, along_x, along_y)
+
+    speed = frame({"speed": np.hypot(fields.u, fields.v), "u": fields.u, "v": fields.v})
+    top = speed["speed"].max()
+    longer = max(x[-1], y[-1])
+    arrows = on_blocks(x, y, solid, {"u": fields.u, "v": fields.v},
+                       blocks(x, max(1, round(MAP_ARROWS * x[-1] / longer))),
+                       blocks(y, max(1, round(MAP_ARROWS * y[-1] / longer))))
+    arrows = arrows[np.hypot(arrows["u"], arrows["v"]) > 1e-9 * top]
+    areas = np.outer(np.diff(x), np.diff(y)) * ~solid
+    pressure = frame({"p": fields.p - (fields.p * areas).sum() / areas.sum()})
+    bound = np.abs(pressure["p"]).max()
+    left, right = st.columns(2)
+    with left:
+        field_map(speed, alt.Color("speed:Q", title="|u|",
+                                   scale=alt.Scale(domain=[0, top or 1], range=[PAPER, TEAL])),
+                  "The speed and direction of the flow",
+                  f"The speed |u| {where}: up to {top:.3g}, at {extreme_at(speed, 'speed')}. "
+                  f"Arrows of equal length point along the velocity, on {len(arrows)} "
+                  f"blocks.{blank}",
+                  {"x": "x", "y": "y", "speed": "|u|", "u": "u", "v": "v"}, arrows)
+    with right:
+        field_map(pressure, alt.Color("p:Q", title="p", scale=alt.Scale(
+                      domain=[-(bound or 1), 0, bound or 1], range=[TEAL, PAPER, ORANGE])),
+                  "The pressure",
+                  f"The pressure p less its mean, as only its differences drive the flow, "
+                  f"{where}: from {pressure['p'].min():.3g}, at "
+                  f"{extreme_at(pressure, 'p', largest=False)}, to {pressure['p'].max():.3g}, at "
+                  f"{extreme_at(pressure, 'p')}.{blank}", {"x": "x", "y": "y", "p": "p"})
+    columns = st.columns(2) if fields.scalars else []
+    for column, (name, values) in zip(columns * len(fields.scalars), fields.scalars.items()):
+        scalar = frame({"value": values})
+        low, high = scalar["value"].min(), scalar["value"].max()
+        span = (f"{low:.3g} throughout" if low == high else
+                f"from {low:.3g}, at {extreme_at(scalar, 'value', largest=False)}, to {high:.3g}, "
+                f"at {extreme_at(scalar, 'value')}")
+        with column:
+            field_map(scalar, alt.Color("value:Q", title=name, scale=alt.Scale(
+                          domain=[low, high if high > low else low + 1], range=[PAPER, ORANGE])),
+                      f"The scalar {name}", f"The scalar {name} {where}: {span}.{blank}",
+                      {"x": "x", "y": "y", "value": name})
 
 
 def printed(text: str) -> None:
@@ -113,4 +179,7 @@ if "run" in st.session_state:
         if found:
             st.caption(f"The cavity of the **Lid-driven cavity** page at Re = {int(run.cavity)}, "
                        "whose reference is of the steady flow.")
+        if run.fields is not None:
+            st.markdown(f"**Its fields at t = {run.t:.4g}**")
+            maps(run.fields)
         printed(run.printed)
