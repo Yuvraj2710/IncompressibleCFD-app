@@ -18,6 +18,8 @@ release notes.
   polynomials are taken.
 - The run page charts a run's residual after each step, with the tolerance a run to a
   steady state stops below.
+- The run page runs a convergence study of the verification page on coarser grids, with a
+  time scheme to choose, and sets its errors and observed orders beside the page's.
 
 ### Changed
 
