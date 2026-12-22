@@ -11,21 +11,12 @@ import streamlit as st
 
 import validation as va
 from charts import described, provenance
+from validation import shown_error as error, shown_orders as listed
 
 REPOSITORY = "https://github.com/Yuvraj2710/IncompressibleCFD"
 VERIFICATION = f"{REPOSITORY}#verification"
 EXACT = f"{REPOSITORY}/tree/master/examples/exact_solutions"
 PALETTE = ["#1a9aa1", "#e07b39", "#5b6abf", "#8a9a9c", "#b5487a", "#3f8f4f", "#c49a2c"]
-
-
-def error(value: float) -> str:
-    return "–" if value != value else "0" if value == 0 else f"{value:.2e}"
-
-
-def listed(orders: list) -> str:
-    """Orders between successive sizes, a dash where an error is at rounding level."""
-    return "–" if all(order is None for order in orders) else ", ".join(
-        "–" if order is None else f"{order:.2f}" for order in orders)
 
 
 def loglog(frame: pd.DataFrame, x: str, y: str, curve: str, title: str, x_title: str,
@@ -73,8 +64,6 @@ for column, quantity in ((left, "velocity"), (right, "pressure")):
                f"The largest {quantity} error of the steady manufactured flow against n, the cells "
                "or elements across, on logarithmic axes, one line for each discretization and "
                "solution: the steeper the line, the higher the order.", height=560)
-EXPECTED = {"MAC2 central": "2", "MAC2 van Leer": "–", "MAC4": "4", "DGSEM p=2": "3",
-            "DGSEM p=3": "4", "DGSEM p=4": "5"}
 rows = []
 for solution, flow in studies:
     ns, eu = va.series(space, "n", "velocity", solution=solution, flow=flow)
@@ -82,7 +71,7 @@ for solution, flow in studies:
     rows.append({"Discretization": solution, "Solution": flow, "n": ", ".join(map(str, ns)),
                  "Velocity error, finest": error(eu[-1]), "Velocity orders": listed(va.observed(ns, eu)),
                  "Pressure error, finest": error(ep[-1]), "Pressure orders": listed(va.observed(ns, ep)),
-                 "Formal order": EXPECTED[solution]})
+                 "Formal order": va.SPACE_ORDERS[solution]})
 st.dataframe(pd.DataFrame(rows), hide_index=True)
 st.markdown(
     "MAC4 on 16 × 16 cells beats MAC2 on 64 × 64. Its pressure is fourth order because its "

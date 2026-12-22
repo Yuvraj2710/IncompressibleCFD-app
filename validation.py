@@ -226,6 +226,10 @@ SYRAKOS_NORMS = {"u": 5.555e-2, "v": 3.260e-2}
 
 #: Errors below this are rounding's, and their ratios no order.
 ROUNDING = 1e-11
+#: The formal order in space of each discretization of the studies of mms_space.csv: none
+#: for van Leer's limiter, which has no single one.
+SPACE_ORDERS = {"MAC2 central": "2", "MAC2 van Leer": "–", "MAC4": "4", "DGSEM p=2": "3",
+                "DGSEM p=3": "4", "DGSEM p=4": "5"}
 
 
 def series(table: Table, size: str, error: str, **match) -> tuple[list, list]:
@@ -233,6 +237,17 @@ def series(table: Table, size: str, error: str, **match) -> tuple[list, list]:
     the order run."""
     picked = rows(table, **match)
     return [row[size] for row in picked], [row[error] for row in picked]
+
+
+def shown_error(value: float) -> str:
+    """An error as the verification tables show it: a dash where it is missing."""
+    return "–" if value != value else "0" if value == 0 else f"{value:.2e}"
+
+
+def shown_orders(orders: list) -> str:
+    """Orders between successive sizes, a dash where an error is at rounding level."""
+    return "–" if all(order is None for order in orders) else ", ".join(
+        "–" if order is None else f"{order:.2f}" for order in orders)
 
 
 def observed(sizes: list, errors: list[float]) -> list[float | None]:
