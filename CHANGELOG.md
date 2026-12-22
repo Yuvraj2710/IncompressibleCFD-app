@@ -11,6 +11,12 @@ release notes.
 
 ## [Unreleased]
 
+### Changed
+
+- The API reference lists the names the package's k-ε model adds, `KEpsilon`,
+  `TurbulenceModel`, `TurbulentChannel`, `manufactured_turbulence` and `wall_shear_stress`:
+  74 names in all.
+
 ## [0.1.0] - 2026-12-21
 
 First release: the app of IncompressibleCFD.jl 0.6.0, which runs in the browser at
