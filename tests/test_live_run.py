@@ -1,8 +1,9 @@
 """Running a setup in Julia through juliacall, as the run page does where the app runs
 locally. The first tests run Python in place of Julia, in the thread Julia runs in. The
-others need juliacall (requirements-local.txt) and skip themselves without it, as in CI:
-the first of them starts Julia, and the first ever installs the package into juliacall's
-environment too, which takes minutes.
+others need juliacall (requirements-local.txt) and skip themselves without it, as in CI's
+Tests job; its Julia job installs juliacall and runs them. The first of them starts Julia,
+and the first ever installs the package into juliacall's environment too, which takes
+minutes.
 """
 
 import subprocess
