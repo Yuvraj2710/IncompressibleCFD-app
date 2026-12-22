@@ -27,6 +27,8 @@ release notes.
 - The run page runs two of the gallery's benchmarks, the differentially heated cavity and
   the backward-facing step, on grids no finer than the gallery's coarsest, by the calls of
   its scripts, and sets their quantities beside the gallery's and the references'.
+- A daily workflow writes the API dump and the fast results again where the package's
+  newest master has changed them, and opens a pull request with them, with CI run on it.
 
 ### Changed
 
