@@ -57,6 +57,8 @@ release notes.
 - A run takes the package's newest master, as the scripts and the API reference do: the
   first run after the app starts updates the package where juliacall's environment holds
   an older commit, on which a script that used a name added since failed.
+- The meaning of the convected value on side f, in the symbol table, names θ, which read
+  "heta" on the page, in the LaTeX and in the PDF.
 
 ## [0.1.0] - 2026-12-21
 
