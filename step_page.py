@@ -14,17 +14,11 @@ import streamlit as st
 
 import validation as va
 from charts import GREY, ORANGE, TEAL, described, profile, provenance
+from validation import STEP_CENTRES as CENTRES, STEP_POINTS as POINTS
 
 REPOSITORY = "https://github.com/Yuvraj2710/IncompressibleCFD"
 EXAMPLE = f"{REPOSITORY}/tree/master/examples/backward_facing_step"
 
-#: The eddies' points, which the tables and the chart name.
-POINTS = {"x1": "x₁, lower reattachment", "x2": "x₂, upper separation",
-          "x3": "x₃, upper reattachment"}
-#: The columns of the eddies' centres.
-CENTRES = {"psi_lower": "ψ lower", "x_lower": "x lower", "y_lower": "y lower",
-           "omega_lower": "ω lower", "psi_upper": "ψ upper", "x_upper": "x upper",
-           "y_upper": "y upper", "omega_upper": "ω upper"}
 STATIONS = (3, 7, 15)
 
 

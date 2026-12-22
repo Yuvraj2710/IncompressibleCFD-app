@@ -138,6 +138,15 @@ def test_the_best_reference_is_the_most_accurate_source_that_gives_one():
     assert va.best_reference(references, 1e3, "no such quantity") is None
 
 
+def test_the_convection_tables_show_values_positions_and_differences_to_their_digits():
+    assert va.shown_value(1.1199427777) == "1.11994"
+    assert va.shown_value(0.09234567, "Nu_max_y") == "0.0923"
+    assert va.shown_value(None) == va.shown_value(float("nan")) == "–"
+    assert (va.signed(0.0123456, 4), va.signed(-0.00004, 4)) == ("+0.0123", "0.0000")
+    assert (va.percent(-0.0012345), va.percent(None)) == ("-0.12%", "–")
+    assert [va.power(ra) for ra in (1e3, 1e6)] == ["10³", "10⁶"]
+
+
 def heated(table, ra, quantity):
     grids = list(dict.fromkeys(row["solution"] for row in va.rows(table, Ra=ra)))
     return [va.value(table, Ra=ra, solution=grid, quantity=quantity) for grid in grids]

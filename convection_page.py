@@ -8,23 +8,18 @@ The results come from data/, through validation, which the tests check without
 Streamlit.
 """
 
-import math
-
 import altair as alt
 import pandas as pd
 import streamlit as st
 
 import validation as va
 from charts import ORANGE, TEAL, described, provenance
+from validation import HEATED_QUANTITIES as HEATED, percent, power, signed
+from validation import shown_value as shown
 
 REPOSITORY = "https://github.com/Yuvraj2710/IncompressibleCFD"
 EXAMPLES = f"{REPOSITORY}/tree/master/examples"
 
-#: The heated cavity's quantities, as the tables name them.
-HEATED = {"psi_mid": "ψ at the centre", "psi_max": "largest |ψ|", "psi_max_x": "  at x",
-          "psi_max_y": "  at y", "u_max": "largest u on x = 0.5", "u_max_y": "  at y",
-          "v_max": "largest v on y = 0.5", "v_max_x": "  at x", "Nu": "Nu, hot wall",
-          "Nu_max": "largest local Nu", "Nu_max_y": "  at y"}
 #: The box's.
 BOX = {"Nu_floor": "Nu, floor", "Nu_ceiling": "Nu, ceiling", "u_max": "largest u on x = 0.5",
        "u_max_y": "  at y", "v_max": "largest downward v on y = 0.5", "v_max_x": "  at x",
@@ -34,30 +29,6 @@ TALL = {"u1": "u at point 1", "theta1": "θ at point 1", "psi1": "ψ at point 1"
         "omega1": "ω at point 1", "dP14": "p at point 1 less p at point 4", "Nu": "Nu, hot wall",
         "u_hat": "kinetic energy measure û", "omega_hat": "enstrophy measure ω̂"}
 RAS = (1e3, 1e4, 1e5, 1e6)
-
-
-def shown(value: float, quantity: str = "") -> str:
-    """A value to six significant digits, a position to four decimals, or a dash for none."""
-    if value is None or (isinstance(value, float) and math.isnan(value)):
-        return "–"
-    if quantity.endswith(("_x", "_y")):
-        return f"{value:.4f}"
-    return f"{value:.6g}"
-
-
-def signed(value: float, decimals: int) -> str:
-    """A difference with its sign, and none where it rounds to zero."""
-    rounded = round(value, decimals)
-    return f"{0:.{decimals}f}" if rounded == 0 else f"{rounded:+.{decimals}f}"
-
-
-def percent(fraction) -> str:
-    return "–" if fraction is None else signed(100 * fraction, 2) + "%"
-
-
-def power(ra: float) -> str:
-    """10³ and the like."""
-    return "10" + str(round(math.log10(ra))).translate(str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹"))
 
 
 def temperature(ra: float) -> None:
