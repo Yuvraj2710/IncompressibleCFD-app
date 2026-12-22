@@ -25,6 +25,8 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 from functools import cache, partial
 
+import numpy as np
+
 #: The package, as the app's Julia project takes it (julia/Project.toml).
 PACKAGE = {"name": "IncompressibleCFD", "uuid": "dd2251d0-93a7-489a-a68a-c691db4cf20f",
            "url": "https://github.com/Yuvraj2710/IncompressibleCFD", "rev": "master"}
@@ -41,7 +43,38 @@ EXIT_WAIT = 10
 #: defines is in a newer world than app_run, which reads it with invokelatest. A cavity is
 #: the references' (validation.cavity_profiles) if it is the unit square with its lid at
 #: unit speed.
+#:
+#: The fields of a run are those of its state on cells. A MAC grid's are its own: u and v
+#: averaged from the faces either side of each cell, the pressure and the scalars at its
+#: centre. The DGSEM's polynomials are taken at the centres of equal cells, twice as many
+#: along each direction as the pressure's nodes; Π takes the pressure to the velocity's
+#: nodes first, as point_value needs.
 _RUN = """
+function app_fields(st::IncompressibleCFD.Fields)
+    g = st.grid
+    I, J = 1:g.Nx, 1:g.Ny
+    edges = cell_faces(g)
+    return (; x = edges.x, y = edges.y,
+            u = [(st.U[i, j+1] + st.U[i+1, j+1]) / 2 for i in I, j in J],
+            v = [(st.V[i+1, j] + st.V[i+1, j+1]) / 2 for i in I, j in J],
+            p = copy(st.P),
+            solid = [IncompressibleCFD.is_solid(g.solids, i + 1, j + 1) for i in I, j in J],
+            sampled = false, names = [String(name) for name in keys(st.C)],
+            scalars = [C[I .+ 1, J .+ 1] for C in st.C])
+end
+
+function app_fields(st::IncompressibleCFD.DGState)
+    m = st.mesh
+    x, y = (collect(range(0, l.L, 2 * l.Np + 1)) for l in (m.x, m.y))
+    centres(edges) = (edges[1:end-1] .+ edges[2:end]) ./ 2
+    at(A) = [IncompressibleCFD.point_value(st, A, a, b) for a in centres(x), b in centres(y)]
+    return (; x, y, u = at(st.U), v = at(st.V), p = at(m.x.Π * st.P * m.y.Π'),
+            solid = fill(false, length(x) - 1, length(y) - 1), sampled = true,
+            names = [String(name) for name in keys(st.C)], scalars = [at(C) for C in st.C])
+end
+
+app_fields(st) = nothing
+
 function app_run(code::String)
     m = Module(:Script)
     failure = nothing
@@ -65,7 +98,7 @@ function app_run(code::String)
         return (; failure, steps = s.iters, t = s.t, residual = s.residual,
                 divergence = s.divmax, seconds, printed, cavity, yu = collect(Float64, s.yu),
                 u_cl = collect(Float64, s.u_cl), xv = collect(Float64, s.xv),
-                v_cl = collect(Float64, s.v_cl))
+                v_cl = collect(Float64, s.v_cl), fields = app_fields(s.state))
     catch error
         return (; failure = "The script's s is no run of simulate: " * sprint(showerror, error),
                 printed)
@@ -75,12 +108,29 @@ end
 
 
 @dataclass
+class Fields:
+    """A run's fields on cells: the edges of the cells, x along x and y along y; and at
+    their centres, indexed by x then y, the velocity (u, v), the pressure p, whether a cell
+    is solid and each scalar, by name. The cells are a MAC grid's own, or equal cells at
+    whose centres the DGSEM's polynomials were sampled."""
+    x: np.ndarray
+    y: np.ndarray
+    u: np.ndarray
+    v: np.ndarray
+    p: np.ndarray
+    solid: np.ndarray
+    sampled: bool
+    scalars: dict[str, np.ndarray]
+
+
+@dataclass
 class Result:
     """What a run gives back: its steps, the time it reached, the residual it stopped at and
     its largest divergence; its wall time, which on the first run includes compiling the
     package's methods; what it printed; the Reynolds number of the references' cavity, if it
-    ran that; and its velocity's centrelines, u at heights y along the vertical one and v at
-    abscissae x along the horizontal one."""
+    ran that; its velocity's centrelines, u at heights y along the vertical one and v at
+    abscissae x along the horizontal one; and its fields, unless its discretization is one
+    whose state the app does not read."""
     steps: int
     t: float
     residual: float
@@ -92,6 +142,7 @@ class Result:
     u: list[float]
     x: list[float]
     v: list[float]
+    fields: Fields | None = None
 
 
 class RunError(Exception):
@@ -179,11 +230,22 @@ def _runner():
     return jl.app_run
 
 
+def _fields(fields) -> Fields | None:
+    if fields is None:
+        return None
+    floats = [np.array(values, dtype=float) for values in
+              (fields.x, fields.y, fields.u, fields.v, fields.p)]
+    return Fields(*floats, np.array(fields.solid, dtype=bool), bool(fields.sampled),
+                  {str(name): np.array(values, dtype=float)
+                   for name, values in zip(fields.names, fields.scalars)})
+
+
 def _read(run) -> Result | RunError:
     if run.failure is not None:
         return RunError(run.failure, run.printed)
     return Result(run.steps, run.t, run.residual, run.divergence, run.seconds, run.printed,
-                  run.cavity, list(run.yu), list(run.u_cl), list(run.xv), list(run.v_cl))
+                  run.cavity, list(run.yu), list(run.u_cl), list(run.xv), list(run.v_cl),
+                  _fields(run.fields))
 
 
 def _run(script: str) -> Result:
