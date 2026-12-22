@@ -6,6 +6,7 @@ and the first ever installs the package into juliacall's environment too, which 
 minutes.
 """
 
+import dataclasses
 import subprocess
 import sys
 import threading
@@ -13,6 +14,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 APP = Path(__file__).resolve().parent.parent
@@ -94,14 +96,33 @@ def answering(monkeypatch, answer=None, error=None):
     monkeypatch.setattr(live_run, "_runner", lambda: SimpleNamespace(_jl_call_nogil=app_run))
 
 
+def an_answer(fields=None) -> Answer:
+    return Answer(failure=None, steps=274, t=22.25, residual=9.8e-7, divergence=8.9e-16,
+                  seconds=3.2, printed="steps: 274\n", cavity=100.0, yu=(0.25, 0.75),
+                  u_cl=(-0.2, 0.3), xv=(0.25, 0.75), v_cl=(0.1, -0.1), fields=fields)
+
+
 def test_a_run_reads_julia_s_answer_into_python_s_values(monkeypatch):
-    answering(monkeypatch, Answer(failure=None, steps=274, t=22.25, residual=9.8e-7,
-                                  divergence=8.9e-16, seconds=3.2, printed="steps: 274\n",
-                                  cavity=100.0, yu=(0.25, 0.75), u_cl=(-0.2, 0.3),
-                                  xv=(0.25, 0.75), v_cl=(0.1, -0.1)))
+    # Fields on two cells along x and one along y, with a scalar c
+    answering(monkeypatch, an_answer(Answer(
+        x=(0, 0.5, 1), y=(0, 1), u=((1,), (2,)), v=((3,), (4,)), p=((5,), (6,)),
+        solid=((False,), (True,)), sampled=False, names=("c",), scalars=(((7,), (8,)),))))
     run = live_run.run("the script")
-    assert run == live_run.Result(274, 22.25, 9.8e-7, 8.9e-16, 3.2, "steps: 274\n", 100.0,
-                                  [0.25, 0.75], [-0.2, 0.3], [0.25, 0.75], [0.1, -0.1])
+    assert dataclasses.replace(run, fields=None) == live_run.Result(
+        274, 22.25, 9.8e-7, 8.9e-16, 3.2, "steps: 274\n", 100.0, [0.25, 0.75], [-0.2, 0.3],
+        [0.25, 0.75], [0.1, -0.1])
+    fields = run.fields
+    assert fields.x.tolist() == [0, 0.5, 1] and fields.y.tolist() == [0, 1]
+    assert [a.tolist() for a in (fields.u, fields.v, fields.p, fields.solid)] == [
+        [[1], [2]], [[3], [4]], [[5], [6]], [[False], [True]]]
+    assert fields.u.dtype == float and fields.solid.dtype == bool
+    assert not fields.sampled
+    assert {name: values.tolist() for name, values in fields.scalars.items()} == {"c": [[7], [8]]}
+
+
+def test_a_run_of_a_state_the_app_does_not_read_has_no_fields(monkeypatch):
+    answering(monkeypatch, an_answer(fields=None))
+    assert live_run.run("the script").fields is None
 
 
 def test_a_run_julia_stopped_raises_its_message_and_what_it_printed(monkeypatch):
@@ -179,6 +200,86 @@ def test_a_coarse_cavity_runs_to_a_steady_state_as_the_package_scores_it():
     scored = va.rows(va.read("cavity_re100_deviations.csv"), solution="MAC2 N=16")[0]
     assert max(map(abs, du)) == pytest.approx(scored["u"], abs=1e-5)
     assert max(map(abs, dv)) == pytest.approx(scored["v"], abs=1e-5)
+
+
+@julia
+def test_the_coarse_cavity_s_fields_are_on_its_cells():
+    fields = live_run.run(js.script(me.Options(), cells=16)).fields
+    assert np.allclose(fields.x, np.linspace(0, 1, 17))
+    assert np.allclose(fields.y, np.linspace(0, 1, 17))
+    assert fields.u.shape == fields.v.shape == fields.p.shape == fields.solid.shape == (16, 16)
+    assert not fields.solid.any() and not fields.sampled and fields.scalars == {}
+    # The lid drags the fluid beneath it to the east, which turns down the east wall
+    assert (fields.u[:, -1] > 0).all() and (fields.v[-1, 2:-2] < 0).all()
+
+
+#: A run of the cavity, Lx × Ly = 2 × 1, with a scalar c, on a discretization.
+CAVITY_WITH_A_SCALAR = """using IncompressibleCFD
+c = Scalar(diffusivity = 0.01, bcs = (west = Dirichlet(0.0), east = Dirichlet(0.0),
+                                      south = Dirichlet(0.0), north = Dirichlet(0.0)))
+pb = WithScalars(LidDrivenCavity(Re = 100.0, Lx = 2.0, Ly = 1.0), (; c))
+s = simulate(pb, {}, RK3CN(); tend = 0.01)
+st = s.state
+"""
+
+
+@julia
+def test_a_mac_run_s_fields_are_its_state_on_its_cells():
+    # A state of values that tell its arrays' indices apart, on cells crowded toward the
+    # south and north walls
+    run = live_run.run(CAVITY_WITH_A_SCALAR.format("MAC2(8, 4; y = ClusteredSpacing(1.5))") + """
+st.U .= [i + 10j for i in axes(st.U, 1), j in axes(st.U, 2)]
+st.V .= [i - 10j for i in axes(st.V, 1), j in axes(st.V, 2)]
+st.P .= [100i + j for i in axes(st.P, 1), j in axes(st.P, 2)]
+st.C.c .= [i * j for i in axes(st.C.c, 1), j in axes(st.C.c, 2)]
+""")
+    fields = run.fields
+    assert np.allclose(fields.x, np.linspace(0, 2, 9))
+    ξ = np.linspace(0, 1, 5)
+    assert np.allclose(fields.y, (1 + np.tanh(1.5 * (2 * ξ - 1)) / np.tanh(1.5)) / 2)
+    # Cell (a, b) counts from 0, Julia's arrays from 1, and U and V have a ghost layer
+    # across their faces; u and v are the means of the faces either side of a cell
+    a, b = np.meshgrid(np.arange(8), np.arange(4), indexing="ij")
+    assert np.array_equal(fields.u, a + 1.5 + 10 * (b + 2))
+    assert np.array_equal(fields.v, a + 2 - 10 * (b + 1.5))
+    assert np.array_equal(fields.p, 100 * (a + 1) + b + 1)
+    assert np.array_equal(fields.scalars["c"], (a + 2) * (b + 2))
+    assert not fields.solid.any() and not fields.sampled
+
+
+@julia
+def test_a_run_s_solid_cells_are_marked():
+    # Solid blocks need an open side, and an explicit time scheme
+    script = js.script(me.Options(east="outflow", time_scheme="rk3"), cells=8, tend=0.01)
+    run = live_run.run(script.replace(
+        "\ndisc = ", "\npb = WithSolids(pb, SolidBlock((0.0, 0.5), (0.0, 0.25)))\ndisc = "))
+    solid = np.zeros((8, 8), dtype=bool)
+    solid[:4, :2] = True                    # the cells west of x = 1/2 and south of y = 1/4
+    assert np.array_equal(run.fields.solid, solid)
+
+
+@julia
+def test_a_dgsem_run_s_fields_are_its_polynomials_at_the_centres_of_equal_cells():
+    # Polynomials of the elements' degrees: 3 for the velocity and the scalar, 2 for the
+    # pressure, which lives on Gauss nodes of its own
+    run = live_run.run(CAVITY_WITH_A_SCALAR.format("DGSEM(2, 1, 3)") + """
+m = st.mesh
+st.U .= [x^2 + y for x in m.x.x, y in m.y.x]
+st.V .= [x * y^3 for x in m.x.x, y in m.y.x]
+st.P .= [x * y - 3y^2 for x in m.x.xp, y in m.y.xp]
+st.C.c .= [x^3 - y for x in m.x.x, y in m.y.x]
+""")
+    fields = run.fields
+    # Twice as many cells as pressure nodes along each direction: 2 × 3 along x, 1 × 3 along y
+    assert np.allclose(fields.x, np.linspace(0, 2, 13))
+    assert np.allclose(fields.y, np.linspace(0, 1, 7))
+    x, y = np.meshgrid((fields.x[1:] + fields.x[:-1]) / 2, (fields.y[1:] + fields.y[:-1]) / 2,
+                       indexing="ij")
+    assert np.allclose(fields.u, x**2 + y, atol=1e-12)
+    assert np.allclose(fields.v, x * y**3, atol=1e-12)
+    assert np.allclose(fields.p, x * y - 3 * y**2, atol=1e-12)
+    assert np.allclose(fields.scalars["c"], x**3 - y, atol=1e-12)
+    assert not fields.solid.any() and fields.sampled
 
 
 @julia
