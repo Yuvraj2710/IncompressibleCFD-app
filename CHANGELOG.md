@@ -16,6 +16,8 @@ release notes.
 - The API reference lists the names the package's k-ε model adds, `KEpsilon`,
   `TurbulenceModel`, `TurbulentChannel`, `manufactured_turbulence` and `wall_shear_stress`:
   74 names in all.
+- CI's Julia job installs juliacall and runs the run page's tests in Julia, which ran only
+  locally.
 
 ## [0.1.0] - 2026-12-21
 

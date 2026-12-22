@@ -92,6 +92,13 @@ jobs:
           cp -r data altered
           sed -i 's/^MAC2 N=16,0\.0/MAC2 N=16,0.1/' altered/cavity_re100_deviations.csv
           ! julia --project=julia julia/results/check.jl altered
+      - name: Install what the run page needs, juliacall with the app's requirements
+        run: python -m pip install -r requirements-local.txt pytest
+      # Without juliacall the tests that run Julia would skip themselves, and pass
+      - name: Run the run page's tests in Julia
+        run: |
+          python -c "import live_run, sys; sys.exit(not live_run.available())"
+          python -m pytest -rs tests/test_live_run.py
 
   site:
     name: Build the site
