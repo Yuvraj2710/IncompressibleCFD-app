@@ -1619,6 +1619,19 @@ def _words(markdown: str) -> list[list[tuple[str, str]]]:
     return words
 
 
+def _chunks(word: list[tuple[str, str]]) -> list[list[tuple[str, str]]]:
+    """A word cut after each bracket or dot of its code, where the LaTeX lets code break."""
+    chunks, chunk = [], []
+    for text, family in word:
+        cuts = re.findall(r"[^(.]*[(.]|[^(.]+", text) if family == "monospace" else [text]
+        for cut in cuts:
+            chunk.append((cut, family))
+            if family == "monospace" and cut[-1] in "(.":
+                chunks.append(chunk)
+                chunk = []
+    return chunks + ([chunk] if chunk else [])
+
+
 class _Layout:
     """Sets text on A4 pages from the top down, and starts a page when one fills.
 
@@ -1681,19 +1694,38 @@ class _Layout:
         text, family = piece
         return self.measure(text, size * (0.92 if family == "monospace" else 1.0), family)
 
+    def _wide(self, word: list[tuple[str, str]], size: float) -> float:
+        return sum(self._piece_size(piece, size)[0] for piece in word)
+
+    def _parts(self, word: list[tuple[str, str]], width: float,
+               size: float) -> list[list[tuple[str, str]]]:
+        """A word, or if it is too wide for the width, the parts it breaks into after
+        brackets and dots of its code, each as wide as fits."""
+        if self._wide(word, size) <= width:
+            return [word]
+        parts, part = [], []
+        for chunk in _chunks(word):
+            if part and self._wide(part + chunk, size) > width:
+                parts.append(part)
+                part = []
+            part = part + chunk
+        return parts + [part]
+
     def lines(self, markdown: str, width: float, size: float) -> list[list[list[tuple[str, str]]]]:
-        """The words of markdown, filled into lines of the width given."""
+        """The words of markdown, filled into lines of the width given. Code too wide for
+        them breaks after a bracket or a dot, as the LaTeX lets it."""
         space = self.measure(" ", size)[0]
         lines, line, used = [], [], 0.0
         for word in _words(markdown):
-            wide = sum(self._piece_size(piece, size)[0] for piece in word)
-            if wide > width:
-                self.overfull.append("".join(text for text, _ in word))
-            if line and used + space + wide > width:
-                lines.append(line)
-                line, used = [], 0.0
-            used += (space if line else 0.0) + wide
-            line.append(word)
+            for part in self._parts(word, width, size):
+                wide = self._wide(part, size)
+                if wide > width:
+                    self.overfull.append("".join(text for text, _ in part))
+                if line and used + space + wide > width:
+                    lines.append(line)
+                    line, used = [], 0.0
+                used += (space if line else 0.0) + wide
+                line.append(part)
         return lines + ([line] if line else [])
 
     def line_height(self, line, size: float) -> float:

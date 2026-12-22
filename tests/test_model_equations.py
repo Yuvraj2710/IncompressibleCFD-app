@@ -1381,3 +1381,23 @@ def test_a_word_or_an_equation_too_wide_for_its_page_is_reported():
     sections = [(me.Section("Wide", "", (wide,)), [1])]
     _, overfull = me._pdf("", [], sections, [("$x$", "`" + "a" * 80 + "`", "", "")])
     assert overfull == [wide, "a" * 80]
+
+
+def test_code_too_wide_for_its_width_breaks_after_a_bracket_or_a_dot():
+    layout, size = me._Layout(), me._SIZES["table"]
+    width = layout._wide([("DifferentiallyHeatedCavity(", "monospace")], size)
+
+    def shown(lines):
+        return ["".join(text for word in line for text, _ in word) for line in lines]
+
+    assert shown(layout.lines("`DifferentiallyHeatedCavity(scalars)`", width, size)) == [
+        "DifferentiallyHeatedCavity(", "scalars)"]
+    assert shown(layout.lines("`IncompressibleCFD.viscosity(pb)`", width, size)) == [
+        "IncompressibleCFD.", "viscosity(pb)"]
+    # Code that fits stays one word
+    assert layout.lines("`IncompressibleCFD.viscosity`", width, size) == [
+        [[("IncompressibleCFD.viscosity", "monospace")]]]
+    assert layout.overfull == []
+    # The heated cavity's Julia names, wider than the symbol table's column for them
+    rows = [("$T$", "temperature", "`DifferentiallyHeatedCavity(scalars)`", "(1)")]
+    assert me._pdf("", [], [], rows)[1] == []
