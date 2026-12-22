@@ -1,9 +1,10 @@
 """The equations behind a flow setup, for the app's model equations page.
 
 Nothing here imports Streamlit, so the tests check it on its own. A visitor's choices
-are an Options: the condition on each side of the rectangle, as IncompressibleCFD.jl
-names the sides. sections() turns them into the equations, each with the symbols it
-uses, and each symbol names the Julia keyword, field or method that sets it.
+are an Options: the cavity with the condition on each side of the rectangle, as
+IncompressibleCFD.jl names the sides, or one of the package's own problems. sections()
+turns them into the equations, each with the symbols it uses, and each symbol names the
+Julia keyword, field or method that sets it.
 latex_document() and pdf_document() turn them into the downloads.
 """
 
@@ -22,6 +23,18 @@ from typing import Callable, Iterator, Optional
 SIDES = ("south", "east", "north", "west")
 #: The side across from each, with which a periodic side pairs.
 OPPOSITE = {"south": "north", "north": "south", "east": "west", "west": "east"}
+#: The flows the page sets out: the cavity, whose sides and scalars the visitor picks, or
+#: one of the package's own problems, whose type sets its sides, its scalar and its fluid.
+PROBLEMS = {
+    "cavity": "Lid-driven cavity, with sides you set",
+    "step": "Backward-facing step",
+    "heated_cavity": "Differentially heated cavity",
+    "rayleigh_benard": "Rayleigh–Bénard convection",
+}
+#: The package's problems that buoyancy drives, whose type carries a temperature T.
+BUOYANT_PROBLEMS = ("heated_cavity", "rayleigh_benard")
+#: The sides of the backward-facing step, as BackwardFacingStep sets them.
+_STEP_SIDES = {"south": "no_slip", "east": "outflow", "north": "no_slip", "west": "inflow"}
 CONDITIONS = {
     "no_slip": "No-slip wall at rest",
     "moving": "Moving wall",
@@ -91,11 +104,19 @@ BOOLEAN = {False: "No", True: "Yes"}
 class Options:
     """A flow setup as the visitor picks it. Choices that do not apply are ignored.
 
-    A moving north wall is the cavity's lid, which slides at the lid speed; a moving
+    The problem is the cavity, whose sides the visitor sets, or one of the package's own
+    problems, whose type sets the rest but the discretization: the backward-facing step,
+    with an inlet channel ahead of it or without, the differentially heated cavity, and
+    Rayleigh–Bénard convection, in a box or periodic along x.
+
+    In the cavity, a moving north wall is the lid, which slides at the lid speed; a moving
     wall on another side slides at a speed of its own. The flow may carry a scalar c, with
     a condition of its own on each side, which may push the flow by its buoyancy; and a
     second scalar T beside it, with conditions and a buoyancy of its own."""
 
+    problem: str = "cavity"
+    inlet: bool = False
+    periodic: bool = False
     south: str = "no_slip"
     east: str = "no_slip"
     north: str = "moving"
@@ -125,10 +146,24 @@ class Options:
 
     @property
     def lid(self) -> bool:
-        return self.north == "moving"
+        return self.problem == "cavity" and self.north == "moving"
+
+    @property
+    def temperature(self) -> bool:
+        """Whether the setup is one of the package's flows that buoyancy drives, whose
+        type carries a temperature T."""
+        return self.problem in BUOYANT_PROBLEMS
 
     def condition(self, side: str) -> str:
-        return getattr(self, side)
+        """The velocity's condition on a side: the visitor's in the cavity, the type's in a
+        problem of the package."""
+        if self.problem == "cavity":
+            return getattr(self, side)
+        if self.problem == "step":
+            return _STEP_SIDES[side]
+        if self.problem == "rayleigh_benard" and self.periodic and side in ("east", "west"):
+            return "periodic"
+        return "no_slip"
 
     def scalar_condition(self, side: str) -> str:
         return getattr(self, f"scalar_{side}")
@@ -138,12 +173,17 @@ class Options:
 
     @property
     def cavity_walls(self) -> bool:
-        """Whether the sides are the cavity's walls, the only ones LidDrivenCavity has."""
+        """Whether the sides are the cavity's walls, the only ones LidDrivenCavity has: at
+        rest but for the lid, which the package's problems keep at rest too."""
+        if self.problem != "cavity":
+            return all(self.condition(side) == "no_slip" for side in SIDES)
         return (self.south, self.east, self.north, self.west) == (
             "no_slip", "no_slip", "moving", "no_slip")
 
 
 OPTION_NAMES = tuple(f.name for f in fields(Options))
+#: The options that apply to the package's problems as to the cavity: the discretization.
+_NUMERICAL = ("discretization", "convection", "time_scheme", "x_spacing", "y_spacing")
 
 #: Setups to start from, each a flow the package solves, by what the sidebar shows.
 EXAMPLES = {
@@ -186,12 +226,24 @@ def _without(choices: dict, *keys) -> dict:
 def choices(name: str, options: Options) -> Optional[dict]:
     """The choices for one option, given the options before it, or None where it does not apply.
 
-    A periodic side pairs with the side across from it: north is periodic exactly when
+    A problem of the package sets all but its discretization itself: the step may have an
+    inlet channel, and Rayleigh–Bénard convection may be periodic. The block below the
+    inlet channel takes the explicit time schemes only, RK3 first, as the package's README
+    has it, and uniform cells, on whose grid lines its edges lie. In the cavity, a
+    periodic side pairs with the side across from it: north is periodic exactly when
     south is, and west exactly when east is. A scalar is periodic on the sides where the
     flow is, and only there. A second scalar goes beside the first. The density may follow
     the first scalar where there is one, and stays constant where a scalar's buoyancy
     pushes the flow.
     """
+    if name == "problem":
+        return PROBLEMS
+    if name == "inlet":
+        return BOOLEAN if options.problem == "step" else None
+    if name == "periodic":
+        return BOOLEAN if options.problem == "rayleigh_benard" else None
+    if options.problem != "cavity" and name in OPTION_NAMES and name not in _NUMERICAL:
+        return None
     if name in ("south", "east"):
         return CONDITIONS
     if name in ("north", "west"):
@@ -228,10 +280,14 @@ def choices(name: str, options: Options) -> Optional[dict]:
     if name == "discretization":
         return DISCRETIZATIONS
     if name == "time_scheme":
+        if options.problem == "step" and options.inlet:
+            return {"rk3": TIME_SCHEMES["rk3"], **_without(TIME_SCHEMES, "rk3", "rk3cn")}
         return TIME_SCHEMES
     if name == "convection":
         return CONVECTIONS
     if name in ("x_spacing", "y_spacing"):
+        if options.problem == "step" and options.inlet:
+            return {"uniform": SPACINGS[name[0]]["uniform"]}
         return SPACINGS[name[0]]
     if name in ("source", "initial", "buoyancy"):
         return BOOLEAN if options.scalar else None
@@ -260,7 +316,7 @@ def normalise(options: Options) -> Options:
 
 _TRUE, _FALSE = "yes", "no"
 #: Every value each option that is not yes or no can take, in any setup.
-_ALL_VALUES = {side: CONDITIONS for side in SIDES} | {
+_ALL_VALUES = {"problem": PROBLEMS} | {side: CONDITIONS for side in SIDES} | {
     "viscosity": VISCOSITIES, "density": DENSITIES, "discretization": DISCRETIZATIONS,
     "convection": CONVECTIONS,
     "time_scheme": TIME_SCHEMES,
@@ -397,6 +453,12 @@ SYMBOL_U_LID = Symbol(r"U_{\mathrm{lid}}", "speed of the lid", "LidDrivenCavity:
 SYMBOL_T = Symbol("t", "time, up to `tend` for a run that does not go to a steady state",
                   "simulate:tend")
 SYMBOL_LID_SPEED = Symbol("U(t)", "speed of the lid at time $t$", "IncompressibleCFD.lid_speed")
+SYMBOL_U = Symbol(r"\mathbf{u} = (u, v)", "velocity")
+SYMBOL_P = Symbol("p", "pressure divided by the density")
+SYMBOL_NU = Symbol(r"\nu", "kinematic viscosity", "IncompressibleCFD.viscosity")
+#: The left side of the momentum balance and the pressure force, which every flow shares.
+_MOMENTUM = (r"\frac{\partial \mathbf{u}}{\partial t} + "
+             r"\nabla \cdot (\mathbf{u} \otimes \mathbf{u}) = -\nabla p + ")
 
 #: For each side: the coordinate across it, where it lies, and its letter.
 _SIDE = {
@@ -591,9 +653,7 @@ def _mass_and_momentum(o: Options) -> Section:
             buoyancy += term
             symbols += tuple(symbol for symbol in brought if symbol not in symbols)
     after = _buoyancy_text(o)
-    head = (Symbol(r"\mathbf{u} = (u, v)", "velocity"),
-            Symbol("p", "pressure divided by the density"),
-            SYMBOL_T)
+    head = (SYMBOL_U, SYMBOL_P, SYMBOL_T)
     size = (Symbol("L_x", "width of the rectangle", "LidDrivenCavity:Lx"),
             Symbol("L_y", "height of the rectangle", "LidDrivenCavity:Ly"))
     text = ("An incompressible fluid fills the rectangle $(0, L_x) \\times (0, L_y)$. Its mass "
@@ -604,7 +664,7 @@ def _mass_and_momentum(o: Options) -> Section:
         viscous = r"\nu \nabla^2 \mathbf{u}"
         equations = [r"\nu = \frac{|U_{\mathrm{lid}}|}{\mathrm{Re}}"]
         viscosity_symbols = (
-            Symbol(r"\nu", "kinematic viscosity", "IncompressibleCFD.viscosity"),
+            SYMBOL_NU,
             Symbol(r"\mathrm{Re}", "Reynolds number, $\\vert U_{\\mathrm{lid}} \\vert\\,L / \\nu$",
                    "LidDrivenCavity:Re"),
             SYMBOL_U_LID)
@@ -846,19 +906,34 @@ _CLUSTERED = {
 _ENDS = {"x": ("west", "east"), "y": ("south", "north")}
 
 
+def _length(o: Options, d: str) -> tuple[str, list[Symbol]]:
+    """The length of the rectangle along the direction d as a factor of the equations, empty
+    where it is the unit of length, with its symbols."""
+    if o.problem == "cavity":
+        return f"L_{d}\\, ", [Symbol(f"L_{d}", "width of the rectangle" if d == "x" else
+                                    "height of the rectangle", f"LidDrivenCavity:L{d}")]
+    if o.problem == "step" and d == "x":
+        # The step's inlet channel takes uniform cells only, without this section
+        return "L\\, ", [SYMBOL_STEP_L]
+    if o.problem == "heated_cavity" and d == "y":
+        return "H\\, ", [SYMBOL_HEIGHT]
+    if o.problem == "rayleigh_benard" and d == "x":
+        return "L\\, ", [SYMBOL_LAYER]
+    return "", []
+
+
 def _grid_direction(o: Options, d: str) -> tuple[list[str], list[Symbol], str]:
     """The equations, symbols and Julia spacing of the faces along the direction d."""
     spacing = getattr(o, f"{d}_spacing")
     low, high = _ENDS[d]
+    length, lengths = _length(o, d)
     faces = [Symbol(f"{d}_i", f"positions of the cell faces along ${d}$",
                     "IncompressibleCFD.cell_faces"),
-             Symbol(f"N_{d}", f"number of cells along ${d}$, even", f"MAC2.N{d}"),
-             Symbol(f"L_{d}", "width of the rectangle" if d == "x" else "height of the rectangle",
-                    f"LidDrivenCavity:L{d}")]
+             Symbol(f"N_{d}", f"number of cells along ${d}$, even", f"MAC2.N{d}"), *lengths]
     count = rf"\quad i = 1, \ldots, N_{d} + 1"
     if spacing == "uniform":
-        return ([rf"{d}_i = L_{d}\, \frac{{i - 1}}{{N_{d}}}, {count}"], faces, "UniformSpacing()")
-    equations = [rf"{d}_i = L_{d}\, s_{d}\left(\frac{{i - 1}}{{N_{d}}}\right), {count}"]
+        return ([rf"{d}_i = {length}\frac{{i - 1}}{{N_{d}}}, {count}"], faces, "UniformSpacing()")
+    equations = [rf"{d}_i = {length}s_{d}\left(\frac{{i - 1}}{{N_{d}}}\right), {count}"]
     symbols = faces + [Symbol(rf"s_{d}(\xi)", f"map that lays out the faces along ${d}$, "
                               "increasing from $s(0) = 0$ to $s(1) = 1$", f"MAC2:{d}")]
     if spacing == "mapped":
@@ -910,9 +985,11 @@ def unsupported(options: Options) -> list[str]:
     if o.discretization == "mac4":
         if not o.cavity_walls:
             reasons.append(f"{name} imposes the cavity's walls only.")
-        if o.scalar:
+        if o.scalar or o.temperature:
             reasons.append(f"{name} carries no scalar.")
     if o.discretization != "mac2":
+        if o.problem == "step" and o.inlet:
+            reasons.append(f"{name} takes no solid blocks, which MAC2 alone takes.")
         if o.viscosity != "constant":
             reasons.append(f"{name} refuses a variable viscosity.")
         if o.density != "constant":
@@ -1173,9 +1250,162 @@ def _time_stepping(o: Options) -> Section:
     return Section("Time stepping", text, tuple(equations), tuple(symbols), after)
 
 
-def sections(options: Options) -> list[Section]:
-    """The equations of a setup, from the balances to the conditions on the sides."""
-    o = normalise(options)
+# ── the package's problems ───────────────────────────────────────────────────
+
+SYMBOL_STEP_RE = Symbol(r"\mathrm{Re}", "Reynolds number, $\\bar{u} H / \\nu$, of the mean "
+                        "inflow velocity $\\bar{u} = 1$ and the channel's height $H = 1$",
+                        "BackwardFacingStep:Re")
+SYMBOL_STEP_L = Symbol("L", "length of the channel behind the step", "BackwardFacingStep:L")
+SYMBOL_INLET = Symbol(r"L_{\mathrm{in}}", "length of the inlet channel ahead of the step",
+                      "BackwardFacingStep:inlet")
+SYMBOL_BLOCK = Symbol("B", "solid block below the inlet channel, whose east side is the step",
+                      "BackwardFacingStep.blocks")
+SYMBOL_HEIGHT = Symbol("H", "height of the cavity, in units of its width",
+                       "DifferentiallyHeatedCavity:H")
+SYMBOL_LAYER = Symbol("L", "length of the layer, in units of its height", "RayleighBenard:L")
+SYMBOL_UP = Symbol(r"\mathbf{e}_y", "unit vector along $y$, against gravity")
+SYMBOL_PERTURBATION = Symbol("a", "amplitude of the perturbation the temperature starts with",
+                             "RayleighBenard:perturbation")
+#: The package's type of each problem.
+PROBLEM_TYPES = {"step": "BackwardFacingStep", "heated_cavity": "DifferentiallyHeatedCavity",
+                 "rayleigh_benard": "RayleighBenard"}
+_NO_SLIP = r"u = 0, \quad v = 0 \qquad \mathrm{at}\ "
+_FLOWS = ("Its mass and momentum balance as the Navier–Stokes equations, with the convective "
+          "term in divergence form, as the package discretizes it. `simulate` solves them, to a "
+          "steady state or up to a time `tend`.")
+
+
+def _step_sections(o: Options) -> list[Section]:
+    """Gartling's backward-facing step, or Erturk's with an inlet channel ahead of it."""
+    end = r"L_{\mathrm{in}} + L" if o.inlet else "L"
+    size = (SYMBOL_STEP_L, SYMBOL_INLET) if o.inlet else (SYMBOL_STEP_L,)
+    momentum = Section(
+        "Mass and momentum",
+        "An incompressible fluid flows through a channel behind a step of half its height: the "
+        f"rectangle $(0, {end}) \\times (0, 1)$, the step at "
+        + ("$x = L_{\\mathrm{in}}$" if o.inlet else "$x = 0$") + ". " + _FLOWS,
+        (r"\nabla \cdot \mathbf{u} = 0", _MOMENTUM + r"\nu \nabla^2 \mathbf{u}",
+         r"\nu = \frac{1}{\mathrm{Re}}"),
+        (SYMBOL_U, SYMBOL_P, SYMBOL_T, SYMBOL_NU, SYMBOL_STEP_RE, *size),
+        "The equations are nondimensional: the channel's height is the unit of length, and the "
+        "mean inflow velocity that of velocity. `BackwardFacingStep()` is Gartling's (1990) "
+        "benchmark, at $\\mathrm{Re} = 800$ and $L = 30$.")
+    initial = Section("Initial condition", "The flow starts at rest, as `BackwardFacingStep` "
+                      "has it.", (r"\mathbf{u}(x, y, 0) = \mathbf{0}",), ())
+    equations = [_NO_SLIP + "y = 0",
+                 r"\frac{\partial u}{\partial x} = 0, \quad \frac{\partial v}{\partial x} = 0, "
+                 rf"\quad p = 0 \qquad \mathrm{{at}}\ x = {end}",
+                 _NO_SLIP + "y = 1",
+                 r"u = 24 \left(y - \frac{1}{2}\right) (1 - y), \quad v = 0 \qquad "
+                 r"\mathrm{at}\ x = 0,\ \frac{1}{2} < y < 1"]
+    text = ("The flow enters through the upper half of the west side with the parabola of mean "
+            "1 and maximum $\\frac{3}{2}$ that `BackwardFacingStep` sets with an `Inflow`, and "
+            "leaves through an outflow on the east side; the channel's walls are at rest.")
+    if o.inlet:
+        equations.append(_NO_SLIP.replace(r"\mathrm{at}", r"\mathrm{on}") + r"\partial B, "
+                         r"\quad B = (0, L_{\mathrm{in}}) \times \left(0, \frac{1}{2}\right)")
+        text += (" With an inlet channel, as Erturk (2008) has it, the parabola enters the channel "
+                 "ahead of the step: the step is the east side of the block $B$ below it, a "
+                 "`SolidBlock` whose sides are walls. MAC2 takes it with the explicit time "
+                 "schemes only, as RK3CN solves for its viscous term, which the block's sides "
+                 "would change, and on uniform cells, on whose grid lines its edges lie.")
+    else:
+        equations.append(_NO_SLIP + r"x = 0,\ 0 < y < \frac{1}{2}")
+        text += " The lower half of the west side is the face of the step, a wall."
+    conditions = Section(
+        "Boundary conditions", text, tuple(equations), (SYMBOL_BLOCK,) if o.inlet else (),
+        "An outflow holds $p = 0$, which fixes the constant the pressure is otherwise free to "
+        "take.")
+    return [momentum, initial, conditions]
+
+
+def _buoyant_sections(o: Options) -> list[Section]:
+    """The differentially heated cavity, or Rayleigh–Bénard convection, in free-fall units."""
+    heated = o.problem == "heated_cavity"
+    kind = PROBLEM_TYPES[o.problem]
+    temperature = Symbol("T", "temperature, relative to the mean of the hot and cold walls', "
+                         "in units of their difference", f"{kind}.scalars")
+    kappa = Symbol(r"\kappa", "thermal diffusivity", "Scalar:diffusivity")
+    rayleigh = Symbol(r"\mathrm{Ra}", "Rayleigh number, based on the "
+                      + ("width of the cavity" if heated else "height of the layer"), f"{kind}:Ra")
+    prandtl = Symbol(r"\mathrm{Pr}", "Prandtl number, $\\nu / \\kappa$", f"{kind}:Pr")
+    width, height = ("1", "H") if heated else ("L", "1")
+    momentum = Section(
+        "Mass and momentum",
+        "An incompressible fluid fills the " + ("cavity" if heated else "layer")
+        + f" $(0, {width}) \\times (0, {height})$, heated "
+        + ("from the side" if heated else "from below") + ". " + _FLOWS
+        + " The buoyancy of the temperature $T$ drives the flow.",
+        (r"\nabla \cdot \mathbf{u} = 0",
+         _MOMENTUM + r"\nu \nabla^2 \mathbf{u} + T\, \mathbf{e}_y",
+         r"\nu = \sqrt{\frac{\mathrm{Pr}}{\mathrm{Ra}}}"),
+        (SYMBOL_U, SYMBOL_P, SYMBOL_T, SYMBOL_NU, rayleigh, prandtl,
+         SYMBOL_HEIGHT if heated else SYMBOL_LAYER, temperature, SYMBOL_UP),
+        "The equations are nondimensional, in the free-fall units of Christon, Gresho & Sutton "
+        "(2002): the " + ("width of the cavity" if heated else "height of the layer")
+        + " is the unit of length and the free-fall velocity that of velocity, and $T$ is the "
+        "temperature relative to the mean of the hot and cold walls', in units of their "
+        "difference, so that the walls are at $T = \\pm \\frac{1}{2}$. The buoyancy is the "
+        "Boussinesq approximation that `Buoyancy()` sets, of expansion 1, gravity $(0, -1)$ and "
+        "reference 0, which makes the force $T$ along $y$.")
+    transport = Section(
+        "Temperature transport",
+        f"The temperature rides on the flow and diffuses. `{kind}` carries it as its scalar "
+        "`T`, a `Scalar` whose `Buoyancy()` pushes the flow, in the momentum balance above.",
+        (r"\frac{\partial T}{\partial t} + \nabla \cdot (\mathbf{u}\, T) = \kappa \nabla^2 T",
+         r"\kappa = \frac{1}{\sqrt{\mathrm{Ra}\, \mathrm{Pr}}}"),
+        (temperature, kappa), "A run to a steady state waits for the temperature to settle too.")
+    if heated:
+        initial = Section(
+            "Initial condition", "The flow starts at rest at $T = 0$, as de Vahl Davis (1983) "
+            "and Christon, Gresho & Sutton (2002) prescribe it.",
+            (r"\mathbf{u}(x, y, 0) = \mathbf{0}", "T(x, y, 0) = 0"), ())
+    else:
+        wave = r"2 \pi" if o.periodic else r"\pi"
+        initial = Section(
+            "Initial condition",
+            "The flow starts at rest from the conduction profile $T = \\frac{1}{2} - y$, "
+            "perturbed by " + ("a pair of rolls a wavelength $L$ long" if o.periodic else
+                               "one roll rising along the west wall")
+            + ", of the amplitude $a$ that `RayleighBenard(perturbation = …)` sets.",
+            (r"\mathbf{u}(x, y, 0) = \mathbf{0}",
+             rf"T(x, y, 0) = \frac{{1}}{{2}} - y + a \cos({wave} x / L) \sin(\pi y)"),
+            (SYMBOL_PERTURBATION,))
+    periodic = not heated and o.periodic
+    walls = ([_NO_SLIP + "y = 0", _NO_SLIP + f"x = {width}", _NO_SLIP + f"y = {height}",
+              _NO_SLIP + "x = 0"] if not periodic else
+             [_NO_SLIP + "y = 0", r"\mathbf{u}(0, y, t) = \mathbf{u}(L, y, t), \quad "
+              r"p(0, y, t) = p(L, y, t)", _NO_SLIP + "y = 1"])
+    conditions = Section(
+        "Boundary conditions",
+        ("Every wall is at rest: `DifferentiallyHeatedCavity` has the cavity's walls, without a "
+         "lid." if heated else "The south and north walls are at rest, and the flow repeats "
+         "along $x$ with the period $L$." if periodic else
+         "Every wall is at rest: `RayleighBenard` has the cavity's walls, without a lid."),
+        tuple(walls), (),
+        "No side fixes the pressure, so it is determined only up to a constant, which the solver "
+        "leaves out of its pressure equation.")
+    hot, cold = r"T = \frac{1}{2} \qquad \mathrm{at}\ ", r"T = -\frac{1}{2} \qquad \mathrm{at}\ "
+    if heated:
+        sides = [r"\frac{\partial T}{\partial y} = 0 \qquad \mathrm{at}\ y = 0", cold + "x = 1",
+                 r"\frac{\partial T}{\partial y} = 0 \qquad \mathrm{at}\ y = H", hot + "x = 0"]
+        text = ("The west wall is hot and the east one cold, `Dirichlet(0.5)` and "
+                "`Dirichlet(-0.5)`, and the south and north walls are insulated, `Neumann()`.")
+    elif periodic:
+        sides = [hot + "y = 0", "T(0, y, t) = T(L, y, t)", cold + "y = 1"]
+        text = ("The south wall is hot and the north one cold, `Dirichlet(0.5)` and "
+                "`Dirichlet(-0.5)`, and the temperature is periodic with the flow, `Periodic()`.")
+    else:
+        sides = [hot + "y = 0", r"\frac{\partial T}{\partial x} = 0 \qquad \mathrm{at}\ x = L",
+                 cold + "y = 1", r"\frac{\partial T}{\partial x} = 0 \qquad \mathrm{at}\ x = 0"]
+        text = ("The south wall is hot and the north one cold, `Dirichlet(0.5)` and "
+                "`Dirichlet(-0.5)`, and the east and west walls are insulated, `Neumann()`.")
+    temperature_conditions = Section("Temperature boundary conditions", text, tuple(sides), ())
+    return [momentum, transport, initial, conditions, temperature_conditions]
+
+
+def _cavity_sections(o: Options) -> list[Section]:
+    """The cavity's balances and conditions, as the visitor sets its sides and scalars."""
     found = [_mass_and_momentum(o)]
     if o.scalar:
         found.append(_scalar_transport(o))
@@ -1184,6 +1414,14 @@ def sections(options: Options) -> list[Section]:
         found.append(_scalar_boundary_conditions(o))
     if o.lid:
         found.append(_lid_speed(o))
+    return found
+
+
+def sections(options: Options) -> list[Section]:
+    """The equations of a setup, from the balances to the conditions on the sides."""
+    o = normalise(options)
+    found = (_cavity_sections(o) if o.problem == "cavity" else
+             _step_sections(o) if o.problem == "step" else _buoyant_sections(o))
     found.append(_discretization(o))
     if o.discretization == "mac2":
         found.append(_convection(o))
@@ -1310,9 +1548,33 @@ _PHRASES = {
 }
 
 
+def _problem_summary(o: Options) -> str:
+    """The sentences that name one of the package's problems."""
+    if o.problem == "step":
+        return ("Gartling's (1990) backward-facing step: a parabolic inflow through the upper "
+                "half of the west side passes a step of half the channel's height and leaves "
+                "through an outflow on the east side."
+                + (" An inlet channel ahead of the step, its floor a solid block, carries the "
+                   "inflow to the step, as Erturk (2008) has it." if o.inlet else ""))
+    if o.problem == "heated_cavity":
+        return ("A differentially heated cavity, as de Vahl Davis (1983) has it: its west wall "
+                "is hot and its east wall cold, its south and north walls are insulated, and the "
+                "buoyancy of the temperature drives the flow, in free-fall units.")
+    return ("Rayleigh–Bénard convection " + ("in a layer periodic along $x$" if o.periodic else
+                                             "in a box")
+            + ": its south wall is hot and its north wall cold"
+            + ("" if o.periodic else ", its east and west walls are insulated")
+            + ", and the buoyancy of the temperature drives the flow, in free-fall units, from a "
+            "perturbed conduction profile.")
+
+
 def summary(options: Options) -> str:
     """One sentence that names the setup."""
     o = normalise(options)
+    numerical = (_grid_summary(o) + _DISCRETIZATION_SUMMARY[o.discretization]
+                 + _CONVECTION_SUMMARY[o.convection] + _TIME_SCHEME_SUMMARY[o.time_scheme])
+    if o.problem != "cavity":
+        return _problem_summary(o) + numerical
     groups: dict[str, list[str]] = {}
     for side in SIDES:
         condition = o.condition(side)
@@ -1332,9 +1594,7 @@ def summary(options: Options) -> str:
             phrases.append((one if len(sides) == 1 else several).format(_and(sides)))
     head = "A lid-driven cavity" if o.cavity_walls else "A flow in a rectangle"
     return (f"{head}, with {_and(phrases)}." + _VISCOSITY_SUMMARY.get(o.viscosity, "")
-            + (" " + _scalar_summary(o) if o.scalar else "") + _density_summary(o)
-            + _grid_summary(o) + _DISCRETIZATION_SUMMARY[o.discretization]
-            + _CONVECTION_SUMMARY[o.convection] + _TIME_SCHEME_SUMMARY[o.time_scheme])
+            + (" " + _scalar_summary(o) if o.scalar else "") + _density_summary(o) + numerical)
 
 
 #: How the summary names the convection scheme, but the default.
@@ -1438,9 +1698,32 @@ _VISCOSITY_ASSUMPTIONS = {
 }
 
 
+def _problem_assumptions(o: Options) -> list[str]:
+    """What the equations of one of the package's problems take for granted."""
+    if o.problem == "step":
+        return ["The fluid is incompressible and Newtonian, with a constant density and "
+                "viscosity.",
+                "The flow is two-dimensional, and no body force acts on it.",
+                "The equations are nondimensional, and $p$ is the pressure divided by the density.",
+                "The inflow is fully developed: the parabola of a channel's flow.",
+                "The outflow lies far enough downstream to leave the flow ahead of it undisturbed."]
+    found = ["The fluid is incompressible and Newtonian, with a constant viscosity.",
+             "The flow is two-dimensional, and no body force acts on it but the buoyancy of the "
+             "temperature.",
+             "The equations are nondimensional, and $p$ is the pressure divided by the density.",
+             "No side fixes the pressure, which is determined only up to a constant."]
+    if o.problem == "rayleigh_benard" and o.periodic:
+        found.append("The flow repeats along $x$ with the period $L$.")
+    return found + ["The density varies with the temperature, linearly and only in the weight: "
+                    "the Boussinesq approximation.",
+                    "The thermal diffusivity is constant."]
+
+
 def assumptions(options: Options) -> list[str]:
     """What the equations of a setup take for granted."""
     o = normalise(options)
+    if o.problem != "cavity":
+        return _problem_assumptions(o)
     conditions = {o.condition(side) for side in SIDES}
     buoyant = [name for name in _scalars(o) if _buoyant(o, name)]
     pushing = ("the scalars" if len(buoyant) == 2 else f"${buoyant[0]}$" if _two(o) and buoyant

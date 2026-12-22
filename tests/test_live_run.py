@@ -435,6 +435,23 @@ def test_a_run_s_solid_cells_are_marked():
 
 
 @julia
+def test_the_step_s_inlet_channel_runs_with_the_block_below_it_solid():
+    # The model equations page's script for the step with Erturk's inlet channel, on the run
+    # page's 16 cells: 4 across the channel, and as many along each unit of its 40
+    options = me.normalise(me.Options(problem="step", inlet=True))
+    run = live_run.run(js.script(options, cells=16, tend=0.01))
+    assert np.allclose(run.fields.x, np.linspace(0, 40, 161))
+    assert np.allclose(run.fields.y, np.linspace(0, 1, 5))
+    solid = np.zeros((160, 4), dtype=bool)
+    solid[:40, :2] = True                   # the block, 10 long and half the channel high
+    assert np.array_equal(run.fields.solid, solid)
+    # The walls are the channel's floor and ceiling, not the sides the flow enters and leaves
+    # by; along the floor, the stress is not taken beside the block
+    stress = {side.side: np.isnan(side.values).tolist() for side in run.walls.stress}
+    assert stress == {"south": [True] * 40 + [False] * 119, "north": [False] * 159}
+
+
+@julia
 def test_a_dgsem_run_s_fields_are_its_polynomials_at_the_centres_of_equal_cells():
     # Polynomials of the elements' degrees: 3 for the velocity and the scalar, 2 for the
     # pressure, which lives on Gauss nodes of its own

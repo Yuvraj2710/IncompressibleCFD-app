@@ -11,13 +11,15 @@ The **Getting started** page explains what the package solves and how to install
 it. The **Model equations** page sets out the equations the package solves for a setup
 picked in the sidebar, a lid-driven cavity with a condition on each side, of a constant or
 varying viscosity and density, that may carry one or two scalars, each passive or buoyant,
-on uniform or stretched cells, discretized by MAC2, with central, blended or TVD-limited
-convection, by MAC4 or by the DGSEM, and stepped in time by Euler, AB2, RK3 or RK3CN, with
-each symbol's Julia keyword, field or method, and downloads them as LaTeX, as a PDF that
-the browser makes, or as the Julia script that runs the setup, and saves the setup as a
-JSON file that it opens again; each Julia name of its symbols opens its entry in the **API
-reference**, which shows each name the package exports, with its documentation, the
-signatures and keywords of its methods and a type's fields, and searches them. The
+or one of the package's own problems, the backward-facing step, the differentially heated
+cavity and Rayleigh–Bénard convection, on uniform or stretched cells, discretized by MAC2,
+with central, blended or TVD-limited convection, by MAC4 or by the DGSEM, and stepped in
+time by Euler, AB2, RK3 or RK3CN, with each symbol's Julia keyword, field or method, and
+downloads them as LaTeX, as a PDF that the browser makes, or as the Julia script that runs
+the setup, and saves the setup as a JSON file that it opens again; each Julia name of its
+symbols opens its entry in the **API reference**, which shows each name the package
+exports, with its documentation, the signatures and keywords of its methods and a type's
+fields, and searches them. The
 **Verification** page shows the observed orders of MAC2,
 MAC4 and the DGSEM in space, and of each time scheme on each of them, against the package's
 manufactured solutions, and of MAC2 and the DGSEM on seven flows with exact solutions, with

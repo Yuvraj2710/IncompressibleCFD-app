@@ -413,13 +413,13 @@ def test_periodic_sides_come_in_opposite_pairs_in_the_sidebar():
 
 def test_the_ramp_shows_only_with_the_lid():
     at = equations_page()
-    assert options_shown(at) == {"south", "east", "north", "west", "ramp", "viscosity", "density",
-                                 "scalar", "discretization", "convection", "time_scheme", "x_spacing",
-                                 "y_spacing"}
+    assert options_shown(at) == {"problem", "south", "east", "north", "west", "ramp", "viscosity",
+                                 "density", "scalar", "discretization", "convection",
+                                 "time_scheme", "x_spacing", "y_spacing"}
     choose(at, "north", "free_slip")
-    assert options_shown(at) == {"south", "east", "north", "west", "viscosity", "density",
-                                 "scalar", "discretization", "convection", "time_scheme", "x_spacing",
-                                 "y_spacing"}
+    assert options_shown(at) == {"problem", "south", "east", "north", "west", "viscosity",
+                                 "density", "scalar", "discretization", "convection",
+                                 "time_scheme", "x_spacing", "y_spacing"}
 
 
 SCALAR_OPTIONS = {"scalar_south", "scalar_east", "scalar_north", "scalar_west", "source",
@@ -449,6 +449,29 @@ def test_the_buoyancy_adds_its_force_to_the_momentum_balance():
     assert not at.exception
     assert equations(at) == expected_equations(me.Options(scalar=True, buoyancy=True))
     assert at.query_params["buoyancy"] == "yes"
+
+
+@pytest.mark.parametrize("problem, own", [
+    ("step", {"inlet"}), ("heated_cavity", set()), ("rayleigh_benard", {"periodic"}),
+])
+def test_a_problem_of_the_package_leaves_only_the_discretization_to_pick(problem, own):
+    at = choose(equations_page(), "problem", problem)
+    assert not at.exception
+    assert options_shown(at) == {"problem", *own, "discretization", "convection", "time_scheme",
+                                 "x_spacing", "y_spacing"}
+    assert equations(at) == expected_equations(me.Options(problem=problem))
+    assert at.query_params["problem"] == problem
+    if own:
+        (name,) = own
+        at.sidebar.toggle(key=f"option_{name}").set_value(True).run()
+        assert equations(at) == expected_equations(me.Options(problem=problem, **{name: True}))
+
+
+def test_the_cavity_keeps_its_sides_while_a_problem_is_picked():
+    at = choose(equations_page(), "north", "free_slip")
+    choose(at, "problem", "step")
+    choose(at, "problem", "cavity")
+    assert at.sidebar.selectbox(key="option_north").value == "free_slip"
 
 
 SECOND_SCALAR_OPTIONS = {"second_scalar_south", "second_scalar_east", "second_scalar_north",

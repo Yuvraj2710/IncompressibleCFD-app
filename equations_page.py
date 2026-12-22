@@ -18,6 +18,7 @@ import model_equations as me
 
 # The sidebar under its headings. The choices for an option depend only on those above it.
 SIDEBAR = (
+    ("Problem", ("problem", "inlet", "periodic")),
     ("Boundary conditions", ("south", "east", "north", "west")),
     ("Lid", ("ramp",)),
     ("Scalar", ("scalar", "scalar_south", "scalar_east", "scalar_north", "scalar_west",
@@ -29,6 +30,9 @@ SIDEBAR = (
     ("Grid", ("x_spacing", "y_spacing")),
 )
 LABELS = {
+    "problem": "Problem",
+    "inlet": "Inlet channel ahead of the step",
+    "periodic": "Periodic along x",
     "south": "South side, y = 0",
     "east": "East side, x = Lx",
     "north": "North side, y = Ly",
@@ -57,6 +61,12 @@ LABELS = {
     "second_scalar_buoyancy": "Buoyancy of T",
 }
 HELP = {
+    "problem": "The cavity, whose sides, scalars and fluid you pick, or one of the package's own "
+               "problems, whose type sets all of them: only the discretization is yours to pick.",
+    "inlet": "An inlet channel ahead of the step, its floor a solid block, as Erturk (2008) has "
+             "it, rather than the inflow at the step, as Gartling (1990) has it.",
+    "periodic": "A layer periodic along x, rather than a box with insulated walls on its east "
+                "and west sides.",
     "north": "A moving north wall is the cavity's lid. Periodic sides come in opposite pairs: "
              "the north side is periodic when the south side is, and only then.",
     "west": "Periodic sides come in opposite pairs: the west side is periodic when the east "

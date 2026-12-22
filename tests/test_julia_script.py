@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -44,7 +45,8 @@ def test_every_setup_has_a_script_that_builds_it_and_runs_it():
         assert code.startswith("# ") and code.endswith("\n")
         assert "using IncompressibleCFD\n" in code
         assert f"s = simulate(pb, disc, {js._SCHEMES[options.time_scheme]}; tol = 1e-6)" in code
-        assert ("struct Setup <: Problem" in code) == (not options.cavity_walls)
+        assert ("struct Setup <: Problem" in code) == (options.problem == "cavity"
+                                                       and not options.cavity_walls)
         scalars = "(; c, T)" if options.second_scalar else "(; c)"
         assert (f"WithScalars(pb, {scalars})" in code) == options.scalar
 
@@ -121,6 +123,37 @@ def test_the_scalar_takes_its_conditions_and_its_options():
         in periodic
 
 
+@pytest.mark.parametrize("variant, problem, disc", [
+    ({"problem": "step"}, "BackwardFacingStep(Re = 800.0, L = 30.0, inlet = 0.0)",
+     "MAC2(480, 16)"),
+    ({"problem": "step", "inlet": True}, "BackwardFacingStep(Re = 800.0, L = 30.0, inlet = 10.0)",
+     "MAC2(640, 16)"),
+    ({"problem": "step", "discretization": "dgsem"},
+     "BackwardFacingStep(Re = 800.0, L = 30.0, inlet = 0.0)", "DGSEM(60, 2, 4)"),
+    ({"problem": "heated_cavity"}, "DifferentiallyHeatedCavity(Ra = 1e5, Pr = 0.71, H = 1.0)",
+     "MAC2(64, 64)"),
+    ({"problem": "rayleigh_benard", "periodic": True},
+     "RayleighBenard(Ra = 1e4, Pr = 0.71, L = 1.0, periodic = true, perturbation = 0.01)",
+     "MAC2(64, 64)"),
+])
+def test_each_problem_s_script_builds_its_type_at_its_defaults(variant, problem, disc):
+    options = me.normalise(me.Options(**variant))
+    code = js.script(options)
+    assert f"\npb = {problem}\n" in code
+    assert f"\ndisc = {disc}\n" in code
+    assert "struct Setup" not in code and "WithScalars" not in code
+    # The step's block takes RK3, as the package's README runs it
+    scheme = "RK3()" if options.inlet else "RK3CN()"
+    assert f"s = simulate(pb, disc, {scheme}; tol = 1e-6)" in code
+
+
+def test_the_step_takes_a_quarter_as_many_cells_across_its_channel_and_at_least_4():
+    step = me.Options(problem="step")
+    assert "disc = MAC2(120, 4)" in js.script(step, cells=16, tend=0.05)
+    assert "disc = MAC2(120, 4)" in js.script(step, cells=8)
+    assert "disc = DGSEM(30, 1, 4)" in js.script(replace(step, discretization="dgsem"), cells=16)
+
+
 def test_a_second_scalar_takes_conditions_a_diffusivity_and_a_buoyancy_of_its_own():
     options = me.Options(scalar=True, source=True, second_scalar=True,
                          second_scalar_south="neumann", second_scalar_buoyancy=True)
@@ -195,9 +228,10 @@ def test_ci_runs_the_examples_and_every_line_of_every_script():
     assert chosen[:len(me.EXAMPLES)] == list(me.EXAMPLES.values())
     assert len(set(chosen)) == len(chosen)
     run = set().union(*map(write_scripts.lines, chosen))
-    # The candidates hold every line of the covering setups' scripts, which have every flow,
-    # and every kind of scalar, model and spacing
-    every = set().union(*map(write_scripts.lines, covering()))
+    # The candidates hold every line of the scripts of the covering setups, which have every
+    # flow, and every kind of scalar, model and spacing, but those simulate refuses
+    every = set().union(*(write_scripts.lines(options) for options in covering()
+                          if not me.unsupported(options)))
     assert every <= set().union(*map(write_scripts.lines, write_scripts.candidates()))
     assert every <= run
 
