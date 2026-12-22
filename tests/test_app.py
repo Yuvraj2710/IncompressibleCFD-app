@@ -27,6 +27,7 @@ import julia_script as js
 import live_run
 import model_equations as me
 import validation as va
+from charts import ORANGE, TEAL
 
 
 def start():
@@ -696,14 +697,31 @@ def a_history(steps=1234, tol=1e-6, start=0.3) -> live_run.History:
     return live_run.History(found, start * 10.0 ** (-(found - 2) / 200), tol)
 
 
-def a_run(cavity=100.0, fields=None, history=None) -> live_run.Result:
+def some_walls(stress=True) -> live_run.Walls:
+    """The sides of the unit square, 8 cells along each: a scalar T coming in through the
+    west side and going out through the east, 1 on average, which the south and north
+    sides keep in; and, unless left out, the shear stress on each wall, at the 7 nodes
+    between the cells beside it, pushed along by a flow that turns clockwise."""
+    centres, nodes = np.arange(1, 16, 2) / 16, np.arange(1, 8) / 8
+    warm, push = 1.5 - centres, np.sin(np.pi * nodes) / 10
+    gradients = {"T": [live_run.Side("south", centres, np.zeros(8), 0.0),
+                       live_run.Side("east", centres, -warm, -1.0),
+                       live_run.Side("north", centres, np.zeros(8), 0.0),
+                       live_run.Side("west", centres, warm, 1.0)]}
+    if not stress:
+        return live_run.Walls(gradients, None, "dgsem")
+    return live_run.Walls(gradients, [live_run.Side(side, nodes, sign * push) for side, sign in
+                                      (("south", -1), ("east", -1), ("north", 1), ("west", 1))])
+
+
+def a_run(cavity=100.0, fields=None, history=None, walls=None) -> live_run.Result:
     """A run as Julia gives it back, here with the profiles of the gallery's cavity,
-    some_fields() and a_history() unless given others."""
+    some_fields() and a_history() unless given others, and the walls given, if any."""
     found = va.cavity_profiles(100)
     return live_run.Result(1234, 12.5, 9.9e-7, 3.2e-15, 0.84, "steps: 1234\n", cavity,
                            found.y, found.u, found.x, found.v,
                            some_fields() if fields is None else fields,
-                           a_history() if history is None else history)
+                           a_history() if history is None else history, walls)
 
 
 def layer_data(chart) -> list[pd.DataFrame]:
@@ -999,6 +1017,137 @@ def test_a_run_without_a_history_has_no_chart_of_it(julia):
     assert not at.exception
     assert not charts_titled(at, "The residual")
     assert len(at.main.get("vega_lite_chart")) == 4
+
+
+WALLS = ("∂", "The shear stress")
+
+
+def walls_of(at) -> tuple[list[str], list[pd.DataFrame]]:
+    """The captions and the tables of a run's charts along its sides, which come last."""
+    captions = [caption.value for caption in at.main.caption if caption.value.startswith(WALLS)]
+    return captions, [table.value for table in at.main.dataframe][-len(captions):]
+
+
+def test_a_run_charts_its_scalars_gradients_and_its_shear_stress_along_its_sides(julia):
+    _, runs = julia
+    runs.append(a_run(walls=some_walls()))
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    assert any(text.value == "**Along its sides**" for text in at.markdown)
+    # Opposite sides share a chart, in the order south, north, west, east
+    assert [json.loads(chart.proto.spec)["title"] for chart in charts_titled(at, *WALLS)] == [
+        "∂T/∂n along the south and north sides", "∂T/∂n along the west and east sides",
+        "The shear stress on the south and north walls",
+        "The shear stress on the west and east walls"]
+    captions, tables = walls_of(at)
+    assert captions == [
+        "∂T/∂n, the derivative of T along the outward normal of the south and north sides: "
+        "along the south side 0 throughout; along the north side 0 throughout.",
+        "∂T/∂n, the derivative of T along the outward normal of the west and east sides: "
+        "along the west side from 0.562 to 1.44, 1 on average; along the east side from -1.44 "
+        "to -0.562, -1 on average.",
+        "The shear stress the fluid exerts on the south and north walls, positive along x, at "
+        "the nodes between the cells beside them: on the south wall from -0.1 to -0.0383; on "
+        "the north wall from 0.0383 to 0.1.",
+        "The shear stress the fluid exerts on the west and east walls, positive along y, at "
+        "the nodes between the cells beside them: on the west wall from 0.0383 to 0.1; on the "
+        "east wall from -0.1 to -0.0383."]
+    assert any(caption.value.startswith("Where T takes values a unit apart on two walls a unit "
+                                        "apart, as the temperature does in the package's "
+                                        "heated cavities, ∂T/∂n is the local Nusselt number")
+               for caption in at.main.caption)
+    walls = some_walls()
+    along_x, along_y = tables[0], tables[1]
+    assert list(along_x.columns) == ["Side", "x", "∂T/∂n"]
+    assert list(along_y.columns) == ["Side", "y", "∂T/∂n"]
+    assert along_y["Side"].tolist() == ["west"] * 8 + ["east"] * 8
+    assert np.allclose(along_y["∂T/∂n"], np.concatenate([walls.gradients["T"][3].values,
+                                                         walls.gradients["T"][1].values]))
+    assert list(tables[2].columns) == ["Side", "x", "shear stress"]
+    assert len(tables[2]) == len(tables[3]) == 14
+
+
+def test_the_sides_along_y_are_charted_up_the_page_the_second_of_a_pair_dashed(julia):
+    _, runs = julia
+    runs.append(a_run(walls=some_walls()))
+    at = run_page()
+    at.main.button[0].click().run()
+    [along_x, along_y] = [json.loads(chart.proto.spec)["encoding"]
+                          for chart in charts_titled(at, "∂T/∂n")]
+    assert (along_x["x"]["field"], along_x["y"]["field"]) == ("x", "∂T/∂n")
+    assert (along_y["x"]["field"], along_y["y"]["field"]) == ("∂T/∂n", "y")
+    assert along_y["order"]["field"] == "y"
+    assert along_y["color"]["scale"] == {"domain": ["west", "east"], "range": [TEAL, ORANGE]}
+    assert along_y["strokeDash"]["scale"] == {"domain": ["west", "east"],
+                                              "range": [[1, 0], [6, 4]]}
+
+
+def test_a_side_alone_has_a_chart_without_a_legend(julia):
+    _, runs = julia
+    walls = some_walls()
+    walls.gradients = {}
+    walls.stress = [walls.stress[2]]            # the north wall, the others open or free
+    runs.append(a_run(walls=walls))
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    [chart] = charts_titled(at, *WALLS)
+    spec = json.loads(chart.proto.spec)
+    assert spec["title"] == "The shear stress on the north wall"
+    assert spec["encoding"]["color"]["legend"] is None
+    assert spec["encoding"]["color"]["scale"]["range"] == [ORANGE]
+    assert walls_of(at)[0] == [
+        "The shear stress the fluid exerts on the north wall, positive along x, at the nodes "
+        "between the cells beside it: on the north wall from 0.0383 to 0.1."]
+
+
+def test_a_side_s_values_beside_solid_cells_are_left_out(julia):
+    _, runs = julia
+    walls = some_walls()
+    walls.stress[0].values[:3] = np.nan     # the south wall, beneath a block at its west end
+    runs.append(a_run(walls=walls))
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    captions, tables = walls_of(at)
+    assert captions[2].endswith("on the south wall from -0.1 to -0.0383; on the north wall "
+                                "from 0.0383 to 0.1. Left out beside solid cells.")
+    assert not captions[3].endswith("Left out beside solid cells.")
+    # The table keeps them, blank; the chart leaves them out
+    assert tables[2]["shear stress"].isna().sum() == 3
+    [chart, _] = charts_titled(at, "The shear stress")
+    assert len(layer_data(chart)[0]) == 14 - 3
+
+
+@pytest.mark.parametrize("why, said", [
+    ("dgsem", "The package's wall_shear_stress takes a MAC grid's run, so a DGSEM's run has no "
+              "shear stress on its walls here."),
+    ("viscosity", "The package's wall_shear_stress takes a constant viscosity, or a k-ε "
+                  "model's, so a fluid whose viscosity varies otherwise has no shear stress on "
+                  "its walls here."),
+])
+def test_a_run_without_a_shear_stress_says_why(julia, why, said):
+    _, runs = julia
+    walls = some_walls(stress=False)
+    walls.why = why
+    runs.append(a_run(walls=walls))
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    assert not charts_titled(at, "The shear stress")
+    assert len(charts_titled(at, "∂")) == 2
+    assert any(caption.value == said for caption in at.main.caption)
+
+
+def test_a_run_with_nothing_along_its_sides_says_nothing_of_them(julia):
+    _, runs = julia
+    runs.append(a_run(walls=live_run.Walls({}, [])))
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    assert not any(text.value == "**Along its sides**" for text in at.markdown)
+    assert len(at.main.get("vega_lite_chart")) == 5
 
 
 def test_the_run_page_offers_the_verification_page_s_studies(julia):

@@ -28,6 +28,17 @@ REFERENCES = (100, 1000)
 HISTORY_POINTS = 2000
 #: The time schemes a convergence study can take, by julia_script's names for them.
 SCHEMES = {"rk3cn": "RK3CN", "rk3": "RK3", "ab2": "AB2", "euler": "Euler"}
+#: Opposite sides, which share the chart of a quantity along them, the first in teal and
+#: the second in orange: those along x, then those along y.
+PAIRS = (("south", "north"), ("west", "east"))
+#: Why a run has no shear stress on its walls, by live_run.Walls.why.
+UNSTRESSED = {
+    "dgsem": "The package's wall_shear_stress takes a MAC grid's run, so a DGSEM's run has "
+             "no shear stress on its walls here.",
+    "viscosity": "The package's wall_shear_stress takes a constant viscosity, or a k-ε "
+                 "model's, so a fluid whose viscosity varies otherwise has no shear stress "
+                 "on its walls here.",
+}
 
 
 def history(found: live_run.History) -> None:
@@ -126,6 +137,92 @@ def maps(fields: live_run.Fields) -> None:
                           domain=[low, high if high > low else low + 1], range=[PAPER, ORANGE])),
                       f"The scalar {name}", f"The scalar {name} {where}: {span}.{blank}",
                       {"x": "x", "y": "y", "value": name})
+
+
+def span(values: np.ndarray) -> str:
+    """The range of values, those beside solid cells left out."""
+    low, high = np.nanmin(values), np.nanmax(values)
+    return f"{low:.3g} throughout" if low == high else f"from {low:.3g} to {high:.3g}"
+
+
+def averaged(side: live_run.Side) -> str:
+    """The range of a side's values, with their mean along it unless they are the same
+    all along."""
+    found = span(side.values)
+    return found if found.endswith("throughout") else f"{found}, {side.mean:.3g} on average"
+
+
+def along_sides(sides: list[live_run.Side], label: str, title: str, summary: str) -> None:
+    """A quantity along opposite sides, as they lie: against x beneath and above the
+    rectangle, and up the page along y beside it. A line along each side, the second
+    dashed, so that the first shows through it where they meet; broken where solid cells
+    are beside it."""
+    names = [side.side for side in sides]
+    position = "x" if names[0] in PAIRS[0] else "y"
+    frame = pd.concat([pd.DataFrame({"Side": side.side, position: side.s, label: side.values,
+                                     # Each stretch between solid cells, a line of its own
+                                     "stretch": np.cumsum(np.isnan(side.values))})
+                       for side in sides])
+    firsts = [name in (first for first, _ in PAIRS) for name in names]
+    # One legend for both, of lines drawn as the sides are; none for one side
+    legend = alt.Legend(orient="bottom", symbolType="stroke") if len(names) > 1 else None
+    colour = alt.Color("Side:N", title=None, sort=names, legend=legend, scale=alt.Scale(
+        domain=names, range=[TEAL if first else ORANGE for first in firsts]))
+    dashes = alt.StrokeDash("Side:N", title=None, sort=names, legend=legend, scale=alt.Scale(
+        domain=names, range=[[1, 0] if first else [6, 4] for first in firsts]))
+    along = (alt.X if position == "x" else alt.Y)(f"{position}:Q", title=position)
+    value = (alt.Y if position == "x" else alt.X)(f"{label}:Q", title=label,
+                                                  axis=alt.Axis(format="~g"))
+    chart = alt.Chart(frame.dropna()).mark_line().encode(
+        along, value, color=colour, strokeDash=dashes, detail="stretch:N",
+        order=f"{position}:Q", tooltip=["Side", alt.Tooltip(f"{position}:Q", format=".4g"),
+                                        alt.Tooltip(f"{label}:Q", format=".4g")])
+    if frame[label].isna().any():
+        summary += " Left out beside solid cells."
+    described(chart.properties(title=title), summary, frame.drop(columns="stretch"))
+
+
+def pairs(sides: list[live_run.Side]) -> list[list[live_run.Side]]:
+    """The sides that share a chart, in PAIRS' order: each pair of which some are here."""
+    return [pair for pair in ([side for name in names for side in sides if side.side == name]
+                              for names in PAIRS) if pair]
+
+
+def named(pair: list[live_run.Side], noun: str) -> str:
+    """A pair of sides in words: "south and north sides", say, or "south side"."""
+    return " and ".join(side.side for side in pair) + f" {noun}" + "s" * (len(pair) > 1)
+
+
+def walls(found: live_run.Walls) -> None:
+    """A run's quantities along the sides of its rectangle: each scalar's derivative along
+    their outward normal, and the shear stress on its walls, opposite sides sharing a chart."""
+    if not found.gradients and found.stress == []:
+        return
+    st.markdown("**Along its sides**")
+    for name, sides in found.gradients.items():
+        label = f"∂{name}/∂n"
+        for column, pair in zip(st.columns(2), pairs(sides)):
+            with column:
+                along_sides(pair, label, f"{label} along the {named(pair, 'side')}",
+                            f"{label}, the derivative of {name} along the outward normal of the "
+                            f"{named(pair, 'side')}: " + "; ".join(
+                                f"along the {side.side} side {averaged(side)}"
+                                for side in pair) + ".")
+        st.caption(f"Where {name} takes values a unit apart on two walls a unit apart, as the "
+                   f"temperature does in the package's heated cavities, {label} is the local "
+                   f"Nusselt number, positive where {name} comes in through the wall, and its "
+                   "mean along a wall that wall's Nusselt number.")
+    if found.stress is None:
+        st.caption(UNSTRESSED[found.why])
+        return
+    for column, pair in zip(st.columns(2) if found.stress else [], pairs(found.stress)):
+        with column:
+            along_sides(pair, "shear stress", f"The shear stress on the {named(pair, 'wall')}",
+                        f"The shear stress the fluid exerts on the {named(pair, 'wall')}, "
+                        f"positive along {'x' if pair[0].side in PAIRS[0] else 'y'}, at the "
+                        f"nodes between the cells beside {'them' if len(pair) > 1 else 'it'}: "
+                        + "; ".join(f"on the {side.side} wall {span(side.values)}"
+                                    for side in pair) + ".")
 
 
 def errors(quantity: str, here: tuple[list, list], theirs: tuple[list, list]) -> None:
@@ -282,6 +379,8 @@ if "run" in st.session_state:
         if run.fields is not None:
             st.markdown(f"**Its fields at t = {run.t:.4g}**")
             maps(run.fields)
+        if run.walls is not None:
+            walls(run.walls)
         printed(run.printed)
 
 st.header("A convergence study")
