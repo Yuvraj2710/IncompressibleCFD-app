@@ -514,23 +514,33 @@
           "name": "grid",
           "type": "G<:Grid",
           "note": ""
+        },
+        {
+          "name": "T",
+          "type": "T",
+          "note": "a turbulence model's fields, (k = ..., ε = ...) like a scalar's, or nothing"
         }
       ],
       "methods": [
         {
-          "signature": "Fields(U::Matrix{Float64}, V::Matrix{Float64}, P::Matrix{Float64}, C::S, grid::G)",
+          "signature": "Fields(U::Matrix{Float64}, V::Matrix{Float64}, P::Matrix{Float64}, C::S, grid::G, T::T)",
           "keywords": [],
           "doc": ""
         },
         {
           "signature": "Fields(g::Grid)",
           "keywords": [],
-          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10."
+          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. With turbulent, k and ε too."
         },
         {
           "signature": "Fields(g::Grid, sc::NamedTuple)",
           "keywords": [],
-          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10."
+          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. With turbulent, k and ε too."
+        },
+        {
+          "signature": "Fields(g::Grid, sc::NamedTuple, turbulent::Bool)",
+          "keywords": [],
+          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. With turbulent, k and ε too."
         }
       ]
     },
@@ -657,6 +667,110 @@
       "methods": [
         {
           "signature": "Inflow(velocity::F)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "KEpsilon",
+      "kind": "type",
+      "doc": "The standard k-ε model (Launder & Spalding 1974): the turbulent kinetic energy k and its rate of dissipation ε are carried by the mean flow and diffused, ∂k/∂t + ∇·(u k) = ∇·[(ν + ν_t/σk) ∇k] + P - ε, ∂ε/∂t + ∇·(u ε) = ∇·[(ν + ν_t/σε) ∇ε] + (ε/k)(C1 P - C2 ε), with ν_t = Cμ k²/ε and P = ν_t γ̇², γ̇² = 2 S:S. With wall_functions, the cells next to a no-slip wall lie in the log layer, u⁺ = ln(E y⁺)/κ: the wall's shear stress is that of the log law at the friction velocity u* = Cμ^(1/4) √k, k at the wall's distance y_p from the centres of the cells next to it; there P is the log law's, τ_w u*/(κ y_p), and ε = u*³/(κ y_p); k has no flux through the wall. Where y* = u* y_p/ν falls below y_lam, the crossing of the log law with the viscous sublayer's u⁺ = y⁺ (11.53 with the defaults), the shear stress is the viscous one.\n\nEach field takes, on each side, the condition of bcs, by default the flow's: periodic where the flow is, no flux through a no-slip wall (with wall functions), a free-slip wall or an outflow. An inflow needs the fields' values there, and a wall without wall functions (as for a manufactured solution) needs a condition of its own: give bcs = (k = sides, ε = sides), each a NamedTuple of Dirichlet, Neumann or Periodic for south, east, north and west (scalars.jl). initial gives the fields at t = 0, (k = f, ε = g) with f(x, y) and g(x, y) or numbers, by default uniform at a turbulence intensity of 5% of the velocity scale U and a length of 7% of the domain's smaller side ℓ, k₀ = 1.5 (0.05 U)² and ε₀ = Cμ^(3/4) k₀^(3/2)/(0.07 ℓ). sources adds (k = f, ε = g) with f(x, y, t) to their equations, and exact gives their exact solutions, for manufactured solutions. scheme convects both fields, van Leer's limiter by default, which keeps them positive.",
+      "supertype": "TurbulenceModel",
+      "fields": [
+        {
+          "name": "Cμ",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "C1",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "C2",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "σk",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "σε",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "κ",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "E",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "ylam",
+          "type": "Float64",
+          "note": "y* where the log law meets the viscous sublayer"
+        },
+        {
+          "name": "wall_functions",
+          "type": "Bool",
+          "note": ""
+        },
+        {
+          "name": "scheme",
+          "type": "S",
+          "note": ""
+        },
+        {
+          "name": "bcs",
+          "type": "B",
+          "note": "nothing, or (k = sides, ε = sides)"
+        },
+        {
+          "name": "initial",
+          "type": "I",
+          "note": "nothing, or (k = f(x, y), ε = g(x, y))"
+        },
+        {
+          "name": "sources",
+          "type": "Q",
+          "note": "nothing, or (k = f(x, y, t), ε = g(x, y, t))"
+        },
+        {
+          "name": "exact",
+          "type": "X",
+          "note": "nothing, or (k = f(x, y, t), ε = g(x, y, t))"
+        }
+      ],
+      "methods": [
+        {
+          "signature": "KEpsilon(; Cμ, C1, C2, σk, σε, κ, E, wall_functions, scheme, bcs, initial, sources, exact)",
+          "keywords": [
+            "C1",
+            "C2",
+            "Cμ",
+            "E",
+            "bcs",
+            "exact",
+            "initial",
+            "scheme",
+            "sources",
+            "wall_functions",
+            "κ",
+            "σk",
+            "σε"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "KEpsilon(Cμ::Float64, C1::Float64, C2::Float64, σk::Float64, σε::Float64, κ::Float64, E::Float64, ylam::Float64, wall_functions::Bool, scheme::S, bcs::B, initial::I, sources::Q, exact::X)",
           "keywords": [],
           "doc": ""
         }
@@ -1582,6 +1696,53 @@
       "methods": []
     },
     {
+      "name": "TurbulenceModel",
+      "kind": "abstract type",
+      "doc": "Turbulence models (RANS): the Reynolds-averaged equations close with an eddy viscosity ν_t, which joins the fluid's own in the stress, ∇·[2(ν + ν_t) S(u)]. A turbulence model is therefore a ViscosityModel (viscosity.jl): a problem declares one with viscosity_model(pb), as TurbulentChannel does, or WithViscosity(pb, KEpsilon()) gives any problem one. Its ν_t comes from fields that the flow carries, which the state holds and a discretization that supports the model advances (supports_turbulence and advance_turbulence!, interface.jl). viscosity(pb) stays the fluid's own viscosity. The model's fields diffuse with ν + ν_t/σ, and transported scalars with their own diffusivity alone. A turbulence model's viscosity is not bounded in advance, so Euler, AB2 and RK3 need dt; RK3CN's default step does not depend on the viscosity.",
+      "supertype": "ViscosityModel",
+      "fields": [],
+      "methods": []
+    },
+    {
+      "name": "TurbulentChannel",
+      "kind": "type",
+      "doc": "Fully developed flow between two parallel walls, the channel: walls at y = 0 and y = 2 (half height δ = 1), periodic along x over a length L, driven by a pressure gradient as the body force f = (1, 0), so that the wall's shear stress is u_τ² = 1 once the flow is steady: lengths are in δ, velocities in the friction velocity u_τ, and the viscosity is ν = 1/Re_τ, Re_τ = u_τ δ/ν. The flow starts from the 1/7 power law at the bulk velocity of the log law, and the velocity scale is that bulk velocity, U_b = ln(Re_τ)/0.41 + 5.2 - 1/0.41. model is the turbulence model.",
+      "supertype": "Problem",
+      "fields": [
+        {
+          "name": "Re_τ",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "L",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "model",
+          "type": "M<:TurbulenceModel",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "TurbulentChannel(; Re_τ, L, model)",
+          "keywords": [
+            "L",
+            "Re_τ",
+            "model"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "TurbulentChannel(Re_τ::Float64, L::Float64, model::M)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
       "name": "UniformSpacing",
       "kind": "type",
       "doc": "Cells of equal width L/N: the default.",
@@ -1777,6 +1938,32 @@
       ]
     },
     {
+      "name": "manufactured_turbulence",
+      "kind": "function",
+      "doc": "",
+      "supertype": "",
+      "fields": [],
+      "methods": [
+        {
+          "signature": "manufactured_turbulence(; ...)",
+          "keywords": [
+            "..."
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "manufactured_turbulence(pb::Problem; k0, ε0, scheme, kw...)",
+          "keywords": [
+            "k0",
+            "kw...",
+            "scheme",
+            "ε0"
+          ],
+          "doc": ""
+        }
+      ]
+    },
+    {
       "name": "manufactured_viscosity",
       "kind": "function",
       "doc": "",
@@ -1796,7 +1983,7 @@
     {
       "name": "mms_convergence",
       "kind": "function",
-      "doc": "Max velocity and pressure errors for each n and the observed orders, at the steady state or, with tend, at that time (with steps dt if given; keep them small enough for the spatial error to dominate). The same for each transported scalar of the problem, by name: ec.name and order_c.name.",
+      "doc": "Max velocity and pressure errors for each n and the observed orders, at the steady state or, with tend, at that time (with steps dt if given; keep them small enough for the spatial error to dominate). The same for each transported scalar of the problem, by name: ec.name and order_c.name, and for a turbulence model's fields: et.k and order_t.k for k-ε (empty without a turbulence model).",
       "supertype": "",
       "fields": [],
       "methods": [
@@ -1810,7 +1997,7 @@
             "tol",
             "ts"
           ],
-          "doc": "Max velocity and pressure errors for each n and the observed orders, at the steady state or, with tend, at that time (with steps dt if given; keep them small enough for the spatial error to dominate). The same for each transported scalar of the problem, by name: ec.name and order_c.name."
+          "doc": "Max velocity and pressure errors for each n and the observed orders, at the steady state or, with tend, at that time (with steps dt if given; keep them small enough for the spatial error to dominate). The same for each transported scalar of the problem, by name: ec.name and order_c.name, and for a turbulence model's fields: et.k and order_t.k for k-ε (empty without a turbulence model)."
         }
       ]
     },
@@ -1908,6 +2095,20 @@
           "signature": "wall_gradient(st::IncompressibleCFD.DGState, name::Symbol, side::Symbol)",
           "keywords": [],
           "doc": "--- Measures -------------------------------------------------------------------------------- The derivative of the scalar `name` along the outward normal of `side`, at the nodes along it in order: the flux through the side that the scalar's Laplacian takes (line.jl). On a Dirichlet side it is the derivative of the trace less τ times its departure from the side's value (Nitsche's penalty, τ = (p + 1)²/h, h the elements' size across the side), on a Neumann side the side's data. Each is exact for a linear scalar, and what the Laplacian takes out of the scalar is their integral along the sides, Σ ω q (the weights along the side): so at a steady state of a scalar without sources that crosses the sides only by diffusion, as through a box's walls, the fluxes through them balance to rounding. The side data must be up to date, as simulate leaves them."
+        }
+      ]
+    },
+    {
+      "name": "wall_shear_stress",
+      "kind": "function",
+      "doc": "The shear stress the fluid exerts on a no-slip wall along it, at the wall's nodes between its cells (Nx - 1 or Ny - 1 of them, the two at its ends left out): ν_w (u_p - u_wall)/y_p with wall functions, the viscous one without, in the direction of the flow next to the wall.",
+      "supertype": "",
+      "fields": [],
+      "methods": [
+        {
+          "signature": "wall_shear_stress(st::Fields, pb::Problem, side::Symbol)",
+          "keywords": [],
+          "doc": "The shear stress the fluid exerts on a no-slip wall along it, at the wall's nodes between its cells (Nx - 1 or Ny - 1 of them, the two at its ends left out): ν_w (u_p - u_wall)/y_p with wall functions, the viscous one without, in the direction of the flow next to the wall."
         }
       ]
     }
