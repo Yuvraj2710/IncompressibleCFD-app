@@ -10,6 +10,8 @@ equations, not their values.
 
 from __future__ import annotations
 
+import math
+
 import model_equations as me
 
 #: The cells along each direction, even, as MAC2 needs.
@@ -175,6 +177,58 @@ def study_script(solution: str, flow: str, scheme: str = "rk3cn") -> str:
         f"study = mms_convergence({STUDY_DISCRETIZATIONS[solution]}, ({grids}); pb,",
         f"                        ts = {_SCHEMES[scheme]})",
         'println("n: ", study.ns, ", velocity errors: ", study.eu, ", pressure errors: ", study.ep)',
+    ]) + "\n"
+
+
+#: The quantities of each of the gallery's benchmarks, as its tables name them, from what
+#: the package's example's analyse gives back.
+BENCHMARK_QUANTITIES = {
+    "heated_cavity": "(psi_mid = r.ψmid, psi_max = r.ψmax, psi_max_x = r.xψ, psi_max_y = r.yψ,\n"
+                     "             u_max = r.umax, u_max_y = r.yu, v_max = r.vmax, v_max_x = r.xv,\n"
+                     "             Nu = r.nu, Nu_max = r.numax, Nu_max_y = r.ynu)",
+    "step": "(x1 = r.x1, x2 = r.x2, x3 = r.x3, psi_lower = r.lower.ψ, x_lower = r.lower.x,\n"
+            "             y_lower = r.lower.y, omega_lower = r.lower.ω, psi_upper = r.upper.ψ,\n"
+            "             x_upper = r.upper.x, y_upper = r.upper.y, omega_upper = r.upper.ω)",
+}
+
+
+def benchmark_script(benchmark: str, cells: int, ra: float | None = None) -> str:
+    """The Julia script of one of the gallery's benchmarks, on a grid of `cells` cells
+    across: the heated cavity at the Rayleigh number ra, or the backward-facing step at
+    Re = 800, which takes none, on 30 times as many cells along it. It runs the package's example as the
+    gallery's script in julia/results/slow/ does, whose helpers analyse it, and sets
+    benchmark to its quantities."""
+    if benchmark == "heated_cavity":
+        rayleigh = f"1e{round(math.log10(ra))}"
+        lines = [
+            f"# The differentially heated cavity at Ra = {rayleigh} on {cells} × {cells} cells, as "
+            "the gallery of",
+            "# the IncompressibleCFD app runs it on finer grids (julia/results/slow/heated_cavity.jl):",
+            "# the package's example, MAC2 with central convection and RK3CN from rest to a residual",
+            "# of 1e-7, analysed by the example's helpers",
+            "using IncompressibleCFD",
+            'include(joinpath(pkgdir(IncompressibleCFD), "examples", "differentially_heated_cavity",',
+            '                 "helpers.jl"))',
+            f"s = solve({rayleigh}, {cells})",
+            f"r = analyse(s, {rayleigh})",
+        ]
+    else:
+        lines = [
+            f"# Gartling's (1990) backward-facing step at Re = 800 on {30 * cells} × {cells} cells, "
+            "as the gallery",
+            "# of the IncompressibleCFD app runs it on finer grids (julia/results/slow/step_re800.jl):",
+            "# the package's example, MAC2 with central convection and RK3CN from rest to a residual",
+            "# of 1e-6, analysed by the example's helpers",
+            "using IncompressibleCFD",
+            'include(joinpath(pkgdir(IncompressibleCFD), "examples", "backward_facing_step", '
+            '"helpers.jl"))',
+            f"s = simulate(BackwardFacingStep(L = 30.0), MAC2({30 * cells}, {cells}), RK3CN(); "
+            "tol = 1e-6)",
+            "r = analyse(s)",
+        ]
+    return "\n".join(lines + [
+        f"benchmark = {BENCHMARK_QUANTITIES[benchmark]}",
+        'foreach(((name, value),) -> println(name, " = ", value), pairs(benchmark))',
     ]) + "\n"
 
 
