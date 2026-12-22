@@ -169,6 +169,12 @@ def relative(found: float, reference: float) -> float:
     return (found - reference) / abs(reference)
 
 
+#: The heated cavity's quantities, as the tables name them.
+HEATED_QUANTITIES = {
+    "psi_mid": "ψ at the centre", "psi_max": "largest |ψ|", "psi_max_x": "  at x",
+    "psi_max_y": "  at y", "u_max": "largest u on x = 0.5", "u_max_y": "  at y",
+    "v_max": "largest v on y = 0.5", "v_max_x": "  at x", "Nu": "Nu, hot wall",
+    "Nu_max": "largest local Nu", "Nu_max_y": "  at y"}
 #: The heated cavity's references, the most accurate first: Le Quéré's spectral solution,
 #: Hortmann et al.'s extrapolated multigrid one, then de Vahl Davis's coarser grids.
 HEATED_CAVITY_SOURCES = ("Le Quéré (1991)", "Hortmann et al. (1990)", "de Vahl Davis (1983)")
@@ -221,6 +227,40 @@ def offset(x: float, y: float, reference_x: float, reference_y: float) -> float:
 #: Syrakos et al.'s (2014) averages of |u| and |v| over their 2048 × 2048 cells (Table 1).
 SYRAKOS_NORMS = {"u": 5.555e-2, "v": 3.260e-2}
 
+
+def shown_value(value: float | None, quantity: str = "") -> str:
+    """A value as the convection tables show it: to six significant digits, a position to
+    four decimals, or a dash for none."""
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return "–"
+    if quantity.endswith(("_x", "_y")):
+        return f"{value:.4f}"
+    return f"{value:.6g}"
+
+
+def signed(value: float, decimals: int) -> str:
+    """A difference with its sign, and none where it rounds to zero."""
+    rounded = round(value, decimals)
+    return f"{0:.{decimals}f}" if rounded == 0 else f"{rounded:+.{decimals}f}"
+
+
+def percent(fraction: float | None) -> str:
+    """A relative difference in percent, with its sign, or a dash for none."""
+    return "–" if fraction is None else signed(100 * fraction, 2) + "%"
+
+
+def power(ra: float) -> str:
+    """10³ and the like."""
+    return "10" + str(round(math.log10(ra))).translate(str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹"))
+
+
+#: The backward-facing step's eddies' points, which the tables and the chart name.
+STEP_POINTS = {"x1": "x₁, lower reattachment", "x2": "x₂, upper separation",
+               "x3": "x₃, upper reattachment"}
+#: The columns of the eddies' centres.
+STEP_CENTRES = {"psi_lower": "ψ lower", "x_lower": "x lower", "y_lower": "y lower",
+                "omega_lower": "ω lower", "psi_upper": "ψ upper", "x_upper": "x upper",
+                "y_upper": "y upper", "omega_upper": "ω upper"}
 
 # ── verification ─────────────────────────────────────────────────────────────
 
