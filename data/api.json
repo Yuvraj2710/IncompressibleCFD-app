@@ -606,7 +606,7 @@
         {
           "name": "T",
           "type": "T",
-          "note": "a turbulence model's fields, (k = ..., ε = ...) like a scalar's, or nothing"
+          "note": "a turbulence model's fields, each like a scalar's, or nothing"
         }
       ],
       "methods": [
@@ -618,17 +618,17 @@
         {
           "signature": "Fields(g::Grid)",
           "keywords": [],
-          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. With turbulent, k and ε too."
+          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. T holds a turbulence model's fields (turbulence_arrays, mac/turbulence.jl), or nothing."
         },
         {
           "signature": "Fields(g::Grid, sc::NamedTuple)",
           "keywords": [],
-          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. With turbulent, k and ε too."
+          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. T holds a turbulence model's fields (turbulence_arrays, mac/turbulence.jl), or nothing."
         },
         {
-          "signature": "Fields(g::Grid, sc::NamedTuple, turbulent::Bool)",
+          "signature": "Fields(g::Grid, sc::NamedTuple, T)",
           "keywords": [],
-          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. With turbulent, k and ε too."
+          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. T holds a turbulence model's fields (turbulence_arrays, mac/turbulence.jl), or nothing."
         }
       ]
     },
@@ -865,6 +865,238 @@
         },
         {
           "signature": "KEpsilon(Cμ::Float64, C1::Float64, C2::Float64, σk::Float64, σε::Float64, κ::Float64, E::Float64, ylam::Float64, wall_functions::Bool, scheme::S, bcs::B, initial::I, sources::Q, exact::X)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "KOmega",
+      "kind": "type",
+      "doc": "Wilcox's (2006) k-ω model as NASA's Turbulence Modeling Resource (TMR) gives it (Wilcox2006): ∂k/∂t + ∇·(u k) = P - β* k ω + ∇·[(ν + σk k/ω) ∇k], ∂ω/∂t + ∇·(u ω) = γ (ω/k) P - β ω² + (σd/ω) ∇k·∇ω + ∇·[(ν + σω k/ω) ∇ω], with ν_t = k/ω̂, the stress limiter ω̂ = max(ω, Clim √(γ̇²/β*)), P = ν_t γ̇², and σd = σd0 where ∇k·∇ω > 0, zero elsewhere. In two dimensions β = β0 (Wilcox's fβ is 1). The constants are β* = 0.09, β0 = 0.0708, γ = 13/25, σk = 3/5, σω = 1/2, σd0 = 1/8 and Clim = 7/8. With production_limiter, k's production is min(P, 20β* ω k), TMR's Wilcox2006-klim (ω's is not limited), which TMR finds makes very little difference.",
+      "supertype": "IncompressibleCFD.AbstractKOmega",
+      "fields": [
+        {
+          "name": "βstar",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "β0",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "γ",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "σk",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "σω",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "σd0",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "Clim",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "production_limiter",
+          "type": "Bool",
+          "note": ""
+        },
+        {
+          "name": "wall_treatment",
+          "type": "Bool",
+          "note": ""
+        },
+        {
+          "name": "scheme",
+          "type": "S",
+          "note": ""
+        },
+        {
+          "name": "bcs",
+          "type": "B",
+          "note": "nothing, or (k = sides, ω = sides)"
+        },
+        {
+          "name": "initial",
+          "type": "I",
+          "note": "nothing, or (k = f(x, y), ω = g(x, y))"
+        },
+        {
+          "name": "sources",
+          "type": "Q",
+          "note": "nothing, or (k = f(x, y, t), ω = g(x, y, t))"
+        },
+        {
+          "name": "exact",
+          "type": "X",
+          "note": "nothing, or (k = f(x, y, t), ω = g(x, y, t))"
+        }
+      ],
+      "methods": [
+        {
+          "signature": "KOmega(; βstar, β0, γ, σk, σω, σd0, Clim, production_limiter, wall_treatment, scheme, bcs, initial, sources, exact)",
+          "keywords": [
+            "Clim",
+            "bcs",
+            "exact",
+            "initial",
+            "production_limiter",
+            "scheme",
+            "sources",
+            "wall_treatment",
+            "β0",
+            "βstar",
+            "γ",
+            "σd0",
+            "σk",
+            "σω"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "KOmega(βstar::Float64, β0::Float64, γ::Float64, σk::Float64, σω::Float64, σd0::Float64, Clim::Float64, production_limiter::Bool, wall_treatment::Bool, scheme::S, bcs::B, initial::I, sources::Q, exact::X)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "KOmegaSST",
+      "kind": "type",
+      "doc": "Menter's (1994) shear-stress transport (SST) model as TMR gives it (SST): Wilcox's (1988) k-ω model near walls, blended into the k-ε model written for ω away from them, ∂k/∂t + ∇·(u k) = P_k - β* k ω + ∇·[(ν + σk ν_t) ∇k], ∂ω/∂t + ∇·(u ω) = (γ/ν_t) P - β ω² + ∇·[(ν + σω ν_t) ∇ω] + 2 (1 - F1) (σω2/ω) ∇k·∇ω, with ν_t = a1 k/max(a1 ω, Ω F2), Ω the vorticity's magnitude, P = ν_t γ̇², and with production_limiter (the default, as TMR recommends) P_k = min(P, 20β* ω k), else P. Each of σk, σω, β and γ blends its value near walls (set 1) with its value away from them (set 2), φ = F1 φ1 + (1 - F1) φ2, through F1 = tanh(arg1⁴),  arg1 = min(max(√k/(β* ω d), 500ν/(d² ω)), 4σω2 k/(CD d²)), CD = max(2σω2 ∇k·∇ω/ω, 10⁻²⁰),  F2 = tanh(arg2²),  arg2 = max(2√k/(β* ω d), 500ν/(d² ω)), d being the distance to the nearest wall; away from every wall (d = ∞) both vanish. The constants are σk1 = 0.85, σω1 = 0.5, β1 = 0.075, σk2 = 1, σω2 = 0.856, β2 = 0.0828, β* = 0.09, κ = 0.41 and a1 = 0.31, and γi = βi/β* - σωi κ²/√β*.",
+      "supertype": "IncompressibleCFD.AbstractKOmega",
+      "fields": [
+        {
+          "name": "βstar",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "κ",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "a1",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "σk1",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "σω1",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "β1",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "γ1",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "σk2",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "σω2",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "β2",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "γ2",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "production_limiter",
+          "type": "Bool",
+          "note": ""
+        },
+        {
+          "name": "wall_treatment",
+          "type": "Bool",
+          "note": ""
+        },
+        {
+          "name": "scheme",
+          "type": "S",
+          "note": ""
+        },
+        {
+          "name": "bcs",
+          "type": "B",
+          "note": ""
+        },
+        {
+          "name": "initial",
+          "type": "I",
+          "note": ""
+        },
+        {
+          "name": "sources",
+          "type": "Q",
+          "note": ""
+        },
+        {
+          "name": "exact",
+          "type": "X",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "KOmegaSST(; σk1, σω1, β1, σk2, σω2, β2, βstar, κ, a1, production_limiter, wall_treatment, scheme, bcs, initial, sources, exact)",
+          "keywords": [
+            "a1",
+            "bcs",
+            "exact",
+            "initial",
+            "production_limiter",
+            "scheme",
+            "sources",
+            "wall_treatment",
+            "β1",
+            "β2",
+            "βstar",
+            "κ",
+            "σk1",
+            "σk2",
+            "σω1",
+            "σω2"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "KOmegaSST(βstar::Float64, κ::Float64, a1::Float64, σk1::Float64, σω1::Float64, β1::Float64, γ1::Float64, σk2::Float64, σω2::Float64, β2::Float64, γ2::Float64, production_limiter::Bool, wall_treatment::Bool, scheme::S, bcs::B, initial::I, sources::Q, exact::X)",
           "keywords": [],
           "doc": ""
         }
@@ -1779,6 +2011,126 @@
       "methods": []
     },
     {
+      "name": "SpalartAllmaras",
+      "kind": "type",
+      "doc": "Spalart and Allmaras's (1992) one-equation model as NASA's Turbulence Modeling Resource (TMR) gives it (SA): a working viscosity ν̃, equal to ν_t away from walls, is carried by the mean flow and diffused, and the state holds it as (ν̃ = ...,): ∂ν̃/∂t + ∇·(u ν̃) = cb1 (1 - ft2) S̃ ν̃ - (cw1 fw - (cb1/κ²) ft2) (ν̃/d)² + (1/σ) [∇·((ν + ν̃) ∇ν̃) + cb2 |∇ν̃|²], with ν_t = ν̃ fv1, fv1 = χ³/(χ³ + cv1³) and χ = ν̃/ν; S̃ = Ω + S̄, Ω the vorticity's magnitude, S̄ = ν̃ fv2/(κ² d²), fv2 = 1 - χ/(1 + χ fv1) and d the distance to the nearest wall; fw = g ((1 + cw3⁶)/(g⁶ + cw3⁶))^(1/6), g = r + cw2 (r⁶ - r), r = min(ν̃/(S̃ κ² d²), 10); and ft2 = ct3 exp(-ct4 χ²). Where S̄ < -c2 Ω, S̃ = Ω + Ω (c2² Ω + c3 S̄)/((c3 - 2c2) Ω - S̄) instead (TMR's note 1(c), after Allmaras, Johnson & Spalart 2012, with c2 = 0.7 and c3 = 0.9), which keeps S̃ positive where Ω is; where S̃ vanishes, r = 10. Away from every wall (d = ∞) S̄ and the destruction vanish. The constants are cb1 = 0.1355, σ = 2/3, cb2 = 0.622, κ = 0.41, cw1 = cb1/κ² + (1 + cb2)/σ, cw2 = 0.3, cw3 = 2, cv1 = 7.1, ct3 = 1.2 and ct4 = 0.5; ct3 = 0 is TMR's SA-noft2. ν̃ grows linearly from zero on a no-slip wall, on grids whose cells next to it have their centres at y⁺ of about 1 or less.\n\nν̃ takes, on each side, the condition of bcs, by default the flow's: periodic where the flow is, zero on a no-slip wall, and no flux through a free-slip wall or an outflow. An inflow needs its value there, which TMR puts at 3ν to 5ν in a free stream: give bcs = (ν̃ = sides,), sides a NamedTuple of Dirichlet, Neumann or Periodic for south, east, north and west (scalars.jl). initial gives ν̃ at t = 0, (ν̃ = f,) with f(x, y) or a number, by default the k-ε models' ν_t, uniform at k₀ = 1.5 (0.05 U)² and a length of 7% of the domain's smaller side ℓ: ν̃₀ = Cμ^(1/4) √k₀ 0.07 ℓ. sources adds (ν̃ = f,) with f(x, y, t) to its equation, and exact gives its exact solution, for manufactured solutions. scheme convects it, van Leer's limiter by default.",
+      "supertype": "TurbulenceModel",
+      "fields": [
+        {
+          "name": "cb1",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "σ",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "cb2",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "κ",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "cw1",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "cw2",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "cw3",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "cv1",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "ct3",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "ct4",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "c2",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "c3",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "scheme",
+          "type": "S",
+          "note": ""
+        },
+        {
+          "name": "bcs",
+          "type": "B",
+          "note": "nothing, or (ν̃ = sides,)"
+        },
+        {
+          "name": "initial",
+          "type": "I",
+          "note": "nothing, or (ν̃ = f(x, y),)"
+        },
+        {
+          "name": "sources",
+          "type": "Q",
+          "note": "nothing, or (ν̃ = f(x, y, t),)"
+        },
+        {
+          "name": "exact",
+          "type": "X",
+          "note": "nothing, or (ν̃ = f(x, y, t),)"
+        }
+      ],
+      "methods": [
+        {
+          "signature": "SpalartAllmaras(; cb1, σ, cb2, κ, cw2, cw3, cv1, ct3, ct4, scheme, bcs, initial, sources, exact)",
+          "keywords": [
+            "bcs",
+            "cb1",
+            "cb2",
+            "ct3",
+            "ct4",
+            "cv1",
+            "cw2",
+            "cw3",
+            "exact",
+            "initial",
+            "scheme",
+            "sources",
+            "κ",
+            "σ"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "SpalartAllmaras(cb1::Float64, σ::Float64, cb2::Float64, κ::Float64, cw1::Float64, cw2::Float64, cw3::Float64, cv1::Float64, ct3::Float64, ct4::Float64, c2::Float64, c3::Float64, scheme::S, bcs::B, initial::I, sources::Q, exact::X)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
       "name": "StokesSecondProblem",
       "kind": "type",
       "doc": "Stokes' second problem: the wall y = 0 oscillates along itself, u = U cos ωt, under the layer [0, L] x [0, H], periodic along x, whose side y = H is free-slip. Its time-periodic state, from which it starts, is exact: with δ = √(2ν/ω) the depth of the Stokes layer and k = (1 + i)/δ, u = U Re[e^{iωt} cosh(k(H - y)) / cosh(kH)],  v = 0,  p = 0. Re = |U| H / ν.",
@@ -1902,7 +2254,7 @@
     {
       "name": "TurbulentBackwardStep",
       "kind": "type",
-      "doc": "Driver & Seegmiller's (1985) backward-facing step as NASA's Turbulence Modeling Resource (TMR) poses it, in lengths of the step's height H = 1: a channel 8 high over the step, 9 behind it, the step at x = upstream and the outflow downstream behind it. The fluid enters the channel at x = 0, 1 < y < 9, at the uniform velocity 1, with turbulence of intensity Tu and viscosity ratio ν_t/ν = ratio, k = 1.5 Tu² and ε = Cμ k²/(ratio ν); the channel's walls start there, so its boundary layers grow along the length upstream ahead of the step. The step is the solid block [0, upstream] x [0, 1] (solids.jl). Re = H/ν on the inflow's velocity. The flow starts at the inflow's velocity above the step's top, and at rest below it; k and ε start at the inflow's values. model is a KEpsilon with wall functions: unless it has conditions and initial fields of its own, it takes the inflow's and Neumann conditions on the other sides.\n\nThe experiment's Re_H = 36,000 is on U_ref, the channel's centreline velocity 4H ahead of the step, where the boundary layer on its floor is Re_θ ≈ 5000. With the standard k-ε model and wall functions the defaults give both: the boundary layers grown over 96H make U_ref about 5% faster than the inflow, Re_H about 36,000, and Re_θ about 5000.",
+      "doc": "Driver & Seegmiller's (1985) backward-facing step as NASA's Turbulence Modeling Resource (TMR) poses it, in lengths of the step's height H = 1: a channel 8 high over the step, 9 behind it, the step at x = upstream and the outflow downstream behind it. The fluid enters the channel at x = 0, 1 < y < 9, at the uniform velocity 1, with turbulence of intensity Tu and viscosity ratio ν_t/ν = ratio: k = 1.5 Tu², and for the k-ε model ε = Cμ k²/(ratio ν), for the k-ω models ω = k/(ratio ν), and for Spalart–Allmaras the ν̃ whose ν_t = ν̃ fv1 is ratio ν. The channel's walls start there, so its boundary layers grow along the length upstream ahead of the step. The step is the solid block [0, upstream] x [0, 1] (solids.jl). Re = H/ν on the inflow's velocity. The flow starts at the inflow's velocity above the step's top, and at rest below it; the model's fields start at the inflow's values. model is the k-ε model with wall functions (KEpsilon()), a k-ω model with the wall treatment or Spalart–Allmaras, the last two on grids fine enough at the walls for them: unless it has conditions and initial fields of its own, it takes the inflow's, and on the other sides Neumann conditions, but zero for k and ν̃ on the floor and ceiling where they resolve the sublayer.\n\nThe experiment's Re_H = 36,000 is on U_ref, the channel's centreline velocity 4H ahead of the step, where the boundary layer on its floor is Re_θ ≈ 5000. With the standard k-ε model and wall functions the defaults give both: the boundary layers grown over 96H make U_ref about 5% faster than the inflow, Re_H about 36,000, and Re_θ about 5000.",
       "supertype": "Problem",
       "fields": [
         {
@@ -1932,7 +2284,7 @@
         },
         {
           "name": "model",
-          "type": "M<:KEpsilon",
+          "type": "M<:TurbulenceModel",
           "note": ""
         }
       ],
@@ -2235,11 +2587,27 @@
           "doc": ""
         },
         {
-          "signature": "manufactured_turbulence(pb::Union{Nothing, Problem}; model, k0, ε0)",
+          "signature": "manufactured_turbulence(pb::Union{Nothing, Problem}, model::IncompressibleCFD.AbstractKEpsilon; k0, ε0)",
           "keywords": [
             "k0",
-            "model",
             "ε0"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "manufactured_turbulence(pb::Union{Nothing, Problem}, model::Union{IncompressibleCFD.AbstractKOmega, SpalartAllmaras}; k0, ω0, ν̃0)",
+          "keywords": [
+            "k0",
+            "ν̃0",
+            "ω0"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "manufactured_turbulence(pb::Union{Nothing, Problem}; model, kw...)",
+          "keywords": [
+            "kw...",
+            "model"
           ],
           "doc": ""
         }
