@@ -97,11 +97,11 @@ def answering(monkeypatch, answer=None, error=None):
     monkeypatch.setattr(live_run, "_runner", lambda: SimpleNamespace(run=entry, study=entry))
 
 
-def an_answer(fields=None, history=None) -> Answer:
+def an_answer(fields=None, history=None, walls=None) -> Answer:
     return Answer(failure=None, steps=274, t=22.25, residual=9.8e-7, divergence=8.9e-16,
                   seconds=3.2, printed="steps: 274\n", cavity=100.0, yu=(0.25, 0.75),
                   u_cl=(-0.2, 0.3), xv=(0.25, 0.75), v_cl=(0.1, -0.1), fields=fields,
-                  history=history)
+                  history=history, walls=walls)
 
 
 def test_a_run_reads_julia_s_answer_into_python_s_values(monkeypatch):
@@ -139,6 +139,32 @@ def test_a_run_reads_its_history(monkeypatch, tol):
 def test_a_run_without_simulate_has_no_history(monkeypatch):
     answering(monkeypatch, an_answer(history=None))
     assert live_run.run("the script").history is None
+
+
+def test_a_run_reads_its_walls(monkeypatch):
+    answering(monkeypatch, an_answer(walls=Answer(
+        gradients=[Answer(name="T", side="west", s=(0.25, 0.75), values=(1, 2), mean=1.5),
+                   Answer(name="T", side="east", s=(0.25, 0.75), values=(-1, -2), mean=-1.5)],
+        stress=[Answer(side="south", s=(0.5,), values=(float("nan"),))], why=None)))
+    walls = live_run.run("the script").walls
+    assert list(walls.gradients) == ["T"]
+    west, east = walls.gradients["T"]
+    assert (west.side, west.s.tolist(), west.values.tolist(), west.mean) == (
+        "west", [0.25, 0.75], [1, 2], 1.5)
+    assert west.values.dtype == float and east.mean == -1.5
+    [south] = walls.stress
+    assert south.side == "south" and np.isnan(south.values).all() and south.mean is None
+    assert walls.why is None
+
+
+def test_a_run_without_a_shear_stress_reads_why(monkeypatch):
+    answering(monkeypatch, an_answer(walls=Answer(gradients=[], stress=None, why="dgsem")))
+    assert live_run.run("the script").walls == live_run.Walls({}, None, "dgsem")
+
+
+def test_a_run_without_a_problem_has_no_walls(monkeypatch):
+    answering(monkeypatch, an_answer(walls=None))
+    assert live_run.run("the script").walls is None
 
 
 def test_a_study_reads_julia_s_answer_into_python_s_values(monkeypatch):
@@ -286,6 +312,11 @@ def test_a_run_s_solid_cells_are_marked():
     solid = np.zeros((8, 8), dtype=bool)
     solid[:4, :2] = True                    # the cells west of x = 1/2 and south of y = 1/4
     assert np.array_equal(run.fields.solid, solid)
+    # The shear stress on the walls, the east side being open, but at the nodes between cells
+    # of which one is solid: along the south wall up to x = 1/2, along the west up to y = 1/4
+    stress = {side.side: np.isnan(side.values).tolist() for side in run.walls.stress}
+    assert stress == {"south": [True] * 4 + [False] * 3, "north": [False] * 7,
+                      "west": [True] * 2 + [False] * 5}
 
 
 @julia
@@ -310,6 +341,72 @@ st.C.c .= [x^3 - y for x in m.x.x, y in m.y.x]
     assert np.allclose(fields.p, x * y - 3 * y**2, atol=1e-12)
     assert np.allclose(fields.scalars["c"], x**3 - y, atol=1e-12)
     assert not fields.solid.any() and fields.sampled
+
+
+#: Couette flow, steady from the start: u = y between a wall at rest and one sliding at
+#: unit speed, ν = 0.1, carrying c = 1 - y between the walls, on a discretization.
+COUETTE = """using IncompressibleCFD
+c = Scalar(diffusivity = 0.1, bcs = (south = Dirichlet(1.0), east = Periodic(),
+                                     north = Dirichlet(0.0), west = Periodic()),
+           initial = (x, y) -> 1 - y)
+pb = WithScalars(CouetteFlow(Re = 10.0, A = 0.0), (; c))
+s = simulate(pb, {}, RK3CN(); tend = 0.1)
+"""
+
+
+@julia
+@pytest.mark.parametrize("discretization", ["MAC2(8)", "DGSEM(2, 2, 4)"])
+def test_the_walls_of_a_steady_couette_flow_are_exact(discretization):
+    # The schemes keep the linear profiles exactly: along the outward normals, c's derivative
+    # is 1 on the south wall and -1 on the north, and the shear stress ν ∂u/∂y pushes the
+    # south wall along x and holds the north one back
+    walls = live_run.run(COUETTE.format(discretization)).walls
+    [south, north] = walls.gradients["c"]               # the periodic sides have none
+    assert (south.side, north.side) == ("south", "north")
+    assert np.allclose(south.values, 1, atol=1e-12) and np.allclose(north.values, -1, atol=1e-12)
+    assert south.mean == pytest.approx(1, abs=1e-12)
+    assert north.mean == pytest.approx(-1, abs=1e-12)
+    if discretization.startswith("MAC2"):
+        # At the centres of the cells beside the walls, and at the nodes between them
+        assert np.allclose(south.s, np.arange(1, 16, 2) / 16)
+        [lower, upper] = walls.stress
+        assert (lower.side, upper.side) == ("south", "north")
+        assert np.allclose(lower.s, np.arange(1, 8) / 8)
+        assert np.allclose(lower.values, 0.1, atol=1e-12)
+        assert np.allclose(upper.values, -0.1, atol=1e-12)
+    else:
+        # At each element's nodes along the side, which meet at x = 1/2
+        assert len(south.s) == 10 and (south.s[0], south.s[-1]) == (0, 1)
+        assert walls.stress is None and walls.why == "dgsem"
+
+
+@julia
+def test_the_heated_cavity_s_walls_give_the_gallery_s_nusselt_number():
+    # The gallery's run at Ra = 10³ on 32 × 32 cells, as julia/results/slow/heated_cavity.jl
+    # makes it: the hot wall's average Nusselt number, which the cold wall's balances
+    run = live_run.run("""using IncompressibleCFD
+pb = DifferentiallyHeatedCavity(Ra = 1e3, Pr = 0.71)
+s = simulate(pb, MAC2(32), RK3CN(); tol = 1e-7)
+""")
+    sides = {side.side: side for side in run.walls.gradients["T"]}
+    assert list(sides) == ["south", "east", "north", "west"]
+    table = va.read("heated_cavity.csv")
+    [nu] = va.rows(table, Ra=1e3, solution="MAC2 N=32", quantity="Nu")
+    assert sides["west"].mean == pytest.approx(nu["value"], rel=1e-8)
+    assert sides["east"].mean == pytest.approx(-nu["value"], rel=1e-8)
+    # The largest at a cell, a little short of the peak between them, which the gallery finds
+    [peak] = va.rows(table, Ra=1e3, solution="MAC2 N=32", quantity="Nu_max")
+    assert sides["west"].values.max() == pytest.approx(peak["value"], rel=1e-3)
+    # The insulated walls let no heat through
+    assert np.allclose(sides["south"].values, 0, atol=1e-14)
+    assert np.allclose(sides["north"].values, 0, atol=1e-14)
+    assert [side.side for side in run.walls.stress] == ["south", "east", "north", "west"]
+
+
+@julia
+def test_a_fluid_whose_viscosity_varies_has_no_shear_stress():
+    walls = live_run.run(js.script(me.Options(viscosity="power_law"), cells=8, tend=0.05)).walls
+    assert walls == live_run.Walls({}, None, "viscosity")
 
 
 @julia
