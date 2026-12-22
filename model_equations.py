@@ -92,8 +92,9 @@ class Options:
     """A flow setup as the visitor picks it. Choices that do not apply are ignored.
 
     A moving north wall is the cavity's lid, which slides at the lid speed; a moving
-    wall on another side slides at a speed of its own. The flow may carry a scalar, with
-    a condition of its own on each side, which may push the flow by its buoyancy."""
+    wall on another side slides at a speed of its own. The flow may carry a scalar c, with
+    a condition of its own on each side, which may push the flow by its buoyancy; and a
+    second scalar T beside it, with conditions and a buoyancy of its own."""
 
     south: str = "no_slip"
     east: str = "no_slip"
@@ -109,6 +110,12 @@ class Options:
     source: bool = False
     initial: bool = False
     buoyancy: bool = False
+    second_scalar: bool = False
+    second_scalar_south: str = "dirichlet"
+    second_scalar_east: str = "dirichlet"
+    second_scalar_north: str = "dirichlet"
+    second_scalar_west: str = "dirichlet"
+    second_scalar_buoyancy: bool = False
     density: str = "constant"
     discretization: str = "mac2"
     convection: str = "central"
@@ -125,6 +132,9 @@ class Options:
 
     def scalar_condition(self, side: str) -> str:
         return getattr(self, f"scalar_{side}")
+
+    def second_scalar_condition(self, side: str) -> str:
+        return getattr(self, f"second_scalar_{side}")
 
     @property
     def cavity_walls(self) -> bool:
@@ -154,6 +164,10 @@ EXAMPLES = {
     "Cavity heated from the side": Options(
         north="no_slip", scalar=True, scalar_south="neumann", scalar_north="neumann",
         buoyancy=True),
+    "Temperature and concentration in a cavity heated from the side": Options(
+        north="no_slip", scalar=True, scalar_south="neumann", scalar_north="neumann",
+        buoyancy=True, second_scalar=True, second_scalar_south="neumann",
+        second_scalar_north="neumann", second_scalar_buoyancy=True),
     "Layer heated from below, periodic along x": Options(
         east="periodic", north="no_slip", west="periodic", scalar=True, scalar_east="periodic",
         scalar_west="periodic", initial=True, buoyancy=True),
@@ -174,8 +188,9 @@ def choices(name: str, options: Options) -> Optional[dict]:
 
     A periodic side pairs with the side across from it: north is periodic exactly when
     south is, and west exactly when east is. A scalar is periodic on the sides where the
-    flow is, and only there. The density may follow the scalar where there is one, and
-    stays constant where the scalar's buoyancy pushes the flow.
+    flow is, and only there. A second scalar goes beside the first. The density may follow
+    the first scalar where there is one, and stays constant where a scalar's buoyancy
+    pushes the flow.
     """
     if name in ("south", "east"):
         return CONDITIONS
@@ -195,9 +210,19 @@ def choices(name: str, options: Options) -> Optional[dict]:
         if options.condition(name.removeprefix("scalar_")) == "periodic":
             return {"periodic": SCALAR_CONDITIONS["periodic"]}
         return _without(SCALAR_CONDITIONS, "periodic")
+    if name == "second_scalar":
+        return BOOLEAN if options.scalar else None
+    if name.startswith("second_scalar_") and name.removeprefix("second_scalar_") in SIDES:
+        if not (options.scalar and options.second_scalar):
+            return None
+        if options.condition(name.removeprefix("second_scalar_")) == "periodic":
+            return {"periodic": SCALAR_CONDITIONS["periodic"]}
+        return _without(SCALAR_CONDITIONS, "periodic")
+    if name == "second_scalar_buoyancy":
+        return BOOLEAN if options.scalar and options.second_scalar else None
     if name == "density":
         # The Boussinesq approximation keeps the density constant but in the weight
-        if options.buoyancy:
+        if options.buoyancy or options.second_scalar_buoyancy:
             return {"constant": DENSITIES["constant"]}
         return DENSITIES if options.scalar else _without(DENSITIES, "scalar")
     if name == "discretization":
@@ -240,7 +265,8 @@ _ALL_VALUES = {side: CONDITIONS for side in SIDES} | {
     "convection": CONVECTIONS,
     "time_scheme": TIME_SCHEMES,
     "x_spacing": SPACINGS["x"], "y_spacing": SPACINGS["y"]} | {
-    f"scalar_{side}": SCALAR_CONDITIONS for side in SIDES}
+    f"scalar_{side}": SCALAR_CONDITIONS for side in SIDES} | {
+    f"second_scalar_{side}": SCALAR_CONDITIONS for side in SIDES}
 
 
 def to_query(options: Options) -> dict[str, str]:
@@ -428,15 +454,69 @@ def _side_equation(o: Options, side: str) -> tuple[str, tuple[Symbol, ...]]:
 
 SYMBOL_C = Symbol("c", "scalar the flow carries, such as a temperature or a concentration",
                   "WithScalars.scalars")
-#: The buoyancy of the scalar, the Boussinesq approximation's body force.
-BUOYANCY = r" - \beta\, (c - c_{\mathrm{ref}})\, \mathbf{g}"
-BUOYANCY_SYMBOLS = (
-    SYMBOL_C,
-    Symbol(r"\beta", "expansion coefficient: the density falls by $\\beta$ per unit of $c$",
-           "Buoyancy:expansion"),
-    Symbol(r"c_{\mathrm{ref}}", "reference value of the scalar, at which it does not push "
-           "the flow", "Buoyancy:reference"),
-    Symbol(r"\mathbf{g} = (g_x, g_y)", "gravity", "Buoyancy:gravity"))
+SYMBOL_SECOND = Symbol("T", "second scalar the flow carries, such as a temperature beside "
+                       "the concentration $c$", "WithScalars.scalars")
+SYMBOL_GRAVITY = Symbol(r"\mathbf{g} = (g_x, g_y)", "gravity", "Buoyancy:gravity")
+
+
+def _two(o: Options) -> bool:
+    """Whether the flow carries two scalars, whose symbols then carry their names."""
+    return o.scalar and o.second_scalar
+
+
+def _scalars(o: Options) -> tuple[str, ...]:
+    """The names of the scalars the flow carries: c, and T beside it."""
+    return ("c", "T") if _two(o) else ("c",) if o.scalar else ()
+
+
+def _buoyant(o: Options, name: str) -> bool:
+    return o.buoyancy if name == "c" else o.second_scalar_buoyancy
+
+
+def _diffusivity(o: Options, name: str) -> Symbol:
+    if not _two(o):
+        return Symbol(r"\kappa", "diffusivity of the scalar", "Scalar:diffusivity")
+    return Symbol(rf"\kappa_{name}", f"diffusivity of ${name}$", "Scalar:diffusivity")
+
+
+def _buoyancy(o: Options, name: str) -> tuple[str, tuple[Symbol, ...]]:
+    """The buoyancy of a scalar, the Boussinesq approximation's body force, with its symbols."""
+    beta = rf"\beta_{name}" if _two(o) else r"\beta"
+    of = f" of ${name}$" if _two(o) else ""
+    return (rf" - {beta}\, ({name} - {name}_{{\mathrm{{ref}}}})\, \mathbf{{g}}",
+            (SYMBOL_C if name == "c" else SYMBOL_SECOND,
+             Symbol(beta, f"expansion coefficient{of}: the density falls by ${beta}$ per unit "
+                    f"of ${name}$", "Buoyancy:expansion"),
+             Symbol(rf"{name}_{{\mathrm{{ref}}}}",
+                    f"reference value of the scalar ${name}$, at "
+                    "which it does not push the flow", "Buoyancy:reference"),
+             SYMBOL_GRAVITY))
+
+
+def _buoyancy_text(o: Options) -> str:
+    """What the momentum balance says of the scalars' buoyancy, where one pushes the flow."""
+    names = [name for name in _scalars(o) if _buoyant(o, name)]
+    if len(names) == 2:
+        return (" The scalars $c$ and $T$ push the flow by their buoyancy, the Boussinesq "
+                "approximation: its density varies with them only in the weight, and the "
+                "pressure takes up the weight's constant part. Each scalar's "
+                "`Scalar(buoyancy = Buoyancy(expansion = …, gravity = (gx, gy), "
+                "reference = …))` sets its own; the defaults, $\\beta_c = \\beta_T = 1$, "
+                "$\\mathbf{g} = (0, -1)$ and $c_{\\mathrm{ref}} = T_{\\mathrm{ref}} = 0$, make "
+                "the force $c + T$ along $y$. Expansion coefficients of opposite signs, as heat "
+                "and salt have in the sea, push opposite ways.")
+    if not names:
+        return ""
+    [name] = names
+    beta = rf"\beta_{name}" if _two(o) else r"\beta"
+    return (f" The scalar ${name}$ pushes the flow by its buoyancy, the Boussinesq "
+            f"approximation: its density varies with ${name}$ only in the weight, and the "
+            "pressure takes up the weight's constant part. "
+            "`Scalar(buoyancy = Buoyancy(expansion = …, gravity = (gx, gy), "
+            f"reference = …))` sets it; the defaults, ${beta} = 1$, "
+            f"$\\mathbf{{g}} = (0, -1)$ and ${name}_{{\\mathrm{{ref}}}} = 0$, make the force "
+            f"${name}$ along $y$. `DifferentiallyHeatedCavity` and `RayleighBenard` set up "
+            "natural convection with this buoyancy, in free-fall units of their own.")
 
 
 #: For each viscosity model: its equation, its symbols, and what sets it.
@@ -504,17 +584,13 @@ SYMBOL_RHO = Symbol(r"\rho", "density relative to the reference density", "WithD
 
 
 def _mass_and_momentum(o: Options) -> Section:
-    buoyancy, symbols, after = "", (), ""
-    if o.buoyancy:
-        buoyancy, symbols = BUOYANCY, BUOYANCY_SYMBOLS
-        after = (" The scalar $c$ pushes the flow by its buoyancy, the Boussinesq "
-                 "approximation: its density varies with $c$ only in the weight, and the "
-                 "pressure takes up the weight's constant part. "
-                 "`Scalar(buoyancy = Buoyancy(expansion = …, gravity = (gx, gy), "
-                 "reference = …))` sets it; the defaults, $\\beta = 1$, "
-                 "$\\mathbf{g} = (0, -1)$ and $c_{\\mathrm{ref}} = 0$, make the force $c$ "
-                 "along $y$. `DifferentiallyHeatedCavity` and `RayleighBenard` set up natural "
-                 "convection with this buoyancy, in free-fall units of their own.")
+    buoyancy, symbols = "", ()
+    for name in _scalars(o):
+        if _buoyant(o, name):
+            term, brought = _buoyancy(o, name)
+            buoyancy += term
+            symbols += tuple(symbol for symbol in brought if symbol not in symbols)
+    after = _buoyancy_text(o)
     head = (Symbol(r"\mathbf{u} = (u, v)", "velocity"),
             Symbol("p", "pressure divided by the density"),
             SYMBOL_T)
@@ -574,25 +650,53 @@ def _mass_and_momentum(o: Options) -> Section:
     )
 
 
+def _transport(o: Options, name: str) -> str:
+    """The transport equation of a scalar: c's with its source, where it has one."""
+    source = " + s(x, y, t)" if name == "c" and o.source else ""
+    return (rf"\frac{{\partial {name}}}{{\partial t}} + \nabla \cdot (\mathbf{{u}}\, {name}) = "
+            rf"{_diffusivity(o, name).tex} \nabla^2 {name}" + source)
+
+
 def _scalar_transport(o: Options) -> Section:
-    source = " + s(x, y, t)" if o.source else ""
-    symbols = [SYMBOL_C, Symbol(r"\kappa", "diffusivity of the scalar", "Scalar:diffusivity")]
+    symbols = [SYMBOL_C, _diffusivity(o, "c")]
+    if o.source:
+        symbols.append(Symbol("s(x, y, t)", "source of the scalar $c$", "Scalar:source"))
+    if _two(o):
+        symbols += [SYMBOL_SECOND, _diffusivity(o, "T")]
+        after = "A run to a steady state waits for the scalars to settle too."
+        if o.source:
+            after = "`source` gives the source $s$ of $c$ as a function `(x, y, t) -> s`. " + after
+        if o.buoyancy and o.second_scalar_buoyancy:
+            roles = "Both push the flow by their buoyancy, in the momentum balance above."
+        elif o.buoyancy or o.density == "scalar":
+            roles = ("$c$ " + ("pushes the flow by its buoyancy" if o.buoyancy else
+                               "sets the density")
+                     + ", in the momentum balance above, and $T$ is passive.")
+        elif o.second_scalar_buoyancy:
+            roles = ("$T$ pushes the flow by its buoyancy, in the momentum balance above, and "
+                     "$c$ is passive.")
+        else:
+            roles = "Both are passive: the flow is the same with them or without."
+        return Section(
+            "Scalar transport",
+            "Two scalars, $c$ and $T$, such as a concentration and a temperature, ride on the "
+            "flow and diffuse. `WithScalars(problem, (; c, T))` adds them to the problem, each a "
+            "`Scalar(diffusivity = …, bcs = …)` with a diffusivity, a source and conditions of "
+            "its own. " + roles,
+            (_transport(o, "c"), _transport(o, "T")), tuple(symbols), after)
     after = "A run to a steady state waits for the scalar to settle too."
     if o.source:
-        symbols.append(Symbol("s(x, y, t)", "source of the scalar", "Scalar:source"))
         after = "`source` gives $s$ as a function `(x, y, t) -> s`. " + after
     return Section(
         "Scalar transport",
         "A scalar $c$, such as a temperature or a concentration, rides on the flow and "
         "diffuses. `WithScalars(problem, (; c = Scalar(diffusivity = …, bcs = …)))` adds it "
         "to the problem; each scalar has a diffusivity, a source and conditions of its own, "
-        "and the page shows one. "
+        "and the page shows up to two. "
         + ("It pushes the flow by its buoyancy, in the momentum balance above." if o.buoyancy
            else "It sets the density, in the momentum balance above." if o.density == "scalar"
            else "It is passive: the flow is the same with it or without."),
-        (r"\frac{\partial c}{\partial t} + \nabla \cdot (\mathbf{u}\, c) = \kappa \nabla^2 c"
-         + source,),
-        tuple(symbols), after)
+        (_transport(o, "c"),), tuple(symbols), after)
 
 
 def _initial_condition(o: Options) -> Section:
@@ -602,10 +706,18 @@ def _initial_condition(o: Options) -> Section:
                  " The lid starts at full speed at once.")
     equations = [r"\mathbf{u}(x, y, 0) = \mathbf{0}"]
     symbols = []
-    if o.scalar and o.initial:
+    if _two(o) and o.initial:
+        text += (" $c$ starts at $c_0$, which `initial` gives as a function `(x, y) -> c`, and "
+                 "$T$ at zero, as `Scalar` has it without an `initial` value.")
+        equations += [r"c(x, y, 0) = c_0(x, y)", r"T(x, y, 0) = 0"]
+        symbols.append(Symbol("c_0(x, y)", "initial value of the scalar $c$", "Scalar:initial"))
+    elif _two(o):
+        text += " Both scalars start at zero, as `Scalar` has them without an `initial` value."
+        equations += [r"c(x, y, 0) = 0", r"T(x, y, 0) = 0"]
+    elif o.scalar and o.initial:
         text += " The scalar starts at $c_0$, which `initial` gives as a function `(x, y) -> c`."
         equations.append(r"c(x, y, 0) = c_0(x, y)")
-        symbols.append(Symbol("c_0(x, y)", "initial value of the scalar", "Scalar:initial"))
+        symbols.append(Symbol("c_0(x, y)", "initial value of the scalar $c$", "Scalar:initial"))
     elif o.scalar:
         text += " The scalar starts at zero, as `Scalar` has it without an `initial` value."
         equations.append(r"c(x, y, 0) = 0")
@@ -651,40 +763,54 @@ def _boundary_conditions(o: Options) -> Section:
     return Section("Boundary conditions", text, tuple(equations), tuple(symbols), after)
 
 
-def _scalar_side_equation(o: Options, side: str) -> tuple[str, tuple[Symbol, ...]]:
-    """The scalar's condition on one side, with the symbols it brings."""
+def _scalar_condition(o: Options, name: str, side: str) -> str:
+    return o.scalar_condition(side) if name == "c" else o.second_scalar_condition(side)
+
+
+def _scalar_side_equation(o: Options, side: str,
+                          name: str = "c") -> tuple[str, tuple[Symbol, ...]]:
+    """A scalar's condition on one side, with the symbols it brings."""
     across, at, letter = _SIDE[side]
     along = _along(side)
     where = rf" \qquad \mathrm{{at}}\ {across} = {at}"
-    condition = o.scalar_condition(side)
+    condition = _scalar_condition(o, name, side)
     if condition == "dirichlet":
-        value = rf"c_{{\mathrm{{{letter}}}}}"
-        return (rf"c = {value}({along}, t){where}",
-                (Symbol(value, f"value of $c$ on the {side} side", "Dirichlet.value"),))
+        value = rf"{name}_{{\mathrm{{{letter}}}}}"
+        return (rf"{name} = {value}({along}, t){where}",
+                (Symbol(value, f"value of ${name}$ on the {side} side", "Dirichlet.value"),))
     if condition == "neumann":
-        flux = rf"q_{{\mathrm{{{letter}}}}}"
+        flux = (rf"q_{{{name},\mathrm{{{letter}}}}}" if _two(o)
+                else rf"q_{{\mathrm{{{letter}}}}}")
         # The derivative along the outward normal, which points toward decreasing x or y
         # on the west and south sides
         sign = "-" if at == "0" else ""
-        return (rf"{sign}\frac{{\partial c}}{{\partial {across}}} = {flux}({along}, t){where}",
-                (Symbol(flux, f"derivative of $c$ along the outward normal of the {side} side; "
-                        "zero for an insulated wall", "Neumann.derivative"),))
+        return (rf"{sign}\frac{{\partial {name}}}{{\partial {across}}} = {flux}({along}, t)"
+                + where,
+                (Symbol(flux, f"derivative of ${name}$ along the outward normal of the {side} "
+                        "side; zero for an insulated wall", "Neumann.derivative"),))
     ends = ("(x, 0, t)", "(x, L_y, t)") if across == "y" else ("(0, y, t)", "(L_x, y, t)")
-    return rf"c{ends[0]} = c{ends[1]}", ()
+    return rf"{name}{ends[0]} = {name}{ends[1]}", ()
 
 
 def _scalar_boundary_conditions(o: Options) -> Section:
     equations, symbols = [], []
-    for side in SIDES:
-        if o.scalar_condition(side) == "periodic" and side in ("north", "west"):
-            continue
-        equation, brought = _scalar_side_equation(o, side)
-        equations.append(equation)
-        symbols += brought
-    kinds = {o.scalar_condition(side) for side in SIDES} - {"periodic"}
+    for name in _scalars(o):
+        for side in SIDES:
+            if _scalar_condition(o, name, side) == "periodic" and side in ("north", "west"):
+                continue
+            equation, brought = _scalar_side_equation(o, side, name)
+            equations.append(equation)
+            symbols += brought
+    kinds = {_scalar_condition(o, name, side) for name in _scalars(o)
+             for side in SIDES} - {"periodic"}
     text = ("Each side takes a condition for the scalar too, given as `Scalar(bcs = (; south, "
             "east, north, west))`: `Dirichlet` sets its value, `Neumann` its derivative along "
             "the outward normal, and `Periodic` goes where the flow is periodic, and only there.")
+    if _two(o):
+        text = ("Each side takes a condition for each scalar too, given as its `Scalar(bcs = "
+                "(; south, east, north, west))`: `Dirichlet` sets its value, `Neumann` its "
+                "derivative along the outward normal, and `Periodic` goes where the flow is "
+                "periodic, and only there.")
     if kinds:
         codes = {"dirichlet": "`Dirichlet((s, t) -> c)`", "neumann": "`Neumann((s, t) -> q)`"}
         text += (" A value or a derivative may vary along the side and in time, as in "
@@ -1206,7 +1332,7 @@ def summary(options: Options) -> str:
             phrases.append((one if len(sides) == 1 else several).format(_and(sides)))
     head = "A lid-driven cavity" if o.cavity_walls else "A flow in a rectangle"
     return (f"{head}, with {_and(phrases)}." + _VISCOSITY_SUMMARY.get(o.viscosity, "")
-            + (" " + _scalar_summary(o) if o.scalar else "") + _DENSITY_SUMMARY.get(o.density, "")
+            + (" " + _scalar_summary(o) if o.scalar else "") + _density_summary(o)
             + _grid_summary(o) + _DISCRETIZATION_SUMMARY[o.discretization]
             + _CONVECTION_SUMMARY[o.convection] + _TIME_SCHEME_SUMMARY[o.time_scheme])
 
@@ -1245,6 +1371,12 @@ _DENSITY_SUMMARY = {
 }
 
 
+def _density_summary(o: Options) -> str:
+    """The sentence that names a density that varies: with two scalars, c's."""
+    found = _DENSITY_SUMMARY.get(o.density, "")
+    return found.replace("the scalar", "$c$") if _two(o) else found
+
+
 #: How the summary names a fluid whose viscosity varies.
 _VISCOSITY_SUMMARY = {
     "prescribed": " Its viscosity is prescribed in space and time.",
@@ -1255,24 +1387,33 @@ _VISCOSITY_SUMMARY = {
 
 
 def _scalar_summary(o: Options) -> str:
-    """One sentence that names the scalar of a setup."""
-    by_kind = {kind: [side for side in SIDES if o.scalar_condition(side) == kind]
-               for kind in ("dirichlet", "neumann")}
-    how = {"dirichlet": "its value", "neumann": "its normal derivative"}
-    set_by = [f"{how[kind]} on the {_and(sides)} side{'s' if len(sides) > 1 else ''}"
-              for kind, sides in by_kind.items() if sides]
-    text = "It carries a scalar" + (", set by " + " and by ".join(set_by) if set_by
-                                    else ", periodic with the flow")
+    """The sentences that name the scalars of a setup."""
+    def set_by(name: str) -> str:
+        by_kind = {kind: [side for side in SIDES if _scalar_condition(o, name, side) == kind]
+                   for kind in ("dirichlet", "neumann")}
+        how = {"dirichlet": "its value", "neumann": "its normal derivative"}
+        found = [f"{how[kind]} on the {_and(sides)} side{'s' if len(sides) > 1 else ''}"
+                 for kind, sides in by_kind.items() if sides]
+        return ", set by " + " and by ".join(found) if found else ", periodic with the flow"
+
     extras = ["a source"] * o.source + ["an initial value of its own"] * o.initial
-    return (text + (", with " + _and(extras) if extras else "") + "."
-            + (" The scalar pushes the flow by its buoyancy." if o.buoyancy else ""))
+    with_extras = ", with " + _and(extras) if extras else ""
+    if not _two(o):
+        return ("It carries a scalar" + set_by("c") + with_extras + "."
+                + (" The scalar pushes the flow by its buoyancy." if o.buoyancy else ""))
+    buoyant = [name for name in _scalars(o) if _buoyant(o, name)]
+    return ("It carries a scalar $c$" + set_by("c") + with_extras + ", and a second scalar $T$"
+            + set_by("T") + "."
+            + (" Both push the flow by their buoyancy." if len(buoyant) == 2 else
+               f" ${buoyant[0]}$ pushes the flow by its buoyancy." if buoyant else ""))
 
 
 def _fluid(o: Options) -> str:
     """The fluid as the assumptions name it: Newtonian where its viscosity is constant, and
     with what of its density and viscosity stays constant. A buoyant scalar varies its
     density in the weight, and a density model throughout."""
-    constant = (["density"] * (o.density == "constant" and not o.buoyancy)
+    buoyant = o.buoyancy or o.second_scalar_buoyancy
+    constant = (["density"] * (o.density == "constant" and not buoyant)
                 + ["viscosity"] * (o.viscosity == "constant"))
     return ("The fluid is incompressible" + (" and Newtonian" if o.viscosity == "constant" else "")
             + (", with a constant " + " and ".join(constant) if constant else "") + ".")
@@ -1301,15 +1442,20 @@ def assumptions(options: Options) -> list[str]:
     """What the equations of a setup take for granted."""
     o = normalise(options)
     conditions = {o.condition(side) for side in SIDES}
+    buoyant = [name for name in _scalars(o) if _buoyant(o, name)]
+    pushing = ("the scalars" if len(buoyant) == 2 else f"${buoyant[0]}$" if _two(o) and buoyant
+               else "the scalar")
     found = [_fluid(o),
-             "The flow is two-dimensional, and no body force acts on it." if not o.buoyancy else
-             "The flow is two-dimensional, and no body force acts on it but the buoyancy of the "
-             "scalar.",
+             "The flow is two-dimensional, and no body force acts on it." if not buoyant else
+             "The flow is two-dimensional, and no body force acts on it but the buoyancy of "
+             f"{pushing}.",
              "The equations are nondimensional, and $p$ is the pressure divided by the density."
              if o.density == "constant" else
              "The equations are nondimensional, and $p$ and $\\nu$ are divided by the "
              "reference density, to which $\\rho$ is relative."]
-    found += _VISCOSITY_ASSUMPTIONS.get(o.viscosity, []) + _DENSITY_ASSUMPTIONS.get(o.density, [])
+    found += _VISCOSITY_ASSUMPTIONS.get(o.viscosity, []) + [
+        assumption.replace("the scalar", "$c$") if _two(o) else assumption
+        for assumption in _DENSITY_ASSUMPTIONS.get(o.density, [])]
     if "outflow" not in conditions:
         found.append("No side fixes the pressure, which is determined only up to a constant.")
         if "inflow" in conditions:
@@ -1320,7 +1466,18 @@ def assumptions(options: Options) -> list[str]:
         found.append("The flow repeats along $x$ with the period $L_x$.")
     if o.lid and not o.ramp:
         found.append("The lid starts at full speed at once.")
-    if o.scalar:
+    if _two(o):
+        passive = [name for name in _scalars(o) if not _buoyant(o, name)
+                   and not (name == "c" and o.density == "scalar")]
+        if buoyant:
+            found.append(f"The density varies with {pushing}, linearly and only in the weight: "
+                         "the Boussinesq approximation.")
+        if len(passive) == 2:
+            found.append("Both scalars are passive: they do not act on the flow.")
+        elif passive:
+            found.append(f"${passive[0]}$ is passive: it does not act on the flow.")
+        found.append("The diffusivities of the scalars are constant.")
+    elif o.scalar:
         if o.buoyancy:
             found.append("The density varies with the scalar, linearly and only in the "
                          "weight: the Boussinesq approximation.")

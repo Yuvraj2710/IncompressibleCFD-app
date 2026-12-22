@@ -29,6 +29,9 @@ release notes.
   its scripts, and sets their quantities beside the gallery's and the references'.
 - A daily workflow writes the API dump and the fast results again where the package's
   newest master has changed them, and opens a pull request with them, with CI run on it.
+- The model equations page takes a second scalar, T, beside the first, c, with
+  conditions, a diffusivity and a buoyancy of its own, in its equations, its symbols and
+  its Julia script, and an example of a cavity heated from the side that carries both.
 
 ### Changed
 

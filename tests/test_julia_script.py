@@ -45,7 +45,8 @@ def test_every_setup_has_a_script_that_builds_it_and_runs_it():
         assert "using IncompressibleCFD\n" in code
         assert f"s = simulate(pb, disc, {js._SCHEMES[options.time_scheme]}; tol = 1e-6)" in code
         assert ("struct Setup <: Problem" in code) == (not options.cavity_walls)
-        assert ("WithScalars(pb, (; c))" in code) == options.scalar
+        scalars = "(; c, T)" if options.second_scalar else "(; c)"
+        assert (f"WithScalars(pb, {scalars})" in code) == options.scalar
 
 
 def test_each_script_is_well_formed():
@@ -118,6 +119,24 @@ def test_the_scalar_takes_its_conditions_and_its_options():
     periodic = js.script(me.normalise(me.Options(east="periodic", scalar=True)))
     assert "east = Periodic(),\n                  north = Dirichlet(0.0), west = Periodic()" \
         in periodic
+
+
+def test_a_second_scalar_takes_conditions_a_diffusivity_and_a_buoyancy_of_its_own():
+    options = me.Options(scalar=True, source=True, second_scalar=True,
+                         second_scalar_south="neumann", second_scalar_buoyancy=True)
+    code = js.script(options)
+    c, T = code.index("c = Scalar("), code.index("T = Scalar(")
+    assert c < T < code.index("pb = WithScalars(pb, (; c, T))")
+    assert code[T:].startswith(
+        "T = Scalar(diffusivity = 0.02,\n"
+        "           bcs = (south = Neumann(), east = Dirichlet(0.0),\n"
+        "                  north = Dirichlet(0.0), west = Dirichlet(0.0)),\n"
+        "           buoyancy = Buoyancy(expansion = 1.0, gravity = (0.0, -1.0), "
+        "reference = 0.0))\n")
+    # The first keeps its own source and stays without buoyancy
+    assert "source = (x, y, t) -> 0.0" in code[c:T] and "buoyancy" not in code[c:T]
+    plain = js.script(me.Options(scalar=True, second_scalar=True))
+    assert "west = Dirichlet(0.0)))\npb = WithScalars(pb, (; c, T))" in plain
 
 
 @pytest.mark.parametrize("model, constructor", [
