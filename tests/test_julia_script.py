@@ -149,7 +149,9 @@ def test_the_discretization_lays_out_the_cells(x, y, expected):
 
 @pytest.mark.skipif(shutil.which("julia") is None, reason="Julia is not installed")
 def test_julia_parses_every_distinct_script(tmp_path):
-    scripts = sorted(set(js.script(options) for options in covering()))
+    studies = {js.study_script(solution, flow, scheme) for solution in js.STUDY_DISCRETIZATIONS
+               for flow in js.STUDY_SOLUTIONS for scheme in ("rk3cn", "euler")}
+    scripts = sorted(set(js.script(options) for options in covering()) | studies)
     for number, code in enumerate(scripts):
         (tmp_path / f"{number:05}.jl").write_text(code)
     parse = ('for f in readdir(ARGS[1]; join = true); e = Meta.parseall(read(f, String)); '
@@ -237,3 +239,33 @@ def test_ci_runs_no_setup_beyond_its_discretization():
     assert not any(me.unsupported(options) for options in write_scripts.selected())
     assert {options.discretization for options in write_scripts.selected()} == set(
         me.DISCRETIZATIONS)
+
+
+# ── convergence studies ──────────────────────────────────────────────────────
+
+def test_the_studies_are_the_verification_page_s():
+    """As julia/results/slow/mms_space.jl runs them, for each study of mms_space.csv."""
+    import validation as va
+    space = va.read("mms_space.csv")
+    assert set(js.STUDY_DISCRETIZATIONS) == set(space.column("solution"))
+    assert set(js.STUDY_SOLUTIONS) == set(space.column("flow"))
+    source = (APP / "julia" / "results" / "slow" / "mms_space.jl").read_text()
+    for name, make in js.STUDY_DISCRETIZATIONS.items():
+        degree = re.fullmatch(r"DGSEM p=(\d)", name)
+        if degree:
+            assert make == f"K -> DGSEM(K, {degree[1]})"
+            assert "K -> DGSEM(K, p)" in source and "for p in (2, 3, 4)" in source
+        else:
+            assert make in source
+    for problem in js.STUDY_SOLUTIONS.values():
+        assert problem in source
+
+
+@pytest.mark.parametrize("scheme, constructor", [("rk3cn", "RK3CN()"), ("euler", "Euler()")])
+def test_a_study_s_script_runs_mms_convergence_on_coarser_grids(scheme, constructor):
+    code = js.study_script("DGSEM p=3", "generic", scheme)
+    assert "pb = ManufacturedSolution(Re = 10.0, generic = true)\n" in code
+    assert ("study = mms_convergence(K -> DGSEM(K, 3), (2, 4, 8); pb,\n"
+            f"                        ts = {constructor})\n") in code
+    assert js.study_grids("MAC4") == (8, 16, 32)
+    assert balanced(code)
