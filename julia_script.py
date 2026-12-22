@@ -145,6 +145,38 @@ _CONVECTIONS = {"blend": "Blend(0.5)", "van_leer": "VanLeer()", "koren": "Koren(
 
 _SCHEMES = {"euler": "Euler()", "ab2": "AB2()", "rk3": "RK3()", "rk3cn": "RK3CN()"}
 
+#: The verification page's studies of the order in space (data/mms_space.csv), as its script
+#: julia/results/slow/mms_space.jl runs them: each discretization on n cells or elements
+#: across, and each manufactured solution.
+STUDY_DISCRETIZATIONS = {"MAC2 central": "n -> MAC2(n; scheme = Central())",
+                         "MAC2 van Leer": "n -> MAC2(n; scheme = VanLeer())",
+                         "MAC4": "n -> MAC4(n)",
+                         **{f"DGSEM p={p}": f"K -> DGSEM(K, {p})" for p in (2, 3, 4)}}
+STUDY_SOLUTIONS = {"default": "ManufacturedSolution()",
+                   "generic": "ManufacturedSolution(Re = 10.0, generic = true)"}
+
+
+def study_grids(solution: str) -> tuple[int, ...]:
+    """The cells or elements across of the grids a study runs on here: coarser than the
+    verification page's, so that it takes seconds."""
+    return (2, 4, 8) if solution.startswith("DGSEM") else (8, 16, 32)
+
+
+def study_script(solution: str, flow: str, scheme: str = "rk3cn") -> str:
+    """The Julia script of a convergence study: the verification page's discretization
+    `solution` against its manufactured solution `flow`, on the grids of study_grids, with
+    the time scheme `scheme`, to the steady state."""
+    grids = ", ".join(map(str, study_grids(solution)))
+    return "\n".join([
+        f"# The order in space of {solution} against the {flow} manufactured solution, as the",
+        "# verification page of the IncompressibleCFD app finds it, on coarser grids",
+        "using IncompressibleCFD",
+        f"pb = {STUDY_SOLUTIONS[flow]}",
+        f"study = mms_convergence({STUDY_DISCRETIZATIONS[solution]}, ({grids}); pb,",
+        f"                        ts = {_SCHEMES[scheme]})",
+        'println("n: ", study.ns, ", velocity errors: ", study.eu, ", pressure errors: ", study.ep)',
+    ]) + "\n"
+
 
 def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -> str:
     """The Julia script of a setup: build it on cells × cells cells, run it to a steady

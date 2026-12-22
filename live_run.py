@@ -1,6 +1,6 @@
 """Running a setup's Julia script with the package, through juliacall, where the app runs
-locally. Julia does not run in the browser: the site leaves this out, with the page that
-runs it (run_page.py).
+locally, and a convergence study's. Julia does not run in the browser: the site leaves this
+out, with the page that runs it (run_page.py).
 
 juliacall (requirements-local.txt) keeps a Julia environment of its own, into which the
 first run adds the package at its master branch, the one the app documents; the Julia it
@@ -24,6 +24,7 @@ import threading
 from concurrent.futures import Future
 from dataclasses import dataclass
 from functools import cache, partial
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -56,6 +57,9 @@ EXIT_WAIT = 10
 #: simulate of its own, which records it with the package's callback, and calls the
 #: script's own callback too, if it gives one. A script's last run is the one recorded, with
 #: the tolerance it was given, if the script gave one and no end time.
+#:
+#: A convergence study is a script that sets study = mms_convergence(…), whose grids and
+#: errors app_study reads.
 _RUN = """
 function app_recorder(history::Ref{Any})
     function simulate(args...; callback = nothing, kwargs...)
@@ -107,9 +111,8 @@ end
 
 app_fields(st) = nothing
 
-function app_run(code::String)
+function app_include(code::String, history::Ref{Any})
     m = Module(:Script)
-    history = Ref{Any}(nothing)
     Core.eval(m, :(const simulate = $(app_recorder(history))))
     failure = nothing
     seconds, printed = mktemp() do path, io
@@ -122,6 +125,12 @@ function app_run(code::String)
         end
         seconds, read(path, String)
     end
+    return m, failure, seconds, printed
+end
+
+function app_run(code::String)
+    history = Ref{Any}(nothing)
+    m, failure, seconds, printed = app_include(code, history)
     failure === nothing || return (; failure, printed)
     s, pb = Base.invokelatest(m -> (isdefined(m, :s) ? m.s : nothing,
                                     isdefined(m, :pb) ? m.pb : nothing), m)
@@ -137,6 +146,21 @@ function app_run(code::String)
     catch error
         return (; failure = "The script's s is no run of simulate: " * sprint(showerror, error),
                 printed)
+    end
+end
+
+function app_study(code::String)
+    m, failure, seconds, printed = app_include(code, Ref{Any}(nothing))
+    failure === nothing || return (; failure, printed)
+    study = Base.invokelatest(m -> isdefined(m, :study) ? m.study : nothing, m)
+    study === nothing &&
+        return (; failure = "The script sets no study = mms_convergence(…).", printed)
+    try
+        return (; failure, seconds, printed, ns = collect(Int, study.ns),
+                velocity = collect(Float64, study.eu), pressure = collect(Float64, study.ep))
+    catch error
+        return (; failure = "The script's study is no study of mms_convergence: " *
+                            sprint(showerror, error), printed)
     end
 end
 """
@@ -191,8 +215,21 @@ class Result:
     history: History | None = None
 
 
+@dataclass
+class Study:
+    """What a convergence study gives back: the cells or elements across of each of its
+    grids, and the largest velocity and pressure errors on each; its wall time and what it
+    printed."""
+    ns: list[int]
+    velocity: list[float]
+    pressure: list[float]
+    seconds: float
+    printed: str
+
+
 class RunError(Exception):
-    """A run that Julia stopped: Julia's message, and what the script printed before."""
+    """A run or a study that Julia stopped: Julia's message, and what the script printed
+    before."""
 
     def __init__(self, message: str, printed: str = ""):
         super().__init__(message)
@@ -266,14 +303,15 @@ def _stop_julia() -> None:
 
 @cache
 def _runner():
-    """Julia's app_run, in Julia started with the package: in the thread Julia runs in, once."""
+    """Julia's app_run and app_study, in Julia started with the package: in the thread Julia
+    runs in, once."""
     import juliapkg
     juliapkg.add(PACKAGE["name"], PACKAGE["uuid"], url=PACKAGE["url"], rev=PACKAGE["rev"])
     from juliacall import Main as jl            # installs what is missing, then starts Julia
     atexit.register(_stop_julia)                # after juliacall's, so ahead of it
     jl.seval("using IncompressibleCFD")
     jl.seval(_RUN)
-    return jl.app_run
+    return SimpleNamespace(run=jl.app_run, study=jl.app_study)
 
 
 def _fields(fields) -> Fields | None:
@@ -301,9 +339,17 @@ def _read(run) -> Result | RunError:
                   _fields(run.fields), _history(run.history))
 
 
-def _run(script: str) -> Result:
+def _read_study(study) -> Study | RunError:
+    if study.failure is not None:
+        return RunError(study.failure, study.printed)
+    return Study(list(study.ns), list(study.velocity), list(study.pressure), study.seconds,
+                 study.printed)
+
+
+def _call(entry: str, read, script: str):
+    """What Julia's entry gives back for the script, read into Python's values."""
     try:
-        found = _read(_runner()._jl_call_nogil(script))
+        found = read(getattr(_runner(), entry)._jl_call_nogil(script))
     except Exception as error:
         juliacall = sys.modules.get("juliacall")
         if juliacall is None or not isinstance(error, juliacall.JuliaError):
@@ -317,4 +363,10 @@ def _run(script: str) -> Result:
 def run(script: str) -> Result:
     """Runs a setup's script, as the model equations page writes it or changed, in the thread
     Julia runs in, and reads its run."""
-    return _in_julia(partial(_run, script))
+    return _in_julia(partial(_call, "run", _read, script))
+
+
+def study(script: str) -> Study:
+    """Runs a convergence study's script, which sets study = mms_convergence(…), in the
+    thread Julia runs in, and reads its errors."""
+    return _in_julia(partial(_call, "study", _read_study, script))

@@ -93,7 +93,8 @@ def answering(monkeypatch, answer=None, error=None):
         if error is not None:
             raise error
         return answer
-    monkeypatch.setattr(live_run, "_runner", lambda: SimpleNamespace(_jl_call_nogil=app_run))
+    entry = SimpleNamespace(_jl_call_nogil=app_run)
+    monkeypatch.setattr(live_run, "_runner", lambda: SimpleNamespace(run=entry, study=entry))
 
 
 def an_answer(fields=None, history=None) -> Answer:
@@ -138,6 +139,20 @@ def test_a_run_reads_its_history(monkeypatch, tol):
 def test_a_run_without_simulate_has_no_history(monkeypatch):
     answering(monkeypatch, an_answer(history=None))
     assert live_run.run("the script").history is None
+
+
+def test_a_study_reads_julia_s_answer_into_python_s_values(monkeypatch):
+    answering(monkeypatch, Answer(failure=None, seconds=4.5, printed="n: (8, 16)\n", ns=(8, 16),
+                                  velocity=(0.1, 0.025), pressure=(0.4, 0.1)))
+    assert live_run.study("the script") == live_run.Study([8, 16], [0.1, 0.025], [0.4, 0.1],
+                                                          4.5, "n: (8, 16)\n")
+
+
+def test_a_study_julia_stopped_raises_its_message_and_what_it_printed(monkeypatch):
+    answering(monkeypatch, Answer(failure="LoadError: oops", printed="before\n"))
+    with pytest.raises(live_run.RunError, match="LoadError: oops") as raised:
+        live_run.study("the script")
+    assert raised.value.printed == "before\n"
 
 
 def test_a_run_julia_stopped_raises_its_message_and_what_it_printed(monkeypatch):
@@ -336,6 +351,30 @@ s = simulate(pb, MAC2(8), RK3CN(); dt = 0.01, tend = 0.1)
     assert (run.history.residuals > 0).all()
     assert run.history.residuals[-1] == pytest.approx(run.residual, rel=1e-10)
     assert np.abs(run.fields.u).max() == 0
+
+
+@julia
+def test_a_study_of_mac2_finds_the_verification_page_s_errors():
+    found = live_run.study(js.study_script("MAC2 central", "default"))
+    assert found.ns == [8, 16, 32]
+    assert found.printed.startswith("n: (8, 16, 32), velocity errors: ")
+    # The verification page's run on the grids both have: the same calls, the same errors
+    space = va.read("mms_space.csv")
+    for n, u, p in zip(found.ns, found.velocity, found.pressure):
+        if n == 8:
+            continue
+        [row] = va.rows(space, solution="MAC2 central", flow="default", n=n)
+        assert u == pytest.approx(row["velocity"], rel=1e-9)
+        assert p == pytest.approx(row["pressure"], rel=1e-9)
+    assert va.observed(found.ns, found.velocity) == pytest.approx([1.96, 1.98], abs=0.01)
+
+
+@julia
+def test_a_script_without_a_study_says_so():
+    with pytest.raises(live_run.RunError, match="The script sets no study"):
+        live_run.study("x = 1")
+    with pytest.raises(live_run.RunError, match="The script's study is no study"):
+        live_run.study("study = 3")
 
 
 @julia
