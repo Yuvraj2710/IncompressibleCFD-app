@@ -92,8 +92,40 @@ def _cavity(o: me.Options) -> str:
     return f"LidDrivenCavity(Re = 100.0, ulid = 1.0, tramp = {tramp}, Lx = 1.0, Ly = 1.0)"
 
 
+def _package_problem(o: me.Options) -> list[str]:
+    """The lines that build one of the package's problems, at its type's defaults."""
+    if o.problem == "step":
+        return ["# The step: Re, the length L of the channel behind it, and that of the inlet "
+                "channel ahead",
+                "# of it, or 0.0 for none",
+                f"pb = BackwardFacingStep(Re = 800.0, L = 30.0, inlet = {_INLET if o.inlet else 0.0})"]
+    if o.problem == "heated_cavity":
+        return ["# The cavity: Ra, Pr and its height H, in units of its width",
+                "pb = DifferentiallyHeatedCavity(Ra = 1e5, Pr = 0.71, H = 1.0)"]
+    return ["# The layer: Ra, Pr, its length L, in units of its height, whether it is periodic "
+            "along x,",
+            "# and the amplitude of the perturbation the temperature starts with",
+            f"pb = RayleighBenard(Ra = 1e4, Pr = 0.71, L = 1.0, "
+            f"periodic = {'true' if o.periodic else 'false'}, perturbation = 0.01)"]
+
+
+#: The length of the step's inlet channel, as the package's README has it.
+_INLET = 10.0
+
+
+def _cells(o: me.Options, cells: int) -> tuple[int, int]:
+    """The cells along x and y: cells along each, or along the step's channel a quarter as
+    many across it, at least 4, and as many along each unit of its length."""
+    if o.problem != "step":
+        return cells, cells
+    across = max(cells // 4, 4)
+    return across * round(30.0 + (_INLET if o.inlet else 0.0)), across
+
+
 def _problem(o: me.Options) -> list[str]:
     """The lines that build the problem pb, wrapped by its scalar and models."""
+    if o.problem != "cavity":
+        return _package_problem(o)
     if o.cavity_walls:
         lines = ["# The cavity: Re, the lid speed ulid, its ramp time tramp and the size Lx × Ly",
                  f"pb = {_cavity(o)}"]
@@ -135,18 +167,20 @@ def _problem(o: me.Options) -> list[str]:
 
 
 def _discretization(o: me.Options, cells: int) -> str:
-    """MAC2 on cells × cells cells, stretched as the setup has them; MAC4 on as many; or
-    the DGSEM on elements of degree 4, with about as many nodes along each direction."""
+    """MAC2 on cells × cells cells, or the step's, stretched as the setup has them; MAC4 on
+    cells × cells; or the DGSEM on elements of degree 4, an eighth as many along y and as
+    many more along x as MAC2 has cells."""
     if o.discretization == "mac4":
         return f"MAC4({cells})"
+    nx, ny = _cells(o, cells)
     if o.discretization == "dgsem":
-        elements = max(cells // 8, 1)
-        return f"DGSEM({elements}, {elements}, 4)"
+        elements = max(ny // 8, 1)
+        return f"DGSEM({elements * nx // ny}, {elements}, 4)"
     spacings = [f"{d} = {_spacing(o, d)}" for d in ("x", "y")
                 if getattr(o, f"{d}_spacing") != "uniform"]
     if o.convection != "central":
         spacings.insert(0, f"scheme = {_CONVECTIONS[o.convection]}")
-    mac = f"MAC2({cells}, {cells}"
+    mac = f"MAC2({nx}, {ny}"
     return mac + ("; " + ",\n            ".join(spacings) if spacings else "") + ")"
 
 

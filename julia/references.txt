@@ -1,3 +1,7 @@
+BackwardFacingStep.blocks
+BackwardFacingStep:L
+BackwardFacingStep:Re
+BackwardFacingStep:inlet
 Bingham:regularization
 Bingham:viscosity
 Bingham:yield_stress
@@ -13,6 +17,10 @@ ClusteredSpacing.β
 DGSEM.Kx
 DGSEM.Ky
 DGSEM.p
+DifferentiallyHeatedCavity.scalars
+DifferentiallyHeatedCavity:H
+DifferentiallyHeatedCavity:Pr
+DifferentiallyHeatedCavity:Ra
 Dirichlet.value
 IncompressibleCFD.cell_faces
 IncompressibleCFD.lid_speed
@@ -37,6 +45,11 @@ PowerLaw:consistency
 PowerLaw:index
 PrescribedDensity.f
 PrescribedViscosity.f
+RayleighBenard.scalars
+RayleighBenard:L
+RayleighBenard:Pr
+RayleighBenard:Ra
+RayleighBenard:perturbation
 Scalar:diffusivity
 Scalar:initial
 Scalar:source

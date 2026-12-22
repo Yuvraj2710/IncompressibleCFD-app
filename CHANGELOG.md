@@ -32,6 +32,10 @@ release notes.
 - The model equations page takes a second scalar, T, beside the first, c, with
   conditions, a diffusivity and a buoyancy of its own, in its equations, its symbols and
   its Julia script, and an example of a cavity heated from the side that carries both.
+- The model equations page sets out the package's own problems, the backward-facing step,
+  with an inlet channel ahead of it or without, the differentially heated cavity and
+  Rayleigh–Bénard convection, in a box or periodic, with the equations, symbols and Julia
+  scripts of their types; CI runs their scripts.
 
 ### Changed
 

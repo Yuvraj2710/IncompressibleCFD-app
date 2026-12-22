@@ -27,9 +27,10 @@ TEND = 0.05
 def candidates() -> list[me.Options]:
     """Setups whose scripts hold every line of the page's scripts: every flow, with and
     without a scalar of each kind, a second scalar, and each model, spacing and
-    discretization that takes it."""
-    flows = list(me.all_options(scalar=False, viscosity="constant", density="constant",
-                                x_spacing="uniform", y_spacing="uniform"))
+    discretization that takes it; and each of the package's problems on each
+    discretization that takes it, and on stretched cells."""
+    flows = list(me.all_options(problem="cavity", scalar=False, viscosity="constant",
+                                density="constant", x_spacing="uniform", y_spacing="uniform"))
     neumann = {f"scalar_{side}": "neumann" for side in me.SIDES}
     mixed = {"scalar_east": "neumann", "scalar_west": "neumann"}
     scalars = [{"source": True, "initial": True}, neumann | {"buoyancy": True}, mixed,
@@ -61,6 +62,13 @@ def candidates() -> list[me.Options]:
     found += [me.Options(discretization=name, **changes) for name in me.DISCRETIZATIONS
               for changes in ({}, {"scalar": True, "buoyancy": True},
                               {"east": "periodic", "west": "periodic", "north": "free_slip"})]
+    # The package's problems, as tests/test_model_equations.py's problem_setups() has them
+    problems = [{"problem": "step"}, {"problem": "step", "inlet": True},
+                {"problem": "heated_cavity"}, {"problem": "rayleigh_benard"},
+                {"problem": "rayleigh_benard", "periodic": True}]
+    found += [me.Options(discretization=name, **problem) for problem in problems
+              for name in me.DISCRETIZATIONS]
+    found += [me.Options(x_spacing="both", y_spacing="mapped", **problem) for problem in problems]
     # simulate refuses a setup beyond its discretization
     return [me.normalise(options) for options in found if not me.unsupported(options)]
 

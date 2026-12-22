@@ -29,12 +29,14 @@ import model_equations as me
 
 @lru_cache(maxsize=None)
 def setups():
-    """Every setup of a constant viscosity and density, on uniform cells, with one scalar
-    at most. A viscosity or density model changes only the mass and momentum balance
-    (test_a_model_of_the_fluid_changes_only_the_momentum_balance), and stretched cells only
-    add the grid (test_stretched_cells_only_add_the_grid), so the tests check them on
-    model_setups(), and a second scalar on second_scalar_setups()."""
-    return tuple(me.all_options(viscosity="constant", density="constant", second_scalar=False,
+    """Every setup of the cavity of a constant viscosity and density, on uniform cells, with
+    one scalar at most. A viscosity or density model changes only the mass and momentum
+    balance (test_a_model_of_the_fluid_changes_only_the_momentum_balance), and stretched
+    cells only add the grid (test_stretched_cells_only_add_the_grid), so the tests check
+    them on model_setups(), a second scalar on second_scalar_setups(), and the package's
+    problems on problem_setups()."""
+    return tuple(me.all_options(problem="cavity", viscosity="constant", density="constant",
+                                second_scalar=False,
                                 discretization="mac2", convection="central", time_scheme="rk3cn",
                                 x_spacing="uniform", y_spacing="uniform"))
 
@@ -102,12 +104,29 @@ def second_scalar_setups():
     return tuple(me.normalise(options) for options in found)
 
 
+#: Each of the package's problems, in each of its variants.
+PROBLEM_VARIANTS = ({"problem": "step"}, {"problem": "step", "inlet": True},
+                    {"problem": "heated_cavity"}, {"problem": "rayleigh_benard"},
+                    {"problem": "rayleigh_benard", "periodic": True})
+
+
+@lru_cache(maxsize=None)
+def problem_setups():
+    """Each of the package's problems on each discretization, and on stretched cells.
+    julia/write_scripts.py takes them as candidates."""
+    found = [me.Options(discretization=name, **variant) for variant in PROBLEM_VARIANTS
+             for name in me.DISCRETIZATIONS]
+    found += [me.Options(x_spacing="both", y_spacing="mapped", **variant)
+              for variant in PROBLEM_VARIANTS]
+    return tuple(me.normalise(options) for options in found)
+
+
 @lru_cache(maxsize=None)
 def covering():
     """Every flow setup without a scalar and, with one, its sides all Dirichlet with a
     source and an initial value, all Neumann with buoyancy, mixed, and all Dirichlet with a
-    source and buoyancy, and those of model_setups() and second_scalar_setups(): every
-    equation, text and symbol of the setups, in a twentieth of them
+    source and buoyancy, and those of model_setups(), second_scalar_setups() and
+    problem_setups(): every equation, text and symbol of the setups, in a twentieth of them
     (test_the_covering_setups_have_every_part)."""
     found = {}
     for options in setups():
@@ -118,14 +137,27 @@ def covering():
                            {f"scalar_{side}": "neumann" for side in me.SIDES} | {"buoyancy": True},
                            mixed, {"source": True, "buoyancy": True}):
                 found[me.normalise(replace(options, scalar=True, **scalar))] = None
-    return tuple(found) + model_setups() + second_scalar_setups()
+    return tuple(found) + model_setups() + second_scalar_setups() + problem_setups()
+
+
+def cavities():
+    """The covering setups of the cavity, whose sides and fluid the visitor sets."""
+    return tuple(options for options in covering() if options.problem == "cavity")
+
+
+@lru_cache(maxsize=None)
+def sections_by_problem():
+    """The distinct sections of the setups of each problem."""
+    found: dict = {}
+    for options in setups() + model_setups() + second_scalar_setups() + problem_setups():
+        found.setdefault(options.problem, {}).update(dict.fromkeys(me.sections(options)))
+    return {problem: tuple(sections) for problem, sections in found.items()}
 
 
 @lru_cache(maxsize=None)
 def distinct_sections():
-    return tuple(dict.fromkeys(section
-                               for options in setups() + model_setups() + second_scalar_setups()
-                               for section in me.sections(options)))
+    return tuple(dict.fromkeys(section for sections in sections_by_problem().values()
+                               for section in sections))
 
 
 def distinct_symbols():
@@ -182,7 +214,7 @@ def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
     # with a scalar that does not push the flow, a function of it
     buoyant = sum(options.buoyancy for options in setups())
     densities = 2 * flows + 3 * (with_scalar - buoyant) + buoyant
-    on_uniform_cells = me.all_options(x_spacing="uniform", y_spacing="uniform",
+    on_uniform_cells = me.all_options(problem="cavity", x_spacing="uniform", y_spacing="uniform",
                                       discretization="mac2", convection="central",
                                       time_scheme="rk3cn", second_scalar=False)
     assert sum(1 for _ in on_uniform_cells) == len(me.VISCOSITIES) * densities
@@ -197,20 +229,20 @@ def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
 
 
 def test_all_options_fixes_the_options_it_is_given_where_they_apply():
-    fixed = list(me.all_options(south="periodic", east="periodic", scalar=False,
+    fixed = list(me.all_options(problem="cavity", south="periodic", east="periodic", scalar=False,
                                 viscosity="constant", density="constant",
                                 discretization="mac2", convection="central", time_scheme="rk3cn",
                                 x_spacing="uniform", y_spacing="uniform"))
     assert fixed == [me.Options(south="periodic", east="periodic", north="periodic",
                                 west="periodic")]
     # An option fixed where it does not apply keeps its default; a value ruled out, none
-    assert list(me.all_options(north="free_slip", ramp=True, scalar=False,
+    assert list(me.all_options(problem="cavity", north="free_slip", ramp=True, scalar=False,
                                viscosity="constant", density="constant",
                                discretization="mac2", convection="central", time_scheme="rk3cn",
                                x_spacing="uniform", y_spacing="uniform", south="no_slip",
                                east="no_slip", west="no_slip")) == [
         me.Options(north="free_slip")]
-    assert list(me.all_options(density="scalar", scalar=False)) == []
+    assert list(me.all_options(problem="cavity", density="scalar", scalar=False)) == []
 
 
 def test_periodic_sides_come_in_opposite_pairs():
@@ -344,13 +376,16 @@ def test_the_equations_are_well_formed():
             assert balanced(piece), piece
 
 
-def test_a_symbol_means_the_same_in_every_setup():
-    # but for the source of nu: viscosity(pb) where it is constant, the model where one sets it
-    by_tex = {}
-    for symbol in distinct_symbols():
-        found = by_tex.setdefault(symbol.tex, symbol)
-        assert found.meaning == symbol.meaning, symbol.tex
-        assert found.julia == symbol.julia or symbol.tex == r"\nu", symbol.tex
+def test_a_symbol_means_the_same_in_every_setup_of_a_problem():
+    # but for the source of nu: viscosity(pb) where it is constant, the model where one sets
+    # it. Each of the package's problems names its own: the step's Re is not the cavity's.
+    for problem, found in sections_by_problem().items():
+        by_tex = {}
+        for symbol in dict.fromkeys(symbol for section in found for symbol in section.symbols):
+            first = by_tex.setdefault(symbol.tex, symbol)
+            assert first.meaning == symbol.meaning, (problem, symbol.tex)
+            assert first.julia == symbol.julia or symbol.tex == r"\nu", (problem, symbol.tex)
+    assert set(sections_by_problem()) == set(me.PROBLEMS)
     assert {symbol.julia for symbol in distinct_symbols() if symbol.tex == r"\nu"} == {
         "IncompressibleCFD.viscosity", "WithViscosity.model"}
 
@@ -388,7 +423,8 @@ def test_the_default_setup_is_the_cavity_with_its_lid():
 
 def test_each_side_gets_its_condition_where_it_lies():
     where = {"south": "y = 0", "east": "x = L_x", "north": "y = L_y", "west": "x = 0"}
-    for options in covering():
+    # A problem of the package takes the sides of its type (the problems' section below)
+    for options in cavities():
         equations = section(options, "Boundary conditions").equations
         pairs = (options.south == "periodic") + (options.east == "periodic")
         assert len(equations) == 4 - pairs
@@ -429,7 +465,7 @@ def test_the_pressure_is_fixed_by_an_outflow_or_only_up_to_a_constant():
 
 
 def test_sides_other_than_the_cavity_walls_name_the_method_that_sets_them():
-    for options in covering():
+    for options in cavities():
         text = section(options, "Boundary conditions").text
         assert ("IncompressibleCFD.boundary_conditions" in text) == (not options.cavity_walls)
 
@@ -469,7 +505,8 @@ def test_a_model_of_the_fluid_changes_only_the_momentum_balance():
     def without_numbers(found):
         return [replace(section, text=re.sub(r"\(\d+\)", "(N)", section.text),
                         after=re.sub(r"\(\d+\)", "(N)", section.after)) for section in found]
-    for options in covering():
+    # A problem of the package takes the fluid of its type
+    for options in cavities():
         # MAC2 takes every model; another discretization says what is beyond it
         if (options.viscosity, options.density, options.discretization, options.convection,
                 options.time_scheme) != ("constant", "constant", "mac2", "central", "rk3cn"):
@@ -575,6 +612,8 @@ def test_stretched_cells_only_add_the_grid():
         if (options.x_spacing, options.y_spacing, options.discretization) != (
                 "uniform", "uniform", "mac2"):
             continue
+        if options.problem == "step" and options.inlet:
+            continue                        # its block takes uniform cells only
         uniform = me.sections(options)
         for x, y in (("west", "uniform"), ("uniform", "mapped"), ("both", "north")):
             stretched = me.sections(replace(options, x_spacing=x, y_spacing=y))
@@ -1166,6 +1205,190 @@ def test_with_two_scalars_the_density_model_reads_c():
     assert "$T$ is passive: it does not act on the flow." in found
 
 
+# ── the package's problems ───────────────────────────────────────────────────
+
+def test_a_problem_of_the_package_sets_all_but_its_discretization():
+    assert me.choices("problem", me.Options()) == me.PROBLEMS
+    for variant in PROBLEM_VARIANTS:
+        options = me.Options(**variant)
+        shown = {name for name in me.OPTION_NAMES if me.choices(name, options) is not None}
+        own = {"inlet"} if options.problem == "step" else (
+            {"periodic"} if options.problem == "rayleigh_benard" else set())
+        assert shown == {"problem", *own, "discretization", "convection", "time_scheme",
+                         "x_spacing", "y_spacing"}
+    # What the cavity's sidebar had goes back to its defaults, and comes back with the cavity
+    picked = me.Options(problem="step", north="free_slip", scalar=True, viscosity="bingham",
+                        periodic=True, x_spacing="both")
+    assert me.normalise(picked) == me.Options(problem="step", x_spacing="both")
+    assert me.choices("inlet", me.Options()) is None
+    assert me.choices("periodic", me.Options(problem="step")) is None
+
+
+def test_each_problem_comes_back_from_its_address_and_its_file():
+    for options in problem_setups():
+        assert me.normalise(me.Options(**me.from_query(me.to_query(options)))) == options
+        assert me.from_config(me.to_config(options)) == options
+    # The block takes RK3, not the default RK3CN
+    assert me.to_query(me.Options(problem="step", inlet=True)) == {
+        "problem": "step", "inlet": "yes", "time_scheme": "rk3"}
+    # A setup file from before the problems were offered opens as the cavity it names
+    old = json.loads(me.to_config(me.Options(north="free_slip")))
+    for name in ("problem", "inlet", "periodic"):
+        del old["setup"][name]
+    assert me.from_config(json.dumps(old)) == me.Options(north="free_slip")
+
+
+def test_each_problem_takes_the_sides_of_its_type():
+    step = me.Options(problem="step")
+    assert [step.condition(side) for side in me.SIDES] == ["no_slip", "outflow", "no_slip",
+                                                          "inflow"]
+    assert not step.lid and not step.cavity_walls
+    for variant in ({"problem": "heated_cavity"}, {"problem": "rayleigh_benard"}):
+        options = me.Options(**variant)
+        assert {options.condition(side) for side in me.SIDES} == {"no_slip"}
+        assert options.cavity_walls and not options.lid
+    layer = me.Options(problem="rayleigh_benard", periodic=True)
+    assert [layer.condition(side) for side in me.SIDES] == ["no_slip", "periodic", "no_slip",
+                                                           "periodic"]
+    assert not layer.cavity_walls
+
+
+def test_no_problem_is_within_mac4_and_the_step_s_block_is_within_mac2_alone():
+    for variant in PROBLEM_VARIANTS:
+        assert me.unsupported(me.Options(discretization="mac4", **variant))
+        assert not me.unsupported(me.Options(**variant))
+        dgsem = me.unsupported(me.Options(discretization="dgsem", **variant))
+        assert dgsem == (["The DGSEM takes no solid blocks, which MAC2 alone takes."]
+                         if variant.get("inlet") else [])
+    assert me.unsupported(me.Options(problem="heated_cavity", discretization="mac4")) == [
+        "MAC4 carries no scalar."]
+    assert me.unsupported(me.Options(problem="step", discretization="mac4")) == [
+        "MAC4 imposes the cavity's walls only."]
+
+
+def test_the_step_enters_as_a_parabola_and_leaves_through_an_outflow():
+    options = me.Options(problem="step")
+    titles = [found.title for found in me.sections(options)]
+    assert titles == ["Mass and momentum", "Initial condition", "Boundary conditions",
+                      "Discretization", "Convection", "Time stepping"]
+    momentum = section(options, "Mass and momentum")
+    assert momentum.equations[2] == r"\nu = \frac{1}{\mathrm{Re}}"
+    references = {symbol.tex: symbol.julia for symbol in me.symbols(options)}
+    assert references[r"\mathrm{Re}"] == "BackwardFacingStep:Re"
+    assert references["L"] == "BackwardFacingStep:L"
+    assert r"L_{\mathrm{in}}" not in references and "B" not in references
+    conditions = section(options, "Boundary conditions").equations
+    assert (r"u = 24 \left(y - \frac{1}{2}\right) (1 - y), \quad v = 0 \qquad "
+            r"\mathrm{at}\ x = 0,\ \frac{1}{2} < y < 1") in conditions
+    assert conditions[1].endswith(r"p = 0 \qquad \mathrm{at}\ x = L")
+    assert conditions[-1].endswith(r"\mathrm{at}\ x = 0,\ 0 < y < \frac{1}{2}")
+
+
+def test_the_step_s_block_takes_the_explicit_time_schemes_on_uniform_cells():
+    inlet = me.Options(problem="step", inlet=True)
+    assert list(me.choices("time_scheme", inlet)) == ["rk3", "euler", "ab2"]
+    assert me.choices("x_spacing", inlet) == me.choices("y_spacing", inlet) == {
+        "uniform": "Uniform"}
+    # A setup that had RK3CN or stretched cells falls back to RK3 on uniform cells
+    picked = replace(inlet, time_scheme="rk3cn", x_spacing="both", y_spacing="south")
+    assert me.normalise(picked) == replace(inlet, time_scheme="rk3")
+    assert "with the explicit time schemes only" in section(inlet, "Boundary conditions").text
+    assert list(me.choices("time_scheme", me.Options(problem="step"))) == list(me.TIME_SCHEMES)
+
+
+def test_the_step_s_inlet_channel_ends_in_the_block_below_it():
+    options = me.Options(problem="step", inlet=True)
+    references = {symbol.tex: symbol.julia for symbol in me.symbols(options)}
+    assert references[r"L_{\mathrm{in}}"] == "BackwardFacingStep:inlet"
+    assert references["B"] == "BackwardFacingStep.blocks"
+    conditions = section(options, "Boundary conditions")
+    assert conditions.equations[1].endswith(r"\mathrm{at}\ x = L_{\mathrm{in}} + L")
+    assert conditions.equations[-1] == (r"u = 0, \quad v = 0 \qquad \mathrm{on}\ \partial B, "
+                                        r"\quad B = (0, L_{\mathrm{in}}) \times "
+                                        r"\left(0, \frac{1}{2}\right)")
+    assert "Erturk (2008)" in conditions.text
+
+
+@pytest.mark.parametrize("variant, kind", [
+    ({"problem": "heated_cavity"}, "DifferentiallyHeatedCavity"),
+    ({"problem": "rayleigh_benard"}, "RayleighBenard"),
+    ({"problem": "rayleigh_benard", "periodic": True}, "RayleighBenard"),
+])
+def test_the_buoyancy_of_the_temperature_drives_the_flow_in_free_fall_units(variant, kind):
+    options = me.Options(**variant)
+    titles = [found.title for found in me.sections(options)]
+    assert titles[:5] == ["Mass and momentum", "Temperature transport", "Initial condition",
+                          "Boundary conditions", "Temperature boundary conditions"]
+    momentum = section(options, "Mass and momentum").equations
+    assert momentum[1].endswith(r"\nu \nabla^2 \mathbf{u} + T\, \mathbf{e}_y")
+    assert momentum[2] == r"\nu = \sqrt{\frac{\mathrm{Pr}}{\mathrm{Ra}}}"
+    assert section(options, "Temperature transport").equations[1] == (
+        r"\kappa = \frac{1}{\sqrt{\mathrm{Ra}\, \mathrm{Pr}}}")
+    references = {symbol.tex: symbol.julia for symbol in me.symbols(options)}
+    assert references[r"\mathrm{Ra}"] == f"{kind}:Ra"
+    assert references[r"\mathrm{Pr}"] == f"{kind}:Pr"
+    assert references["T"] == f"{kind}.scalars"
+    assert references[r"\kappa"] == "Scalar:diffusivity"
+
+
+def test_the_heated_cavity_is_hot_on_the_west_and_cold_on_the_east():
+    options = me.Options(problem="heated_cavity")
+    assert section(options, "Temperature boundary conditions").equations == (
+        r"\frac{\partial T}{\partial y} = 0 \qquad \mathrm{at}\ y = 0",
+        r"T = -\frac{1}{2} \qquad \mathrm{at}\ x = 1",
+        r"\frac{\partial T}{\partial y} = 0 \qquad \mathrm{at}\ y = H",
+        r"T = \frac{1}{2} \qquad \mathrm{at}\ x = 0")
+    assert section(options, "Initial condition").equations[1] == "T(x, y, 0) = 0"
+    assert {symbol.tex: symbol.julia for symbol in me.symbols(options)}["H"] == (
+        "DifferentiallyHeatedCavity:H")
+
+
+@pytest.mark.parametrize("periodic, wave, sides", [
+    (False, r"\pi", 4),
+    (True, r"2 \pi", 3),
+])
+def test_rayleigh_benard_starts_from_a_perturbed_conduction_profile(periodic, wave, sides):
+    options = me.Options(problem="rayleigh_benard", periodic=periodic)
+    initial = section(options, "Initial condition")
+    assert initial.equations[1] == (rf"T(x, y, 0) = \frac{{1}}{{2}} - y + a \cos({wave} x / L) "
+                                    r"\sin(\pi y)")
+    assert [(symbol.tex, symbol.julia) for symbol in initial.symbols] == [
+        ("a", "RayleighBenard:perturbation")]
+    temperature = section(options, "Temperature boundary conditions").equations
+    assert len(temperature) == len(section(options, "Boundary conditions").equations) == sides
+    assert temperature[0] == r"T = \frac{1}{2} \qquad \mathrm{at}\ y = 0"
+    assert ("T(0, y, t) = T(L, y, t)" in temperature) == periodic
+
+
+@pytest.mark.parametrize("variant, x, y", [
+    ({"problem": "step"}, r"x_i = L\, s_x", r"y_i = s_y"),
+    ({"problem": "heated_cavity"}, r"x_i = s_x", r"y_i = H\, s_y"),
+    ({"problem": "rayleigh_benard"}, r"x_i = L\, s_x", r"y_i = s_y"),
+])
+def test_the_grid_of_a_problem_spans_its_own_rectangle(variant, x, y):
+    grid = section(me.Options(x_spacing="both", y_spacing="mapped", **variant), "Grid")
+    assert grid.equations[0].startswith(x)
+    assert any(equation.startswith(y) for equation in grid.equations)
+    assert not any("LidDrivenCavity" in symbol.julia for symbol in grid.symbols)
+
+
+def test_the_summary_and_assumptions_name_the_problem():
+    assert me.summary(me.Options(problem="step", inlet=True, discretization="dgsem")) == (
+        "Gartling's (1990) backward-facing step: a parabolic inflow through the upper half of "
+        "the west side passes a step of half the channel's height and leaves through an outflow "
+        "on the east side. An inlet channel ahead of the step, its floor a solid block, carries "
+        "the inflow to the step, as Erturk (2008) has it. The DGSEM discretizes it. RK3 steps "
+        "it in time.")
+    assert me.summary(me.Options(problem="rayleigh_benard", periodic=True)).startswith(
+        "Rayleigh–Bénard convection in a layer periodic along $x$: its south wall is hot and its "
+        "north wall cold, and the buoyancy")
+    assert "The flow repeats along $x$ with the period $L$." in me.assumptions(
+        me.Options(problem="rayleigh_benard", periodic=True))
+    assert ("The density varies with the temperature, linearly and only in the weight: the "
+            "Boussinesq approximation." in me.assumptions(me.Options(problem="heated_cavity")))
+    assert not any("buoyancy" in text for text in me.assumptions(me.Options(problem="step")))
+
+
 # ── numbers and the symbol table ─────────────────────────────────────────────
 
 def test_the_equations_of_a_setup_count_from_one_in_page_order():
@@ -1250,9 +1473,9 @@ def test_the_assumptions_follow_the_sides():
 
 # ── the LaTeX download ───────────────────────────────────────────────────────
 
-def test_the_latex_is_ascii_but_for_a_dash_and_an_ellipsis():
+def test_the_latex_is_ascii_but_for_a_dash_an_ellipsis_and_the_e_of_benard():
     for options in covering():
-        assert set(me.latex_document(options)) - set(map(chr, range(128))) <= set("–…")
+        assert set(me.latex_document(options)) - set(map(chr, range(128))) <= set("–…é")
 
 
 def test_the_latex_numbers_each_equation_as_the_page_does():
