@@ -621,6 +621,66 @@ def test_one_button_makes_the_pdf_and_another_downloads_it(monkeypatch):
     assert len(at.get("download_button")) == 3
 
 
+class Installing:
+    """A stand-in for the task that installs matplotlib in the browser."""
+
+    def __init__(self, finished=False, failure=None):
+        self.finished, self.failure = finished, failure
+
+    def done(self):
+        return self.finished
+
+    def exception(self):
+        return self.failure
+
+
+def on_the_site(monkeypatch, *tasks):
+    """The page as the site has it, without matplotlib, whose installs take the tasks
+    given in turn: what is left of them, and whether matplotlib is in, which a test sets."""
+    installed = [False]
+    left = list(tasks)
+    monkeypatch.setattr(me, "matplotlib_installed", lambda: installed[0])
+    monkeypatch.setattr(me, "install_matplotlib", lambda: left.pop(0))
+    monkeypatch.setattr(me, "pdf_document", lambda options: b"%PDF-")
+    return left, installed
+
+
+def test_the_site_installs_matplotlib_when_a_pdf_is_asked_for(monkeypatch):
+    task = Installing()
+    left, installed = on_the_site(monkeypatch, task)
+    at = equations_page()
+    assert left == [task]
+    at.button(key="make_pdf").click().run()
+    assert not at.exception
+    assert left == []
+    assert at.button(key="installing_matplotlib").disabled
+    assert "Download the PDF" not in [b.proto.label for b in at.get("download_button")]
+    # Looking again, as the page does each second, starts no other install
+    at.run()
+    assert not at.exception
+    assert at.button(key="installing_matplotlib").disabled
+    task.finished, installed[0] = True, True
+    at.run()
+    assert not at.exception
+    labels = [button.proto.label for button in at.get("download_button")]
+    assert labels == ["Equations as LaTeX", "Download the PDF", "Setup as JSON", "Julia script"]
+
+
+@pytest.mark.parametrize("failure, expected", [
+    (OSError("no network"), "matplotlib, which makes the PDF, did not install: no network. "
+                            "Loading the page again tries again."),
+    (None, "matplotlib, which makes the PDF, did not install. Loading the page again tries "
+           "again."),
+])
+def test_the_site_says_when_matplotlib_does_not_install(monkeypatch, failure, expected):
+    on_the_site(monkeypatch, Installing(finished=True, failure=failure))
+    at = equations_page()
+    at.button(key="make_pdf").click().run()
+    assert not at.exception
+    assert [error.value for error in at.error] == [expected]
+    assert "Download the PDF" not in [b.proto.label for b in at.get("download_button")]
+
+
 def test_a_link_opens_the_page_at_its_setup():
     at = equations_page(west="inflow", east="outflow", north="no_slip")
     assert not at.exception

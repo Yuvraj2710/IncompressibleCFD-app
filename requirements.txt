@@ -1,4 +1,4 @@
 # What the app needs. It runs in the browser too (build_site.py), where stlite brings
 # Streamlit: everything here has to install on Pyodide.
 streamlit>=1.40
-matplotlib  # the PDF of the model equations, which the browser builds
+matplotlib  # the PDF of the model equations, which the site installs when one is asked for

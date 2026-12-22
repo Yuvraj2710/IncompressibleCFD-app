@@ -73,9 +73,13 @@ def test_the_site_leaves_out_the_page_that_runs_julia(site):
     assert "juliacall" not in json.dumps(mounted((site / "index.html").read_text()))
 
 
-def test_requirements_leave_out_streamlit(site):
+def test_requirements_leave_out_streamlit_and_matplotlib(site):
+    # stlite brings Streamlit, and the model equations page installs matplotlib when a PDF
+    # is asked for, so that the site starts without it; where the app runs locally,
+    # requirements.txt installs it
     requirements = mounted((site / "index.html").read_text())["requirements"]
-    assert not any(r.startswith("streamlit") for r in requirements)
+    assert not any(r.startswith(("streamlit", "matplotlib")) for r in requirements)
+    assert "matplotlib" in (APP / "requirements.txt").read_text().split()
 
 
 def test_settings_are_the_apps(site):

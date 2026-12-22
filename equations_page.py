@@ -1,10 +1,10 @@
 """The model equations page: pick a flow setup in the sidebar and read its equations.
 
 The content comes from model_equations, which the tests check without Streamlit. The
-PDF takes matplotlib, which takes a while to load in the browser, so the page builds it
-only when the visitor asks for it. A download button cannot build its file when clicked
-on the site, where stlite has no server to fetch it from: one button builds the PDF,
-and a second downloads it.
+PDF takes matplotlib, which takes a while to install and load in the browser: the site
+leaves it out, and the page installs it, and builds the PDF, only when the visitor asks
+for one. A download button cannot build its file when clicked on the site, where stlite
+has no server to fetch it from: one button builds the PDF, and a second downloads it.
 """
 
 from dataclasses import asdict
@@ -192,14 +192,42 @@ def _ask_for_pdf(options: me.Options) -> None:
     st.session_state["pdf_for"] = options
 
 
+@st.fragment(run_every=1.0)
+def installing_matplotlib() -> None:
+    """Installs matplotlib, which the site leaves out until a PDF is asked for, looking
+    each second whether it is in; then the page runs again, and makes the PDF."""
+    task = st.session_state.get("matplotlib_install")
+    if task is None:
+        task = st.session_state["matplotlib_install"] = me.install_matplotlib()
+    if not task.done():
+        st.button("Installing matplotlib…", icon=":material/hourglass_top:", disabled=True,
+                  key="installing_matplotlib",
+                  help="matplotlib makes the PDF: the site installs it when one is first "
+                       "asked for.")
+        return
+    if (failure := task.exception()) is not None or not me.matplotlib_installed():
+        why = f": {failure}" if failure is not None else ""
+        st.error(f"matplotlib, which makes the PDF, did not install{why}. Loading the page "
+                 "again tries again.", icon=":material/error:")
+        return
+    st.rerun()
+
+
 def pdf_download(options: me.Options) -> None:
-    """A button that makes the PDF of the setup, which a second button then downloads.
+    """A button that makes the PDF of the setup, which a second button then downloads; on
+    the site, matplotlib installs in between, the first time.
 
     Changing the setup brings back the first."""
     if st.session_state.get("pdf_for") != options:
         st.button("Equations as PDF", icon=":material/picture_as_pdf:", key="make_pdf",
                   on_click=_ask_for_pdf, args=(options,),
-                  help="Makes the PDF in the browser, which takes a few seconds.")
+                  help="Makes the PDF in the browser, which takes a few seconds, and the "
+                       "first time some more, to install matplotlib.")
+        return
+    if not me.matplotlib_installed():
+        # A fragment's block takes all the width the row leaves: this one, only its button's
+        with st.container(width="content"):
+            installing_matplotlib()
         return
     st.download_button("Download the PDF", pdf(options), file_name="model_equations.pdf",
                        mime="application/pdf", icon=":material/download:", key="download_pdf",

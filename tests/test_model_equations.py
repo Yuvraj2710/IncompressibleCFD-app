@@ -6,11 +6,13 @@ gets its condition, and each symbol names its Julia reference in a form the pack
 names can be checked against.
 """
 
+import asyncio
 import json
 import re
 import shutil
 import subprocess
 import sys
+import types
 from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
@@ -1139,6 +1141,22 @@ def test_the_page_can_import_the_equations_without_matplotlib():
                             "print('matplotlib' in sys.modules)"],
                            cwd=APP, capture_output=True, text=True, check=True)
     assert found.stdout.strip() == "False"
+
+
+def test_matplotlib_installs_with_micropip_in_the_browser(monkeypatch):
+    # Pyodide's micropip, which stlite installs the app's requirements with: here, a
+    # stand-in, as requirements.txt has installed matplotlib already
+    asked = []
+
+    async def install(name):
+        asked.append(name)
+    monkeypatch.setitem(sys.modules, "micropip", types.SimpleNamespace(install=install))
+
+    async def installing():
+        await me.install_matplotlib()
+    asyncio.run(installing())
+    assert asked == ["matplotlib"]
+    assert me.matplotlib_installed()
 
 
 def test_text_falls_into_words_of_text_math_and_code():

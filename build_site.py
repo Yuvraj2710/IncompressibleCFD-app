@@ -35,8 +35,9 @@ CDN = f"https://cdn.jsdelivr.net/npm/@stlite/browser@{STLITE}/build"
 #: The script Streamlit runs, as the page mounts it.
 ENTRYPOINT = "streamlit_app.py"
 
-#: Requirements the page leaves out: stlite brings Streamlit.
-LEFT_OUT = {"streamlit"}
+#: Requirements the page leaves out: stlite brings Streamlit, and the model equations page
+#: installs matplotlib when a PDF is first asked for, so that the site starts without it.
+LEFT_OUT = {"streamlit", "matplotlib"}
 
 #: Scripts the page leaves out, which run only where the app runs locally: the page that runs
 #: a setup with Julia, which does not run in the browser, and what runs it.
