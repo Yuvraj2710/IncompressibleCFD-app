@@ -690,13 +690,20 @@ def some_fields(x=np.linspace(0, 1, 9), y=None, scalars=(), solid=None, sampled=
                            {name: xc * yc for name in scalars})
 
 
-def a_run(cavity=100.0, fields=None) -> live_run.Result:
-    """A run as Julia gives it back, here with the profiles of the gallery's cavity, and
-    some_fields() unless given others."""
+def a_history(steps=1234, tol=1e-6, start=0.3) -> live_run.History:
+    """A history whose residual falls tenfold every 200 steps, from start after step 2."""
+    found = np.arange(2, steps + 1)
+    return live_run.History(found, start * 10.0 ** (-(found - 2) / 200), tol)
+
+
+def a_run(cavity=100.0, fields=None, history=None) -> live_run.Result:
+    """A run as Julia gives it back, here with the profiles of the gallery's cavity,
+    some_fields() and a_history() unless given others."""
     found = va.cavity_profiles(100)
     return live_run.Result(1234, 12.5, 9.9e-7, 3.2e-15, 0.84, "steps: 1234\n", cavity,
                            found.y, found.u, found.x, found.v,
-                           some_fields() if fields is None else fields)
+                           some_fields() if fields is None else fields,
+                           a_history() if history is None else history)
 
 
 def layer_data(chart) -> list[pd.DataFrame]:
@@ -705,11 +712,19 @@ def layer_data(chart) -> list[pd.DataFrame]:
     return [pa.ipc.open_stream(data.data.data).read_pandas() for data in chart.proto.datasets]
 
 
+MAPS = ("The speed", "The pressure", "The scalar")
+
+
 def maps_of(at) -> tuple[list[str], list[pd.DataFrame]]:
-    """The captions and the tables of the maps of a run, which follow its two profiles."""
-    captions = [caption.value for caption in at.main.caption
-                if caption.value.startswith(("The speed", "The pressure", "The scalar"))]
-    return captions, [table.value for table in at.main.dataframe][2:]
+    """The captions and the tables of the maps of a run, which come last."""
+    captions = [caption.value for caption in at.main.caption if caption.value.startswith(MAPS)]
+    return captions, [table.value for table in at.main.dataframe][-len(captions):]
+
+
+def charts_titled(at, *titles: str) -> list:
+    """The charts whose titles begin with one of these."""
+    return [chart for chart in at.main.get("vega_lite_chart")
+            if json.loads(chart.proto.spec).get("title", "").startswith(titles)]
 
 
 @pytest.fixture
@@ -751,7 +766,8 @@ def test_the_run_page_runs_the_script_of_the_setup_and_shows_its_run(julia):
     assert {metric.label: metric.value for metric in at.metric} == {
         "Steps": "1234", "Time reached": "12.5", "Residual": "9.90e-07",
         "Largest |div u|": "3.2e-15", "Wall time": "0.84 s"}
-    assert len(at.main.get("vega_lite_chart")) == 4        # the profiles, and two maps
+    # The history, the profiles, and two maps
+    assert len(at.main.get("vega_lite_chart")) == 5
     captions = [caption.value for caption in at.main.caption]
     source = va.cavity_profiles(100).source
     # Closed by the walls' values
@@ -767,7 +783,7 @@ def test_a_run_shows_its_speed_and_its_pressure_as_maps(julia):
     at = run_page()
     at.main.button[0].click().run()
     assert not at.exception
-    assert len(at.main.get("vega_lite_chart")) == 4
+    assert len(charts_titled(at, *MAPS)) == 2
     assert any(text.value == "**Its fields at t = 12.5**" for text in at.markdown)
     captions, (speed, pressure) = maps_of(at)
     assert captions == [
@@ -785,7 +801,7 @@ def test_a_run_shows_its_speed_and_its_pressure_as_maps(julia):
 def test_the_arrows_point_along_the_velocity(julia):
     at = run_page()
     at.main.button[0].click().run()
-    speed = at.main.get("vega_lite_chart")[2]
+    [speed] = charts_titled(at, "The speed")
     rects, arrows = json.loads(speed.proto.spec)["layer"]
     assert arrows["mark"]["shape"] == "arrow"
     pointing = layer_data(speed)[1]
@@ -806,7 +822,7 @@ def test_a_run_with_a_scalar_maps_it_too(julia):
     at = run_page()
     at.main.button[0].click().run()
     assert not at.exception
-    assert len(at.main.get("vega_lite_chart")) == 6
+    assert len(charts_titled(at, *MAPS)) == 4
     captions, tables = maps_of(at)
     assert captions[2:] == [
         f"The scalar {name} on the run's 8 × 8 cells: from 0.00391, at (0.06, 0.06), to "
@@ -876,7 +892,7 @@ def test_a_wider_domain_keeps_its_shape_on_its_maps(julia):
     at = run_page()
     at.main.button[0].click().run()
     assert not at.exception
-    for chart in at.main.get("vega_lite_chart")[2:]:
+    for chart in charts_titled(at, *MAPS):
         spec = json.loads(chart.proto.spec)
         assert (spec["width"], spec["height"]) == (320, 80)
         assert spec["autosize"] == {"type": "pad"}
@@ -893,8 +909,86 @@ def test_a_run_whose_state_the_app_does_not_read_has_no_maps(julia):
     at = run_page()
     at.main.button[0].click().run()
     assert not at.exception
-    assert len(at.main.get("vega_lite_chart")) == 2
+    assert not charts_titled(at, *MAPS)
     assert not any(text.value.startswith("**Its fields") for text in at.markdown)
+
+
+def history_of(at) -> tuple[str, list[pd.DataFrame]]:
+    """The caption of a run's history, and the data of each layer of its chart."""
+    [chart] = charts_titled(at, "The residual")
+    [caption] = [caption.value for caption in at.main.caption
+                 if caption.value.startswith("The residual")]
+    return caption, layer_data(chart)
+
+
+def test_a_run_charts_its_residual_against_its_steps(julia):
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    caption, (line, tolerance) = history_of(at)
+    assert caption == ("The residual max |Δu| / Δt after each step, from step 2 to step 1234, "
+                       "on a logarithmic scale: from 0.3 to 2.1e-07. It falls below the "
+                       "tolerance, 1e-06, the dashed line, after step 1098.")
+    found = a_history()
+    assert line["Step"].tolist() == found.steps.tolist()
+    assert np.allclose(line["Residual"], found.residuals)
+    assert tolerance["Residual"].tolist() == [1e-6]
+    [chart] = charts_titled(at, "The residual")
+    assert json.loads(chart.proto.spec)["layer"][0]["encoding"]["y"]["scale"] == {"type": "log"}
+
+
+def test_a_long_history_is_charted_at_steps_taken_evenly(julia):
+    _, runs = julia
+    runs.append(a_run(history=a_history(10001)))
+    at = run_page()
+    at.main.button[0].click().run()
+    caption, (line, _) = history_of(at)
+    assert ", at 2000 of its 10000 steps, taken evenly." in caption
+    assert len(line) == 2000
+    assert (line["Step"].iloc[0], line["Step"].iloc[-1]) == (2, 10001)
+    assert np.allclose(np.diff(line["Step"]), 5, atol=1)
+
+
+def test_a_run_up_to_a_time_has_no_tolerance(julia):
+    _, runs = julia
+    runs.append(a_run(history=a_history(tol=None)))
+    at = run_page()
+    at.main.button[0].click().run()
+    caption, layers = history_of(at)
+    assert len(layers) == 1
+    assert caption.endswith("from 0.3 to 2.1e-07.")
+
+
+def test_a_run_that_never_reaches_its_tolerance_says_so(julia):
+    _, runs = julia
+    runs.append(a_run(history=a_history(start=10.0)))
+    at = run_page()
+    at.main.button[0].click().run()
+    caption, _ = history_of(at)
+    assert caption.endswith("It stays above the tolerance, 1e-06, the dashed line.")
+
+
+def test_a_history_at_rest_has_no_chart(julia):
+    _, runs = julia
+    still = a_history()
+    still.residuals[:] = 0
+    runs.append(a_run(history=still))
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    assert not charts_titled(at, "The residual")
+
+
+def test_a_run_without_a_history_has_no_chart_of_it(julia):
+    _, runs = julia
+    run = a_run()
+    run.history = None
+    runs.append(run)
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    assert not charts_titled(at, "The residual")
+    assert len(at.main.get("vega_lite_chart")) == 4
 
 
 def test_a_run_of_another_flow_has_no_reference(julia):
@@ -903,7 +997,7 @@ def test_a_run_of_another_flow_has_no_reference(julia):
     at = run_page()
     at.main.button[0].click().run()
     assert not at.exception
-    assert len(at.main.get("vega_lite_chart")) == 4
+    assert len(at.main.get("vega_lite_chart")) == 5
     captions = [caption.value for caption in at.main.caption]
     points = len(va.cavity_profiles(100).y)
     assert sum(caption.endswith(f"a line through {points} points.") for caption in captions) == 2

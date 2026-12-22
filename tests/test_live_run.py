@@ -386,7 +386,8 @@ def test_the_run_page_runs_a_coarse_cavity():
     metrics = {metric.label: metric.value for metric in at.metric}
     assert int(metrics["Steps"]) > 0
     assert float(metrics["Residual"]) <= 1e-6
-    assert len(at.main.get("vega_lite_chart")) == 4        # the profiles, and two maps
+    # The history, the profiles, and two maps
+    assert len(at.main.get("vega_lite_chart")) == 5
     assert any(caption.value.startswith("The cavity of the **Lid-driven cavity** page at Re = 100")
                for caption in at.main.caption)
     assert any(caption.value.startswith("The speed |u| on the run's 16 × 16 cells: ")
