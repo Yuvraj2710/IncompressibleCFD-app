@@ -1,6 +1,7 @@
 """Run a simulation: the setup of the model equations page, run with the package through
-juliacall (live_run) on a coarse grid, where the app runs locally. The site, which runs in
-the browser, where Julia does not, leaves this page out.
+juliacall (live_run) on a coarse grid, where the app runs locally, and a convergence study
+of the verification page. The site, which runs in the browser, where Julia does not, leaves
+this page out.
 """
 
 import zlib
@@ -25,6 +26,8 @@ CELLS = (8, 16, 24, 32, 48, 64)
 REFERENCES = (100, 1000)
 #: The most steps a chart of a run's history draws: a longer run's are taken evenly.
 HISTORY_POINTS = 2000
+#: The time schemes a convergence study can take, by julia_script's names for them.
+SCHEMES = {"rk3cn": "RK3CN", "rk3": "RK3", "ab2": "AB2", "euler": "Euler"}
 
 
 def history(found: live_run.History) -> None:
@@ -125,6 +128,62 @@ def maps(fields: live_run.Fields) -> None:
                       {"x": "x", "y": "y", "value": name})
 
 
+def errors(quantity: str, here: tuple[list, list], theirs: tuple[list, list]) -> None:
+    """A study's largest errors of a quantity against n on logarithmic axes, and the
+    verification page's."""
+    curves = ["Here", "The Verification page"]
+    frame = pd.concat([pd.DataFrame({"n": ns, "error": found, "Study": curve})
+                       for curve, (ns, found) in zip(curves, (here, theirs))])
+    frame = frame[frame["error"] > 0]
+    chart = alt.Chart(frame).mark_line(point=True).encode(
+        x=alt.X("n:Q", title="n, cells or elements across", scale=alt.Scale(
+            type="log", domain=[frame["n"].min() / 1.2, frame["n"].max() * 1.2], nice=False)),
+        y=alt.Y("error:Q", title=f"largest {quantity} error", scale=alt.Scale(type="log"),
+                axis=alt.Axis(format=".0e")),
+        # One legend for both, of lines drawn as the curves are
+        color=alt.Color("Study:N", title=None, sort=curves, scale=alt.Scale(
+            domain=curves, range=[TEAL, ORANGE]), legend=alt.Legend(orient="bottom",
+                                                                    symbolType="stroke")),
+        strokeDash=alt.StrokeDash("Study:N", title=None, sort=curves, scale=alt.Scale(
+            domain=curves, range=[[1, 0], [4, 3]])),
+        tooltip=["Study", "n", alt.Tooltip("error:Q", format=".3e")])
+    described(chart.properties(title=f"The largest {quantity} error", height=320),
+              f"The largest {quantity} error of the steady manufactured flow against n, the "
+              f"cells or elements across, on logarithmic axes: here on n = "
+              f"{', '.join(map(str, here[0]))}, from {here[1][0]:.2e} to {here[1][-1]:.2e}, and "
+              f"on the Verification page on n = {', '.join(map(str, theirs[0]))}, dashed.",
+              frame.rename(columns={"error": f"{quantity} error"}))
+
+
+def compared(found: live_run.Study, space, solution: str, flow: str) -> None:
+    """A study's errors and observed orders, beside the verification page's for the same
+    discretization and manufactured solution."""
+    ns, eu = va.series(space, "n", "velocity", solution=solution, flow=flow)
+    _, ep = va.series(space, "n", "pressure", solution=solution, flow=flow)
+    theirs = {n: (u, p) for n, u, p in zip(ns, eu, ep)}
+    missing = (float("nan"), float("nan"))
+    st.metric("Wall time", f"{found.seconds:.3g} s")
+    st.dataframe(pd.DataFrame([
+        {"n": n, "Velocity error": va.shown_error(u),
+         "Velocity error, Verification page": va.shown_error(theirs.get(n, missing)[0]),
+         "Pressure error": va.shown_error(p),
+         "Pressure error, Verification page": va.shown_error(theirs.get(n, missing)[1])}
+        for n, u, p in zip(found.ns, found.velocity, found.pressure)]), hide_index=True)
+    here, there = ", ".join(map(str, found.ns)), ", ".join(map(str, ns))
+    st.dataframe(pd.DataFrame([
+        {"Quantity": quantity, f"Orders here, n = {here}": va.shown_orders(
+            va.observed(found.ns, mine)),
+         f"Orders on the Verification page, n = {there}": va.shown_orders(va.observed(ns, page)),
+         "Formal order": va.SPACE_ORDERS[solution]}
+        for quantity, mine, page in (("Velocity", found.velocity, eu),
+                                     ("Pressure", found.pressure, ep))]), hide_index=True)
+    left, right = st.columns(2)
+    with left:
+        errors("velocity", (found.ns, found.velocity), (ns, eu))
+    with right:
+        errors("pressure", (found.ns, found.pressure), (ns, ep))
+
+
 def printed(text: str) -> None:
     """What a script printed, if anything."""
     if text:
@@ -137,7 +196,8 @@ st.markdown(
     "The setup of the **Model equations** page, run with IncompressibleCFD.jl on a coarse "
     "grid, here where the app runs on your computer: Julia does not run in the browser, so "
     "the site leaves this page out. The script is the one that page downloads; change it as "
-    "you like before running it.")
+    "you like before running it. Below, a convergence study of the **Verification** page runs "
+    "the same way.")
 
 if not live_run.available():
     st.info("A run needs [juliacall](https://github.com/JuliaPy/PythonCall.jl), which runs "
@@ -223,3 +283,38 @@ if "run" in st.session_state:
             st.markdown(f"**Its fields at t = {run.t:.4g}**")
             maps(run.fields)
         printed(run.printed)
+
+st.header("A convergence study")
+st.markdown(
+    "A study of the **Verification** page, run here on three grids coarser than its own: the "
+    "steady manufactured flow, whose exact solution makes the error of a run the "
+    "discretization's alone. On the grids both run, the errors should be the page's.")
+space = va.read("mms_space.csv")
+studies = list(dict.fromkeys((row["solution"], row["flow"]) for row in va.rows(space)))
+left, right = st.columns(2)
+chosen = left.selectbox("Discretization and manufactured solution", studies,
+                        format_func=lambda study: f"{study[0]}, the {study[1]} solution",
+                        key="study_choice")
+scheme = right.radio("Time scheme", list(SCHEMES), format_func=SCHEMES.get, horizontal=True,
+                     key="study_scheme", help="The Verification page's studies take RK3CN.")
+study_script = js.study_script(*chosen, scheme)
+st.code(study_script, language="julia")
+if st.button("Run the study", icon=":material/play_arrow:", key="study_run"):
+    with st.spinner("Running the study in Julia, a few seconds a grid. The first run starts "
+                    "Julia, which takes seconds more."):
+        try:
+            st.session_state["study"] = (chosen, scheme, live_run.study(study_script))
+        except Exception as error:      # Julia's, or juliacall's while it installs or starts
+            st.session_state["study"] = (chosen, scheme, error)
+
+if "study" in st.session_state:
+    (solution, flow), ran_scheme, found = st.session_state["study"]
+    st.subheader(f"The last study: {solution}, the {flow} solution, with {SCHEMES[ran_scheme]}")
+    if isinstance(found, live_run.RunError):
+        st.error("Julia stopped the study:", icon=":material/error:")
+        st.code(str(found), language=None)
+        printed(found.printed)
+    elif isinstance(found, Exception):
+        st.exception(found)
+    else:
+        compared(found, space, solution, flow)

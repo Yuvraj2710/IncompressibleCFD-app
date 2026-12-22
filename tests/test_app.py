@@ -727,21 +727,31 @@ def charts_titled(at, *titles: str) -> list:
             if json.loads(chart.proto.spec).get("title", "").startswith(titles)]
 
 
+def a_study() -> live_run.Study:
+    """A study as Julia gives it back: MAC2's against the default manufactured solution."""
+    return live_run.Study([8, 16, 32], [0.1359632741, 0.03485475787, 0.008855525699],
+                          [0.93, 0.227235393, 0.0526081918], 4.2, "n: (8, 16, 32)\n")
+
+
 @pytest.fixture
 def julia(monkeypatch):
-    """Julia as the run page sees it, without starting it: the scripts it ran, each of
-    which gives back runs.pop(0), a_run() unless a test puts others there."""
+    """Julia as the run page sees it, without starting it: the scripts it ran, runs and
+    studies alike, each of which gives back runs.pop(0), or a_run() or a_study() unless a
+    test puts others there."""
     ran, runs = [], []
 
-    def run(script):
-        ran.append(script)
-        found = runs.pop(0) if runs else a_run()
-        if isinstance(found, Exception):
-            raise found
-        return found
+    def answer(made):
+        def call(script):
+            ran.append(script)
+            found = runs.pop(0) if runs else made()
+            if isinstance(found, Exception):
+                raise found
+            return found
+        return call
 
     monkeypatch.setattr(live_run, "available", lambda: True)
-    monkeypatch.setattr(live_run, "run", run)
+    monkeypatch.setattr(live_run, "run", answer(a_run))
+    monkeypatch.setattr(live_run, "study", answer(a_study))
     return ran, runs
 
 
@@ -991,6 +1001,65 @@ def test_a_run_without_a_history_has_no_chart_of_it(julia):
     assert len(at.main.get("vega_lite_chart")) == 4
 
 
+def test_the_run_page_offers_the_verification_page_s_studies(julia):
+    at = run_page()
+    assert not at.exception
+    space = va.read("mms_space.csv")
+    studies = list(dict.fromkeys((row["solution"], row["flow"]) for row in va.rows(space)))
+    choice = at.selectbox(key="study_choice")
+    assert choice.options == [f"{solution}, the {flow} solution" for solution, flow in studies]
+    assert at.code[0].value == js.study_script("MAC2 central", "default", "rk3cn").rstrip()
+
+
+def test_a_study_s_choices_write_its_script(julia):
+    at = run_page()
+    at.selectbox(key="study_choice").set_value(("MAC4", "generic")).run()
+    at.radio(key="study_scheme").set_value("rk3").run()
+    assert not at.exception
+    assert at.code[0].value == js.study_script("MAC4", "generic", "rk3").rstrip()
+
+
+def test_a_study_shows_its_errors_and_orders_beside_the_verification_page_s(julia):
+    ran, _ = julia
+    at = run_page()
+    at.button(key="study_run").click().run()
+    assert not at.exception
+    assert ran == [js.study_script("MAC2 central", "default", "rk3cn")]
+    assert at.subheader[-1].value == "The last study: MAC2 central, the default solution, with RK3CN"
+    assert at.metric[0].value == "4.2 s"
+    errors, orders = (table.value for table in at.main.dataframe[:2])
+    assert errors.to_dict("records") == [
+        {"n": 8, "Velocity error": "1.36e-01", "Velocity error, Verification page": "–",
+         "Pressure error": "9.30e-01", "Pressure error, Verification page": "–"},
+        {"n": 16, "Velocity error": "3.49e-02", "Velocity error, Verification page": "3.49e-02",
+         "Pressure error": "2.27e-01", "Pressure error, Verification page": "2.27e-01"},
+        {"n": 32, "Velocity error": "8.86e-03", "Velocity error, Verification page": "8.86e-03",
+         "Pressure error": "5.26e-02", "Pressure error, Verification page": "5.26e-02"}]
+    space = va.read("mms_space.csv")
+    ns, eu = va.series(space, "n", "velocity", solution="MAC2 central", flow="default")
+    assert orders.to_dict("records")[0] == {
+        "Quantity": "Velocity",
+        "Orders here, n = 8, 16, 32": va.shown_orders(va.observed([8, 16, 32], a_study().velocity)),
+        "Orders on the Verification page, n = 16, 32, 64, 128": va.shown_orders(va.observed(ns, eu)),
+        "Formal order": "2"}
+    assert orders["Orders here, n = 8, 16, 32"][0] == "1.96, 1.98"
+    assert len(charts_titled(at, "The largest velocity error", "The largest pressure error")) == 2
+    [caption] = [caption.value for caption in at.main.caption
+                 if caption.value.startswith("The largest velocity error")]
+    assert caption.endswith("here on n = 8, 16, 32, from 1.36e-01 to 8.86e-03, and on the "
+                            "Verification page on n = 16, 32, 64, 128, dashed.")
+
+
+def test_a_study_julia_stops_shows_julia_s_message(julia):
+    _, runs = julia
+    runs.append(live_run.RunError("LoadError: oops", "before\n"))
+    at = run_page()
+    at.button(key="study_run").click().run()
+    assert not at.exception
+    assert at.error[0].value == "Julia stopped the study:"
+    assert [code.value for code in at.code][1:] == ["LoadError: oops", "before"]
+
+
 def test_a_run_of_another_flow_has_no_reference(julia):
     _, runs = julia
     runs.append(a_run(cavity=None))
@@ -1021,7 +1090,7 @@ def test_a_run_julia_stops_shows_julia_s_message(julia):
     at.main.button[0].click().run()
     assert not at.exception
     assert at.error[0].value == "Julia stopped the run:"
-    assert [code.value for code in at.code] == ["LoadError: UndefVarError: `x` not defined",
+    assert [code.value for code in at.code][:2] == ["LoadError: UndefVarError: `x` not defined",
                                                 "before"]
     assert not at.metric
 
