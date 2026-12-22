@@ -1,7 +1,7 @@
 """Run a simulation: the setup of the model equations page, run with the package through
-juliacall (live_run) on a coarse grid, where the app runs locally, and a convergence study
-of the verification page. The site, which runs in the browser, where Julia does not, leaves
-this page out.
+juliacall (live_run) on a coarse grid, where the app runs locally, a convergence study of
+the verification page, and the gallery's benchmarks. The site, which runs in the browser,
+where Julia does not, leaves this page out.
 """
 
 import zlib
@@ -31,6 +31,13 @@ SCHEMES = {"rk3cn": "RK3CN", "rk3": "RK3", "ab2": "AB2", "euler": "Euler"}
 #: Opposite sides, which share the chart of a quantity along them, the first in teal and
 #: the second in orange: those along x, then those along y.
 PAIRS = (("south", "north"), ("west", "east"))
+#: The gallery's benchmarks, by julia_script's names for them: what the page calls each,
+#: and the cells across the cavity or the step's channel to choose from, coarser than the
+#: gallery's or as coarse as its coarsest.
+BENCHMARKS = {"heated_cavity": ("The differentially heated cavity", (16, 32)),
+              "step": ("The backward-facing step at Re = 800", (8, 16))}
+#: The heated cavity's Rayleigh numbers, the gallery's.
+RAYLEIGH = (1e3, 1e4, 1e5, 1e6)
 #: Why a run has no shear stress on its walls, by live_run.Walls.why.
 UNSTRESSED = {
     "dgsem": "The package's wall_shear_stress takes a MAC grid's run, so a DGSEM's run has "
@@ -281,6 +288,49 @@ def compared(found: live_run.Study, space, solution: str, flow: str) -> None:
         errors("pressure", (found.ns, found.pressure), (ns, ep))
 
 
+def heated_cavity(found: live_run.Benchmark, cells: int, ra: float) -> None:
+    """A run of the heated cavity's quantities beside the gallery's, on its grids, and the
+    references': as the convection page's table shows them."""
+    mac2, references = va.read("heated_cavity.csv"), va.read("heated_cavity_references.csv")
+    grids = list(dict.fromkeys(row["solution"] for row in va.rows(mac2, Ra=ra)))
+    sources = [name for name in reversed(va.HEATED_CAVITY_SOURCES)
+               if va.rows(references, Ra=ra, source=name)]
+    rows = []
+    for quantity, label in va.HEATED_QUANTITIES.items():
+        mine = found.quantities[quantity]
+        row = {"Quantity": label, f"Here, N={cells}": va.shown_value(mine, quantity)}
+        row |= {f"Gallery, {grid.removeprefix('MAC2 ')}": va.shown_value(
+            va.value(mac2, Ra=ra, solution=grid, quantity=quantity), quantity) for grid in grids}
+        for name in sources:
+            picked = va.rows(references, Ra=ra, source=name, quantity=quantity)
+            row[name] = va.shown_value(picked[0]["value"] if picked else None, quantity)
+        best = va.best_reference(references, ra, quantity)
+        row["Here less the best reference"] = (
+            "–" if best is None or np.isnan(mine) else va.signed(mine - best[1], 4)
+            if quantity.endswith(("_x", "_y")) else va.percent(va.relative(mine, best[1])))
+        rows.append(row)
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+
+
+def step(found: live_run.Benchmark, cells: int) -> None:
+    """A run of the backward-facing step's points and eddies' centres beside the gallery's,
+    on its grids, and Gartling's: as the step page's tables show them."""
+    mac2, references = va.read("step_re800_points.csv"), va.read("step_re800_references.csv")
+    [gartling] = va.rows(references, solution="Gartling (1990)")
+    rows = []
+    for name, label in (va.STEP_POINTS | va.STEP_CENTRES).items():
+        # A dash for a point or a centre the helpers find none of, on a grid too coarse
+        mine = found.quantities[name]
+        rows.append({"Quantity": label,
+                     f"Here, N={cells}": "–" if np.isnan(mine) else f"{mine:.4f}"}
+                    | {f"Gallery, {row['solution'].removeprefix('MAC2 ')}": f"{row[name]:.4f}"
+                       for row in va.rows(mac2)}
+                    | {"Gartling (1990)": f"{gartling[name]:.4f}",
+                       "Here less Gartling's": "–" if np.isnan(mine) else
+                       va.signed(mine - gartling[name], 4)})
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+
+
 def printed(text: str) -> None:
     """What a script printed, if anything."""
     if text:
@@ -293,8 +343,8 @@ st.markdown(
     "The setup of the **Model equations** page, run with IncompressibleCFD.jl on a coarse "
     "grid, here where the app runs on your computer: Julia does not run in the browser, so "
     "the site leaves this page out. The script is the one that page downloads; change it as "
-    "you like before running it. Below, a convergence study of the **Verification** page runs "
-    "the same way.")
+    "you like before running it. Below, a convergence study of the **Verification** page and "
+    "two of the gallery's benchmarks run the same way.")
 
 if not live_run.available():
     st.info("A run needs [juliacall](https://github.com/JuliaPy/PythonCall.jl), which runs "
@@ -417,3 +467,46 @@ if "study" in st.session_state:
         st.exception(found)
     else:
         compared(found, space, solution, flow)
+
+st.header("The gallery's benchmarks")
+st.markdown(
+    "Two benchmarks of the gallery, run here on grids coarser than its own, or as coarse as its "
+    "coarsest, by the calls of its scripts: the package's examples run them, and their helpers "
+    "work out the quantities the gallery sets against the references.")
+left, middle, right = st.columns(3)
+benchmark = left.selectbox("Benchmark", list(BENCHMARKS), key="benchmark_choice",
+                           format_func=lambda name: BENCHMARKS[name][0])
+across = middle.radio("Cells across", BENCHMARKS[benchmark][1], horizontal=True,
+                      key=f"benchmark_cells_{benchmark}",
+                      help="Across the cavity, or across the step's channel, 30 times as long.")
+ra = right.radio("Rayleigh number", RAYLEIGH, format_func=va.power, horizontal=True,
+                 key="benchmark_ra") if benchmark == "heated_cavity" else None
+benchmark_script = js.benchmark_script(benchmark, across, ra)
+st.code(benchmark_script, language="julia")
+if st.button("Run the benchmark", icon=":material/play_arrow:", key="benchmark_run"):
+    with st.spinner("Running the benchmark in Julia, from seconds to minutes. The first run "
+                    "starts Julia, which takes seconds more."):
+        try:
+            st.session_state["benchmark"] = ((benchmark, across, ra),
+                                             live_run.benchmark(benchmark_script))
+        except Exception as error:      # Julia's, or juliacall's while it installs or starts
+            st.session_state["benchmark"] = ((benchmark, across, ra), error)
+
+if "benchmark" in st.session_state:
+    (ran, ran_across, ran_ra), found = st.session_state["benchmark"]
+    name, at = BENCHMARKS[ran][0], f" at Ra = {va.power(ran_ra)}" if ran_ra else ""
+    st.subheader(f"The last benchmark: {name[0].lower() + name[1:]}{at}, on {ran_across} cells "
+                 "across")
+    if isinstance(found, live_run.RunError):
+        st.error("Julia stopped the benchmark:", icon=":material/error:")
+        st.code(str(found), language=None)
+        printed(found.printed)
+    elif isinstance(found, Exception):
+        st.exception(found)
+    else:
+        st.metric("Wall time", f"{found.seconds:.3g} s")
+        if ran == "heated_cavity":
+            heated_cavity(found, ran_across, ran_ra)
+        else:
+            step(found, ran_across)
+        printed(found.printed)

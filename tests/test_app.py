@@ -745,6 +745,15 @@ def charts_titled(at, *titles: str) -> list:
             if json.loads(chart.proto.spec).get("title", "").startswith(titles)]
 
 
+def a_benchmark() -> live_run.Benchmark:
+    """A benchmark as Julia gives it back: the heated cavity's at Ra = 10³ on the gallery's
+    coarsest grid, with the gallery's quantities."""
+    table = va.read("heated_cavity.csv")
+    return live_run.Benchmark({quantity: va.value(table, Ra=1e3, solution="MAC2 N=32",
+                                                  quantity=quantity)
+                               for quantity in va.HEATED_QUANTITIES}, 2.5, "psi_mid = 1.18\n")
+
+
 def a_study() -> live_run.Study:
     """A study as Julia gives it back: MAC2's against the default manufactured solution."""
     return live_run.Study([8, 16, 32], [0.1359632741, 0.03485475787, 0.008855525699],
@@ -753,9 +762,9 @@ def a_study() -> live_run.Study:
 
 @pytest.fixture
 def julia(monkeypatch):
-    """Julia as the run page sees it, without starting it: the scripts it ran, runs and
-    studies alike, each of which gives back runs.pop(0), or a_run() or a_study() unless a
-    test puts others there."""
+    """Julia as the run page sees it, without starting it: the scripts it ran, runs,
+    studies and benchmarks alike, each of which gives back runs.pop(0), or a_run(),
+    a_study() or a_benchmark() unless a test puts others there."""
     ran, runs = [], []
 
     def answer(made):
@@ -770,6 +779,7 @@ def julia(monkeypatch):
     monkeypatch.setattr(live_run, "available", lambda: True)
     monkeypatch.setattr(live_run, "run", answer(a_run))
     monkeypatch.setattr(live_run, "study", answer(a_study))
+    monkeypatch.setattr(live_run, "benchmark", answer(a_benchmark))
     return ran, runs
 
 
@@ -1206,7 +1216,97 @@ def test_a_study_julia_stops_shows_julia_s_message(julia):
     at.button(key="study_run").click().run()
     assert not at.exception
     assert at.error[0].value == "Julia stopped the study:"
-    assert [code.value for code in at.code][1:] == ["LoadError: oops", "before"]
+    assert [code.value for code in at.code][1:3] == ["LoadError: oops", "before"]
+
+
+def benchmark_scripts(at) -> list[str]:
+    """The scripts of the gallery's benchmarks the page shows."""
+    return [code.value for code in at.code if code.value.startswith(
+        ("# The differentially heated cavity", "# Gartling's"))]
+
+
+def test_the_run_page_offers_the_gallery_s_benchmarks(julia):
+    at = run_page()
+    assert not at.exception
+    assert at.selectbox(key="benchmark_choice").options == [
+        "The differentially heated cavity", "The backward-facing step at Re = 800"]
+    assert at.radio(key="benchmark_cells_heated_cavity").options == ["16", "32"]
+    assert at.radio(key="benchmark_ra").options == ["10³", "10⁴", "10⁵", "10⁶"]
+    assert benchmark_scripts(at) == [js.benchmark_script("heated_cavity", 16, 1e3).rstrip()]
+
+
+def test_a_benchmark_s_choices_write_its_script(julia):
+    at = run_page()
+    at.radio(key="benchmark_cells_heated_cavity").set_value(32).run()
+    at.radio(key="benchmark_ra").set_value(1e5).run()
+    assert benchmark_scripts(at) == [js.benchmark_script("heated_cavity", 32, 1e5).rstrip()]
+    at.selectbox(key="benchmark_choice").set_value("step").run()
+    assert not at.exception
+    assert "benchmark_ra" not in [radio.key for radio in at.radio]       # the step has no Ra
+    assert at.radio(key="benchmark_cells_step").options == ["8", "16"]
+    assert benchmark_scripts(at) == [js.benchmark_script("step", 8).rstrip()]
+
+
+def test_a_heated_cavity_s_benchmark_is_set_beside_the_gallery_and_the_references(julia):
+    ran, _ = julia
+    at = run_page()
+    at.button(key="benchmark_run").click().run()
+    assert not at.exception
+    assert ran == [js.benchmark_script("heated_cavity", 16, 1e3)]
+    assert at.subheader[-1].value == ("The last benchmark: the differentially heated cavity at "
+                                      "Ra = 10³, on 16 cells across")
+    assert at.metric[-1].value == "2.5 s"
+    table = at.main.dataframe[-1].value
+    assert list(table.columns) == ["Quantity", "Here, N=16", "Gallery, N=32", "Gallery, N=64",
+                                   "Gallery, N=128", "de Vahl Davis (1983)",
+                                   "Here less the best reference"]
+    rows = table.set_index("Quantity")
+    assert rows.loc["Nu, hot wall"].tolist() == [
+        "1.11994", "1.11994", va.shown_value(va.value(
+            va.read("heated_cavity.csv"), Ra=1e3, solution="MAC2 N=64", quantity="Nu")),
+        va.shown_value(va.value(va.read("heated_cavity.csv"), Ra=1e3, solution="MAC2 N=128",
+                                quantity="Nu")), "1.118", "+0.17%"]
+    # A value set off from the references in percent, its position to four decimals by its
+    # difference, and a dash where de Vahl Davis gives none
+    assert rows.loc["largest u on x = 0.5", "Here less the best reference"] == "+0.39%"
+    where = table.iloc[list(va.HEATED_QUANTITIES).index("u_max_y")]
+    assert (where["Here, N=16"], where["Here less the best reference"]) == ("0.8135", "+0.0005")
+    assert rows.loc["largest |ψ|", "de Vahl Davis (1983)"] == "–"
+    assert rows.loc["largest |ψ|", "Here less the best reference"] == "–"
+    assert at.code[-1].value == "psi_mid = 1.18"
+
+
+def test_a_step_s_benchmark_is_set_beside_the_gallery_and_gartling_s(julia):
+    ran, runs = julia
+    points = va.read("step_re800_points.csv")
+    [coarsest] = va.rows(points, solution="MAC2 N=16")
+    names = va.STEP_POINTS | va.STEP_CENTRES
+    runs.append(live_run.Benchmark({name: coarsest[name] for name in names}, 41.0, ""))
+    at = run_page()
+    at.selectbox(key="benchmark_choice").set_value("step").run()
+    at.radio(key="benchmark_cells_step").set_value(16).run()
+    at.button(key="benchmark_run").click().run()
+    assert not at.exception
+    assert ran == [js.benchmark_script("step", 16)]
+    assert at.subheader[-1].value == ("The last benchmark: the backward-facing step at Re = 800, "
+                                      "on 16 cells across")
+    table = at.main.dataframe[-1].value
+    assert list(table.columns) == ["Quantity", "Here, N=16", "Gallery, N=16", "Gallery, N=32",
+                                   "Gallery, N=64", "Gartling (1990)", "Here less Gartling's"]
+    assert table["Quantity"].tolist() == list(names.values())
+    assert table.iloc[0].tolist() == ["x₁, lower reattachment", "5.2087", "5.2087", "5.9287",
+                                      "6.0650", "6.1000", "-0.8913"]
+    assert table["Here, N=16"].tolist() == table["Gallery, N=16"].tolist()
+
+
+def test_a_benchmark_julia_stops_shows_julia_s_message(julia):
+    _, runs = julia
+    runs.append(live_run.RunError("LoadError: oops", "before\n"))
+    at = run_page()
+    at.button(key="benchmark_run").click().run()
+    assert not at.exception
+    assert at.error[0].value == "Julia stopped the benchmark:"
+    assert [code.value for code in at.code][-2:] == ["LoadError: oops", "before"]
 
 
 def test_a_run_of_another_flow_has_no_reference(julia):
