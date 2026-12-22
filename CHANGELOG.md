@@ -45,6 +45,12 @@ release notes.
 - The site starts without matplotlib, which the model equations page installs when a PDF
   is first asked for: a first visit fetches 8 MB less, a quarter of what it did.
 
+### Fixed
+
+- A run takes the package's newest master, as the scripts and the API reference do: the
+  first run after the app starts updates the package where juliacall's environment holds
+  an older commit, on which a script that used a name added since failed.
+
 ## [0.1.0] - 2026-12-21
 
 First release: the app of IncompressibleCFD.jl 0.6.0, which runs in the browser at

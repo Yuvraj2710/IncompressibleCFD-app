@@ -38,6 +38,10 @@ BENCHMARKS = {"heated_cavity": ("The differentially heated cavity", (16, 32)),
               "step": ("The backward-facing step at Re = 800", (8, 16))}
 #: The heated cavity's Rayleigh numbers, the gallery's.
 RAYLEIGH = (1e3, 1e4, 1e5, 1e6)
+#: What the first run in Julia of each start of the app takes besides, as live_run starts it.
+FIRST_RUN = ("The first run starts Julia, which takes seconds; the first ever installs the "
+             "package too, and the first after its master has moved on updates it, which "
+             "take minutes.")
 #: Why a run has no shear stress on its walls, by live_run.Walls.why.
 UNSTRESSED = {
     "dgsem": "The package's wall_shear_stress takes a MAC grid's run, so a DGSEM's run has "
@@ -380,8 +384,7 @@ script = st.text_area("The script", written, height=min(640, 22 * (written.count
                       key=f"run_script_{zlib.crc32(written.encode())}")
 
 if st.button("Run", type="primary", icon=":material/play_arrow:"):
-    with st.spinner("Running in Julia. The first run starts Julia, which takes seconds, and "
-                    "the first ever installs the package too, which takes minutes."):
+    with st.spinner(f"Running in Julia. {FIRST_RUN}"):
         try:
             st.session_state["run"] = (script, live_run.run(script))
         except Exception as error:      # Julia's, or juliacall's while it installs or starts
@@ -449,8 +452,7 @@ scheme = right.radio("Time scheme", list(SCHEMES), format_func=SCHEMES.get, hori
 study_script = js.study_script(*chosen, scheme)
 st.code(study_script, language="julia")
 if st.button("Run the study", icon=":material/play_arrow:", key="study_run"):
-    with st.spinner("Running the study in Julia, a few seconds a grid. The first run starts "
-                    "Julia, which takes seconds more."):
+    with st.spinner(f"Running the study in Julia, a few seconds a grid. {FIRST_RUN}"):
         try:
             st.session_state["study"] = (chosen, scheme, live_run.study(study_script))
         except Exception as error:      # Julia's, or juliacall's while it installs or starts
@@ -484,8 +486,7 @@ ra = right.radio("Rayleigh number", RAYLEIGH, format_func=va.power, horizontal=T
 benchmark_script = js.benchmark_script(benchmark, across, ra)
 st.code(benchmark_script, language="julia")
 if st.button("Run the benchmark", icon=":material/play_arrow:", key="benchmark_run"):
-    with st.spinner("Running the benchmark in Julia, from seconds to minutes. The first run "
-                    "starts Julia, which takes seconds more."):
+    with st.spinner(f"Running the benchmark in Julia, from seconds to minutes. {FIRST_RUN}"):
         try:
             st.session_state["benchmark"] = ((benchmark, across, ra),
                                              live_run.benchmark(benchmark_script))

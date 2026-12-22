@@ -61,9 +61,11 @@ The **Run a simulation** page needs juliacall, which runs Julia from Python:
 ```
 
 The first run installs the package at its master branch into juliacall's own Julia
-environment, `.venv/julia_env`, which takes a few minutes. Where juliaup is installed,
-juliacall runs the newest Julia release, which it adds through juliaup; elsewhere it runs
-the Julia on the PATH, or one it installs itself.
+environment, `.venv/julia_env`, which takes a few minutes. juliacall keeps that commit, so
+the first run after the app starts updates the package where its master has moved on, as
+GitHub's API says, and runs what it holds where GitHub is out of reach. Where juliaup is
+installed, juliacall runs the newest Julia release, which it adds through juliaup;
+elsewhere it runs the Julia on the PATH, or one it installs itself.
 
 ## Tests
 

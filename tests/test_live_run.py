@@ -3,10 +3,11 @@ locally. The first tests run Python in place of Julia, in the thread Julia runs 
 others need juliacall (requirements-local.txt) and skip themselves without it, as in CI's
 Tests job; its Julia job installs juliacall and runs them. The first of them starts Julia,
 and the first ever installs the package into juliacall's environment too, which takes
-minutes.
+minutes, as does updating it where its master has moved on.
 """
 
 import dataclasses
+import json
 import subprocess
 import sys
 import threading
@@ -251,6 +252,104 @@ def test_python_s_exit_waits_for_a_run_no_longer_than_it_has_to(monkeypatch):
     assert lib.jl_atexit_hook is live_run._stopped
     live_run._in_julia(lambda: None)                # the dropped exit does not run later
     assert called == []
+
+
+# ── the package's commit ─────────────────────────────────────────────────────
+
+#: An entry of a manifest of juliacall's environment, as Pkg writes it.
+MANIFEST = """[[deps.IncompressibleCFD]]
+deps = ["FFTW", "LinearAlgebra"]
+git-tree-sha1 = "{tree}"
+repo-rev = "master"
+repo-url = "https://github.com/Yuvraj2710/IncompressibleCFD"
+uuid = "{uuid}"
+version = "0.6.0"
+"""
+
+
+def installed(project: Path, tree: str, uuid: str = live_run.PACKAGE["uuid"]) -> None:
+    (project / "Manifest.toml").write_text(MANIFEST.format(tree=tree, uuid=uuid))
+
+
+def test_the_installed_tree_is_the_one_the_manifest_records(tmp_path):
+    assert live_run.installed_tree(tmp_path) is None        # before the first run
+    installed(tmp_path, "4c844de")
+    assert live_run.installed_tree(tmp_path) == "4c844de"
+    installed(tmp_path, "4c844de", uuid="another package's")
+    assert live_run.installed_tree(tmp_path) is None
+
+
+class Reply:
+    """A stand-in for what urlopen answers."""
+
+    def __init__(self, body: bytes):
+        self.body = body
+
+    def read(self, *args) -> bytes:
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *raised):
+        return False
+
+
+def test_the_master_s_trees_are_those_github_gives_the_newest_first(monkeypatch):
+    asked = []
+
+    def urlopen(request, timeout):
+        asked.append(request.full_url)
+        return Reply(json.dumps([{"sha": f"commit {tree}", "commit": {"tree": {"sha": tree}}}
+                                  for tree in ("c", "b", "a")]).encode())
+    monkeypatch.setattr(live_run.urllib.request, "urlopen", urlopen)
+    assert live_run.master_trees() == ["c", "b", "a"]
+    assert asked == ["https://api.github.com/repos/Yuvraj2710/IncompressibleCFD/commits"
+                     "?sha=master&per_page=100"]
+
+
+@pytest.mark.parametrize("answer", [
+    OSError("offline"),
+    b"not JSON",
+    json.dumps({"message": "API rate limit exceeded"}).encode(),
+])
+def test_the_master_s_trees_are_unknown_where_github_does_not_give_them(monkeypatch, answer):
+    def urlopen(request, timeout):
+        if isinstance(answer, Exception):
+            raise answer
+        return Reply(answer)
+    monkeypatch.setattr(live_run.urllib.request, "urlopen", urlopen)
+    assert live_run.master_trees() is None
+
+
+@pytest.mark.parametrize("tree, trees, expected", [
+    ("c", ["c", "b", "a"], 0),
+    ("a", ["c", "b", "a"], 2),
+    ("z", ["c", "b", "a"], 3),          # older than all the API gives
+    (None, ["c", "b", "a"], None),
+    ("c", None, None),
+    ("c", [], None),
+])
+def test_how_far_the_installed_tree_is_behind_the_master(tree, trees, expected):
+    assert live_run.behind(tree, trees) == expected
+
+
+@pytest.mark.parametrize("tree, trees, updates", [
+    ("c", ["c", "b", "a"], 0),
+    ("b", ["c", "b", "a"], 1),
+    ("b", None, 0),                     # GitHub out of reach
+    (None, ["c", "b", "a"], 0),         # before the first run installs it
+])
+def test_the_first_run_updates_a_package_behind_its_master(tmp_path, monkeypatch, tree, trees,
+                                                           updates):
+    if tree is not None:
+        installed(tmp_path, tree)
+    monkeypatch.setattr(live_run, "master_trees", lambda: trees)
+    updated = []
+    juliapkg = SimpleNamespace(project=lambda: str(tmp_path),
+                               update=lambda: updated.append(True))
+    live_run._update(juliapkg)
+    assert len(updated) == updates
 
 
 # ── in Julia ─────────────────────────────────────────────────────────────────

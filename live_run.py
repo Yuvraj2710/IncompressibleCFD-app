@@ -4,7 +4,9 @@ browser: the site leaves this out, with the page that runs it (run_page.py).
 
 juliacall (requirements-local.txt) keeps a Julia environment of its own, into which the
 first run adds the package at its master branch, the one the app documents; the Julia it
-runs is one it finds or installs.
+runs is one it finds or installs. juliapkg keeps the commit it installed from then on, so
+the first run of each start of the app updates it where the master has moved on, as
+GitHub's API says.
 
 Julia runs in one thread of its own, which starts it. Streamlit runs each rerun of a page
 in a thread of its own, and Julia, run from several threads, needs a handling of signals
@@ -18,12 +20,16 @@ from __future__ import annotations
 import atexit
 import ctypes
 import importlib.util
+import json
 import queue
 import sys
 import threading
+import tomllib
+import urllib.request
 from concurrent.futures import Future
 from dataclasses import dataclass
 from functools import cache, partial
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -31,6 +37,9 @@ import numpy as np
 #: The package, as the app's Julia project takes it (julia/Project.toml).
 PACKAGE = {"name": "IncompressibleCFD", "uuid": "dd2251d0-93a7-489a-a68a-c691db4cf20f",
            "url": "https://github.com/Yuvraj2710/IncompressibleCFD", "rev": "master"}
+#: GitHub's API for the newest commits of the package's master branch, each with its tree.
+COMMITS = (PACKAGE["url"].replace("https://github.com/", "https://api.github.com/repos/")
+           + f"/commits?sha={PACKAGE['rev']}&per_page=100")
 #: How to install what a run needs.
 INSTALL = "pip install -r requirements-local.txt"
 #: How long Python's exit waits for a run in Julia to end, in seconds, before it leaves
@@ -427,12 +436,54 @@ def _stop_julia() -> None:
     lib.jl_atexit_hook = _stopped
 
 
+def installed_tree(project: Path) -> str | None:
+    """The git tree of the package juliacall's environment, the project given, holds, as
+    its manifest records it; None before the first run installs it."""
+    path = project / "Manifest.toml"
+    if not path.exists():
+        return None
+    entries = tomllib.loads(path.read_text()).get("deps", {}).get(PACKAGE["name"], [])
+    return next((entry.get("git-tree-sha1") for entry in entries
+                 if entry.get("uuid") == PACKAGE["uuid"]), None)
+
+
+def master_trees(timeout: float = 10) -> list[str] | None:
+    """The git trees of the newest commits of the package's master branch, the newest
+    first, as GitHub's API gives them; None where it cannot be reached."""
+    request = urllib.request.Request(COMMITS, headers={"Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return [commit["commit"]["tree"]["sha"] for commit in json.load(response)]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def behind(installed: str | None, trees: list[str] | None) -> int | None:
+    """How many commits the installed tree is behind the master's newest, of the trees
+    given: 0 for the newest, as many as there are for one older than all; None where
+    either is unknown."""
+    if installed is None or not trees:
+        return None
+    return trees.index(installed) if installed in trees else len(trees)
+
+
+def _update(juliapkg) -> None:
+    """Updates the package to the master's newest commit, where juliacall's environment
+    holds an older one, so that a run takes the master the app's scripts and API reference
+    follow. Before the first run installs it, or where GitHub cannot be reached, it does
+    nothing."""
+    installed = installed_tree(Path(juliapkg.project()))
+    if installed is not None and behind(installed, master_trees()):
+        juliapkg.update()
+
+
 @cache
 def _runner():
     """Julia's app_run, app_study and app_benchmark, in Julia started with the package: in
     the thread Julia runs in, once."""
     import juliapkg
     juliapkg.add(PACKAGE["name"], PACKAGE["uuid"], url=PACKAGE["url"], rev=PACKAGE["rev"])
+    _update(juliapkg)
     from juliacall import Main as jl            # installs what is missing, then starts Julia
     atexit.register(_stop_julia)                # after juliacall's, so ahead of it
     jl.seval("using IncompressibleCFD")
