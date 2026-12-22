@@ -1,0 +1,68 @@
+name: Follow the package
+
+# The app documents the package's master branch: daily, this writes the dump of its API and
+# the fast results again where its newest commit has changed them, and opens a pull request
+# with them. A pull request the workflow's own token opens starts no workflow, so the job
+# starts CI on its branch, whose checks the pull request shows. Actions opens it only where
+# the repository lets it: Settings, Actions, General, "Allow GitHub Actions to create and
+# approve pull requests".
+
+on:
+  schedule:
+    - cron: '11 5 * * *'                # daily at 05:11 UTC, before CI's daily run
+  workflow_dispatch:
+
+permissions:
+  contents: write                       # to push its branch
+  pull-requests: write                  # to open the pull request
+  actions: write                        # to start CI on its branch
+
+concurrency:
+  group: follow-package
+
+jobs:
+  refresh:
+    name: Refresh the API dump and the fast results
+    runs-on: ubuntu-latest
+    env:
+      BRANCH: follow-package
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      # The project's [sources] entry needs Julia 1.11 or later
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1'
+      - uses: julia-actions/cache@v3
+      - name: Install the package at its newest master commit
+        run: julia --project=julia -e 'using Pkg; Pkg.instantiate(); Pkg.status()'
+      # Each is written again only where its check fails, so that results the package's
+      # commit leaves alone keep their digits
+      - name: Write the dump of its API again, if it is not current
+        run: julia --project=julia julia/dump_api.jl check || julia --project=julia julia/dump_api.jl
+      - name: Run the fast results again, if the results are not current
+        run: julia --project=julia julia/results/check.jl || julia --project=julia julia/results/run.jl fast
+      # While its branch is there, the job opens no other pull request: the next one, with
+      # whatever has changed since, follows that one's merging
+      - name: Open a pull request with what changed, and run CI on it
+        run: |
+          if [ -z "$(git status --porcelain -- data)" ]; then
+            echo "The dump and the results are current"; exit 0
+          fi
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+            echo "$BRANCH is there already"; exit 0
+          fi
+          api=$(git status --porcelain -- data/api.json)
+          results=$(git status --porcelain -- data ':!data/api.json')
+          if [ -n "$api" ] && [ -n "$results" ]; then what="the API dump and the fast results"
+          elif [ -n "$api" ]; then what="the API dump"
+          else what="the fast results"; fi
+          subject="Refresh $what for the package's newest master"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add data
+          git commit -q -m "$subject"
+          git push -q origin "$BRANCH"
+          gh pr create --base "$GITHUB_REF_NAME" --head "$BRANCH" --title "$subject" --body ""
+          gh workflow run ci.yml --ref "$BRANCH"

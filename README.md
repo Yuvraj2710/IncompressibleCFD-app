@@ -156,6 +156,14 @@ again:
 julia --project=julia julia/results/check.jl
 ```
 
+The Follow the package workflow (`.github/workflows/follow.yml`) runs daily: where the
+package's newest master has changed the dump or the fast results, it writes them again and
+opens a pull request with them, on whose branch, `follow-package`, it starts CI, as a pull
+request opened with a workflow's own token starts none. While that branch is there, it opens
+no other. The slow results stay to be run by hand: when the package's version changes, CI
+fails on the pull request until they are. A workflow may open a pull request only where the
+repository allows it, in its settings: Actions, General, Workflow permissions.
+
 ## The site
 
 `build_site.py` builds the app into a static site that runs it with

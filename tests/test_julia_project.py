@@ -1,7 +1,8 @@
 """The app's Julia project, which the scripts in julia/ run in.
 
 It follows the package at its master branch, the one the app documents: CI installs it
-there, every day too, and so finds when a change to the package breaks the app.
+there, every day too, and so finds when a change to the package breaks the app; a daily
+workflow writes again what the app reads of the package, and opens a pull request with it.
 """
 
 import sys
@@ -48,3 +49,18 @@ def test_ci_checks_the_references_and_that_the_check_can_fail():
     workflow = (APP / ".github" / "workflows" / "ci.yml").read_text()
     assert "julia --project=julia julia/check_references.jl julia/references.txt" in workflow
     assert "! julia --project=julia julia/check_references.jl nothing.txt" in workflow
+
+
+def test_a_daily_workflow_writes_the_dump_and_the_fast_results_again():
+    # Each only where its check fails, so that results the package leaves alone keep their
+    # digits; then a pull request, on whose branch the workflow starts CI, which CI's
+    # workflow must take, as a pull request opened with a workflow's own token starts none
+    follow = (APP / ".github" / "workflows" / "follow.yml").read_text()
+    assert "\n  schedule:\n" in follow
+    for check, write in (("julia/dump_api.jl check", "julia/dump_api.jl"),
+                         ("julia/results/check.jl", "julia/results/run.jl fast")):
+        assert f"julia --project=julia {check} || julia --project=julia {write}\n" in follow
+    assert 'gh pr create --base "$GITHUB_REF_NAME" --head "$BRANCH"' in follow
+    assert 'gh workflow run ci.yml --ref "$BRANCH"' in follow
+    ci = (APP / ".github" / "workflows" / "ci.yml").read_text()
+    assert "\n  workflow_dispatch:\n" in ci
