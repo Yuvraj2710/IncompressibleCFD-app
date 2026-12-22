@@ -4,6 +4,7 @@ They need the app's requirements, requirements.txt, so these tests skip themselv
 without them.
 """
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -13,6 +14,8 @@ import pytest
 
 pytest.importorskip("streamlit")
 
+import numpy as np
+import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 APP = Path(__file__).resolve().parent.parent
@@ -677,11 +680,36 @@ def run_page(at=None):
     return (at or start()).switch_page("run_page.py").run()
 
 
-def a_run(cavity=100.0) -> live_run.Result:
-    """A run as Julia gives it back, here with the profiles of the gallery's cavity."""
+def some_fields(x=np.linspace(0, 1, 9), y=None, scalars=(), solid=None, sampled=False):
+    """Fields on cells with edges x and y: a vortex about the middle of the unit square,
+    (u, v) = (y - 1/2, 1/2 - x), a pressure x + 2y, and each scalar named, x y."""
+    y = x if y is None else y
+    xc, yc = np.meshgrid((x[1:] + x[:-1]) / 2, (y[1:] + y[:-1]) / 2, indexing="ij")
+    solid = np.zeros(xc.shape, dtype=bool) if solid is None else solid
+    return live_run.Fields(x, y, yc - 0.5, 0.5 - xc, xc + 2 * yc, solid, sampled,
+                           {name: xc * yc for name in scalars})
+
+
+def a_run(cavity=100.0, fields=None) -> live_run.Result:
+    """A run as Julia gives it back, here with the profiles of the gallery's cavity, and
+    some_fields() unless given others."""
     found = va.cavity_profiles(100)
     return live_run.Result(1234, 12.5, 9.9e-7, 3.2e-15, 0.84, "steps: 1234\n", cavity,
-                           found.y, found.u, found.x, found.v)
+                           found.y, found.u, found.x, found.v,
+                           some_fields() if fields is None else fields)
+
+
+def layer_data(chart) -> list[pd.DataFrame]:
+    """The data of each layer of a chart, which Streamlit sends apart from its spec."""
+    import pyarrow as pa
+    return [pa.ipc.open_stream(data.data.data).read_pandas() for data in chart.proto.datasets]
+
+
+def maps_of(at) -> tuple[list[str], list[pd.DataFrame]]:
+    """The captions and the tables of the maps of a run, which follow its two profiles."""
+    captions = [caption.value for caption in at.main.caption
+                if caption.value.startswith(("The speed", "The pressure", "The scalar"))]
+    return captions, [table.value for table in at.main.dataframe][2:]
 
 
 @pytest.fixture
@@ -723,7 +751,7 @@ def test_the_run_page_runs_the_script_of_the_setup_and_shows_its_run(julia):
     assert {metric.label: metric.value for metric in at.metric} == {
         "Steps": "1234", "Time reached": "12.5", "Residual": "9.90e-07",
         "Largest |div u|": "3.2e-15", "Wall time": "0.84 s"}
-    assert len(at.main.get("vega_lite_chart")) == 2
+    assert len(at.main.get("vega_lite_chart")) == 4        # the profiles, and two maps
     captions = [caption.value for caption in at.main.caption]
     source = va.cavity_profiles(100).source
     # Closed by the walls' values
@@ -735,13 +763,147 @@ def test_the_run_page_runs_the_script_of_the_setup_and_shows_its_run(julia):
     assert at.code[0].value == "steps: 1234"
 
 
+def test_a_run_shows_its_speed_and_its_pressure_as_maps(julia):
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    assert len(at.main.get("vega_lite_chart")) == 4
+    assert any(text.value == "**Its fields at t = 12.5**" for text in at.markdown)
+    captions, (speed, pressure) = maps_of(at)
+    assert captions == [
+        "The speed |u| on the run's 8 × 8 cells: up to 0.619, at (0.06, 0.06). Arrows of "
+        "equal length point along the velocity, on 64 blocks.",
+        "The pressure p less its mean, as only its differences drive the flow, on the run's "
+        "8 × 8 cells: from -1.31, at (0.06, 0.06), to 1.31, at (0.94, 0.94)."]
+    fields = some_fields()
+    assert len(speed) == len(pressure) == 64
+    assert np.allclose(speed["|u|"], np.hypot(fields.u, fields.v).ravel())
+    assert np.allclose(speed["u"], fields.u.ravel()) and np.allclose(speed["v"], fields.v.ravel())
+    assert np.allclose(pressure["p"], fields.p.ravel() - 1.5)
+
+
+def test_the_arrows_point_along_the_velocity(julia):
+    at = run_page()
+    at.main.button[0].click().run()
+    speed = at.main.get("vega_lite_chart")[2]
+    rects, arrows = json.loads(speed.proto.spec)["layer"]
+    assert arrows["mark"]["shape"] == "arrow"
+    pointing = layer_data(speed)[1]
+    assert len(pointing) == 64
+    # The symbol points up the page at no angle, and turns clockwise by its angle. The vortex,
+    # (y - 1/2, 1/2 - x), turns clockwise too: up and to the east in the north-west corner,
+    # down and to the east in the north-east, and so on
+    corners = pointing.set_index(["x", "y"])["angle"]
+    assert corners[0.0625, 0.9375] == pytest.approx(45)
+    assert corners[0.9375, 0.9375] == pytest.approx(135)
+    assert corners[0.9375, 0.0625] == pytest.approx(225)
+    assert corners[0.0625, 0.0625] == pytest.approx(315)
+
+
+def test_a_run_with_a_scalar_maps_it_too(julia):
+    _, runs = julia
+    runs.append(a_run(fields=some_fields(scalars=("c", "T"))))
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    assert len(at.main.get("vega_lite_chart")) == 6
+    captions, tables = maps_of(at)
+    assert captions[2:] == [
+        f"The scalar {name} on the run's 8 × 8 cells: from 0.00391, at (0.06, 0.06), to "
+        "0.879, at (0.94, 0.94)." for name in ("c", "T")]
+    assert [list(table.columns) for table in tables[2:]] == [["x", "y", "c"], ["x", "y", "T"]]
+
+
+def test_a_scalar_the_same_throughout_says_so(julia):
+    _, runs = julia
+    fields = some_fields(scalars=("c",))
+    fields.scalars["c"] = np.zeros_like(fields.u)
+    runs.append(a_run(fields=fields))
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    assert maps_of(at)[0][2] == "The scalar c on the run's 8 × 8 cells: 0 throughout."
+
+
+def test_a_finer_run_is_averaged_over_blocks_of_its_cells_by_their_areas(julia):
+    _, runs = julia
+    # Cells that widen along x, 128 of them, and 4 along y
+    x = np.linspace(0, 1, 129) ** 2
+    runs.append(a_run(fields=some_fields(x, np.linspace(0, 0.5, 5), scalars=("c",))))
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    captions, (speed, pressure, scalar) = maps_of(at)
+    assert captions[0].startswith("The speed |u| on the run's 128 × 4 cells, averaged over "
+                                  "blocks of 2 × 1 of them:")
+    assert len(speed) == len(pressure) == len(scalar) == 64 * 4
+    # c = x y: a block's mean over its two cells, by their widths, is y times the mean of x
+    widths = np.diff(x)
+    centres = (x[1:] + x[:-1]) / 2
+    means = (centres * widths).reshape(64, 2).sum(axis=1) / widths.reshape(64, 2).sum(axis=1)
+    ys = np.array([0.0625, 0.1875, 0.3125, 0.4375])
+    assert np.allclose(scalar["c"], np.outer(means, ys).ravel())
+
+
+def test_solid_cells_are_left_out_of_the_maps(julia):
+    _, runs = julia
+    solid = np.zeros((8, 8), dtype=bool)
+    solid[:4, :2] = True                    # a step in the south-west corner
+    runs.append(a_run(fields=some_fields(solid=solid)))
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    captions, (speed, pressure) = maps_of(at)
+    assert all(caption.endswith(". Blank where the cells are solid.") for caption in captions)
+    assert len(speed) == len(pressure) == 64 - 8
+    assert not ((speed["x"] < 0.5) & (speed["y"] < 0.25)).any()
+    # The pressure's mean, over the fluid alone
+    assert np.isclose(pressure["p"].mean(), 0)
+
+
+def test_a_dgsem_run_s_maps_say_where_their_values_come_from(julia):
+    _, runs = julia
+    runs.append(a_run(fields=some_fields(np.linspace(0, 1, 17), sampled=True)))
+    at = run_page()
+    at.main.button[0].click().run()
+    assert maps_of(at)[0][0].startswith(
+        "The speed |u| at the centres of 16 × 16 equal cells, from the DGSEM's polynomials:")
+
+
+def test_a_wider_domain_keeps_its_shape_on_its_maps(julia):
+    _, runs = julia
+    runs.append(a_run(fields=some_fields(np.linspace(0, 4, 33), np.linspace(0, 1, 9))))
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    for chart in at.main.get("vega_lite_chart")[2:]:
+        spec = json.loads(chart.proto.spec)
+        assert (spec["width"], spec["height"]) == (320, 80)
+        assert spec["autosize"] == {"type": "pad"}
+    captions, _ = maps_of(at)
+    # 16 arrows along x, and 4 along y
+    assert captions[0].endswith("on 64 blocks.")
+
+
+def test_a_run_whose_state_the_app_does_not_read_has_no_maps(julia):
+    _, runs = julia
+    run = a_run()
+    run.fields = None
+    runs.append(run)
+    at = run_page()
+    at.main.button[0].click().run()
+    assert not at.exception
+    assert len(at.main.get("vega_lite_chart")) == 2
+    assert not any(text.value.startswith("**Its fields") for text in at.markdown)
+
+
 def test_a_run_of_another_flow_has_no_reference(julia):
     _, runs = julia
     runs.append(a_run(cavity=None))
     at = run_page()
     at.main.button[0].click().run()
     assert not at.exception
-    assert len(at.main.get("vega_lite_chart")) == 2
+    assert len(at.main.get("vega_lite_chart")) == 4
     captions = [caption.value for caption in at.main.caption]
     points = len(va.cavity_profiles(100).y)
     assert sum(caption.endswith(f"a line through {points} points.") for caption in captions) == 2

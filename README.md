@@ -37,7 +37,8 @@ Neofytou (2005) and Li et al. (2014), with the errors in L∞. The solver is Jul
 does not run in the browser: the gallery shows results worked out beforehand (see
 Precomputed results). Where the app runs locally, the **Run a simulation** page runs the
 setup of the model equations page with the package, on a coarse grid, through juliacall,
-and sets the cavity's centreline profiles against their references; the site leaves it out.
+sets the cavity's centreline profiles against their references and maps the run's speed,
+pressure and scalars; the site leaves it out.
 
 ## Running it locally
 
