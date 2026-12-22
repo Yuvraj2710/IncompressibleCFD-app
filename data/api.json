@@ -19,7 +19,7 @@
     {
       "name": "BackwardFacingStep",
       "kind": "type",
-      "doc": "Gartling's (1990) backward-facing step: the channel [0, L] x [-1/2, 1/2] behind a step of height 1/2 at x = 0, shifted up to [0, L] x [0, 1] (y here is Gartling's y + 1/2). The flow enters through the upper half of the side x = 0 with the parabola u = 24 (y - 1/2)(1 - y), of mean 1 and maximum 3/2; the lower half is the step's face, a wall. It leaves through an outflow at x = L, and the channel's walls are at rest. Re = ū H / ν, with ū = 1 the mean inflow velocity and H = 1 the channel's height. The benchmark is Re = 800 and L = 30. It starts at rest.",
+      "doc": "Gartling's (1990) backward-facing step: the channel [0, L] x [-1/2, 1/2] behind a step of height 1/2 at x = 0, shifted up to [0, L] x [0, 1] (y here is Gartling's y + 1/2). The flow enters through the upper half of the side x = 0 with the parabola u = 24 (y - 1/2)(1 - y), of mean 1 and maximum 3/2; the lower half is the step's face, a wall. It leaves through an outflow at x = L, and the channel's walls are at rest. Re = ū H / ν, with ū = 1 the mean inflow velocity and H = 1 the channel's height. The benchmark is Re = 800 and L = 30. It starts at rest. With inlet > 0 the parabola enters an inlet channel of that length ahead of the step instead, Erturk's (2008) configuration: the domain is [0, inlet + L] x [0, 1] with the step at x = inlet, the solid block [0, inlet] x [0, 1/2] below the inlet channel. The blocks are a field, () or that one block, so that the problem's type says which: solids(pb) is then type-stable, and so are the state and the workspace built from it.",
       "supertype": "Problem",
       "fields": [
         {
@@ -31,14 +31,25 @@
           "name": "L",
           "type": "Float64",
           "note": ""
+        },
+        {
+          "name": "inlet",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "blocks",
+          "type": "B<:Tuple",
+          "note": ""
         }
       ],
       "methods": [
         {
-          "signature": "BackwardFacingStep(; Re, L)",
+          "signature": "BackwardFacingStep(; Re, L, inlet)",
           "keywords": [
             "L",
-            "Re"
+            "Re",
+            "inlet"
           ],
           "doc": ""
         },
@@ -48,7 +59,7 @@
           "doc": ""
         },
         {
-          "signature": "BackwardFacingStep(Re::Float64, L::Float64)",
+          "signature": "BackwardFacingStep(Re::Float64, L::Float64, inlet::Float64, blocks::B)",
           "keywords": [],
           "doc": ""
         }
@@ -230,6 +241,83 @@
         {
           "signature": "Central()",
           "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "ChienKEpsilon",
+      "kind": "type",
+      "doc": "",
+      "supertype": "IncompressibleCFD.AbstractKEpsilon",
+      "fields": [
+        {
+          "name": "damping",
+          "type": "IncompressibleCFD.Chien",
+          "note": ""
+        },
+        {
+          "name": "Cμ",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "C1",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "C2",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "σk",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "σε",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "scheme",
+          "type": "S",
+          "note": ""
+        },
+        {
+          "name": "bcs",
+          "type": "B",
+          "note": ""
+        },
+        {
+          "name": "initial",
+          "type": "I",
+          "note": ""
+        },
+        {
+          "name": "sources",
+          "type": "Q",
+          "note": ""
+        },
+        {
+          "name": "exact",
+          "type": "X",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "ChienKEpsilon(; Cμ, C1, C2, σk, σε, kw...)",
+          "keywords": [
+            "C1",
+            "C2",
+            "Cμ",
+            "kw...",
+            "σk",
+            "σε"
+          ],
           "doc": ""
         }
       ]
@@ -608,6 +696,11 @@
           "name": "yaxis",
           "type": "Y<:IncompressibleCFD.Axis",
           "note": ""
+        },
+        {
+          "name": "solids",
+          "type": "S",
+          "note": "NoSolids(), or the cells of solid blocks (solids.jl)"
         }
       ],
       "methods": [
@@ -617,13 +710,14 @@
           "doc": ""
         },
         {
-          "signature": "Grid(Nx::Int64, Ny::Int64, Lx::Float64, Ly::Float64, dx::Float64, dy::Float64, ends::E, xaxis::X, yaxis::Y)",
+          "signature": "Grid(Nx::Int64, Ny::Int64, Lx::Float64, Ly::Float64, dx::Float64, dy::Float64, ends::E, xaxis::X, yaxis::Y, solids::S)",
           "keywords": [],
           "doc": ""
         },
         {
-          "signature": "Grid(Nx::Int64, Ny::Int64, Lx::Real, Ly::Real, ends; x, y)",
+          "signature": "Grid(Nx::Int64, Ny::Int64, Lx::Real, Ly::Real, ends; x, y, solids)",
           "keywords": [
+            "solids",
             "x",
             "y"
           ],
@@ -675,8 +769,8 @@
     {
       "name": "KEpsilon",
       "kind": "type",
-      "doc": "The standard k-ε model (Launder & Spalding 1974): the turbulent kinetic energy k and its rate of dissipation ε are carried by the mean flow and diffused, ∂k/∂t + ∇·(u k) = ∇·[(ν + ν_t/σk) ∇k] + P - ε, ∂ε/∂t + ∇·(u ε) = ∇·[(ν + ν_t/σε) ∇ε] + (ε/k)(C1 P - C2 ε), with ν_t = Cμ k²/ε and P = ν_t γ̇², γ̇² = 2 S:S. With wall_functions, the cells next to a no-slip wall lie in the log layer, u⁺ = ln(E y⁺)/κ: the wall's shear stress is that of the log law at the friction velocity u* = Cμ^(1/4) √k, k at the wall's distance y_p from the centres of the cells next to it; there P is the log law's, τ_w u*/(κ y_p), and ε = u*³/(κ y_p); k has no flux through the wall. Where y* = u* y_p/ν falls below y_lam, the crossing of the log law with the viscous sublayer's u⁺ = y⁺ (11.53 with the defaults), the shear stress is the viscous one.\n\nEach field takes, on each side, the condition of bcs, by default the flow's: periodic where the flow is, no flux through a no-slip wall (with wall functions), a free-slip wall or an outflow. An inflow needs the fields' values there, and a wall without wall functions (as for a manufactured solution) needs a condition of its own: give bcs = (k = sides, ε = sides), each a NamedTuple of Dirichlet, Neumann or Periodic for south, east, north and west (scalars.jl). initial gives the fields at t = 0, (k = f, ε = g) with f(x, y) and g(x, y) or numbers, by default uniform at a turbulence intensity of 5% of the velocity scale U and a length of 7% of the domain's smaller side ℓ, k₀ = 1.5 (0.05 U)² and ε₀ = Cμ^(3/4) k₀^(3/2)/(0.07 ℓ). sources adds (k = f, ε = g) with f(x, y, t) to their equations, and exact gives their exact solutions, for manufactured solutions. scheme convects both fields, van Leer's limiter by default, which keeps them positive.",
-      "supertype": "TurbulenceModel",
+      "doc": "The standard k-ε model (Launder & Spalding 1974): ∂k/∂t + ∇·(u k) = ∇·[(ν + ν_t/σk) ∇k] + P - ε, ∂ε/∂t + ∇·(u ε) = ∇·[(ν + ν_t/σε) ∇ε] + (ε/k)(C1 P - C2 ε), with ν_t = Cμ k²/ε and P = ν_t γ̇², γ̇² = 2 S:S. With wall_functions, the cells next to a no-slip wall lie in the log layer, u⁺ = ln(E y⁺)/κ: the wall's shear stress is that of the log law at the friction velocity u* = Cμ^(1/4) √k, k at the wall's distance y_p from the centres of the cells next to it; there P is the log law's, τ_w u*/(κ y_p), and ε = u*³/(κ y_p); k has no flux through the wall. Where y* = u* y_p/ν falls below y_lam, the crossing of the log law with the viscous sublayer's u⁺ = y⁺ (11.53 with the defaults), the shear stress is the viscous one.\n\nEach field takes, on each side, the condition of bcs, by default the flow's: periodic where the flow is, no flux through a no-slip wall (with wall functions), a free-slip wall or an outflow. An inflow needs the fields' values there, and a wall without wall functions (as for a manufactured solution) needs a condition of its own: give bcs = (k = sides, ε = sides), each a NamedTuple of Dirichlet, Neumann or Periodic for south, east, north and west (scalars.jl). initial gives the fields at t = 0, (k = f, ε = g) with f(x, y) and g(x, y) or numbers, by default uniform at a turbulence intensity of 5% of the velocity scale U and a length of 7% of the domain's smaller side ℓ, k₀ = 1.5 (0.05 U)² and ε₀ = Cμ^(3/4) k₀^(3/2)/(0.07 ℓ). sources adds (k = f, ε = g) with f(x, y, t) to their equations, and exact gives their exact solutions, for manufactured solutions. scheme convects both fields, van Leer's limiter by default, which keeps them positive.",
+      "supertype": "IncompressibleCFD.AbstractKEpsilon",
       "fields": [
         {
           "name": "Cμ",
@@ -818,6 +912,83 @@
         {
           "signature": "KovasznayFlow(Re::Float64)",
           "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "LaunderSharmaKEpsilon",
+      "kind": "type",
+      "doc": "",
+      "supertype": "IncompressibleCFD.AbstractKEpsilon",
+      "fields": [
+        {
+          "name": "damping",
+          "type": "IncompressibleCFD.LaunderSharma",
+          "note": ""
+        },
+        {
+          "name": "Cμ",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "C1",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "C2",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "σk",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "σε",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "scheme",
+          "type": "S",
+          "note": ""
+        },
+        {
+          "name": "bcs",
+          "type": "B",
+          "note": ""
+        },
+        {
+          "name": "initial",
+          "type": "I",
+          "note": ""
+        },
+        {
+          "name": "sources",
+          "type": "Q",
+          "note": ""
+        },
+        {
+          "name": "exact",
+          "type": "X",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "LaunderSharmaKEpsilon(; Cμ, C1, C2, σk, σε, kw...)",
+          "keywords": [
+            "C1",
+            "C2",
+            "Cμ",
+            "kw...",
+            "σk",
+            "σε"
+          ],
           "doc": ""
         }
       ]
@@ -1575,6 +1746,31 @@
       ]
     },
     {
+      "name": "SolidBlock",
+      "kind": "type",
+      "doc": "Solid blocks: rectangles of the domain that the fluid does not enter, such as the corner below the inlet channel of a backward-facing step. A problem lists them with solids(pb), none by default, each a SolidBlock((x0, x1), (y0, y1)) in the domain's coordinates. Their sides are no-slip walls at rest, with the wall functions of a k-ε model that has them. WithSolids(pb, blocks...) gives any problem blocks. A discretization that supports them (MAC2, mac/solids.jl) needs their edges on grid lines.",
+      "supertype": "Any",
+      "fields": [
+        {
+          "name": "x",
+          "type": "Tuple{Float64, Float64}",
+          "note": ""
+        },
+        {
+          "name": "y",
+          "type": "Tuple{Float64, Float64}",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "SolidBlock(x, y)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
       "name": "Spacing",
       "kind": "abstract type",
       "doc": "How the cells of a direction are spaced: the faces 1 … N+1 of its N cells lie at L s((i-1)/N) for an increasing map s of [0, 1] onto itself. Second order needs a smooth map, so that neighbouring cells differ in width by O(Δ²) (the default and ClusteredSpacing are smooth).",
@@ -1704,6 +1900,63 @@
       "methods": []
     },
     {
+      "name": "TurbulentBackwardStep",
+      "kind": "type",
+      "doc": "Driver & Seegmiller's (1985) backward-facing step as NASA's Turbulence Modeling Resource (TMR) poses it, in lengths of the step's height H = 1: a channel 8 high over the step, 9 behind it, the step at x = upstream and the outflow downstream behind it. The fluid enters the channel at x = 0, 1 < y < 9, at the uniform velocity 1, with turbulence of intensity Tu and viscosity ratio ν_t/ν = ratio, k = 1.5 Tu² and ε = Cμ k²/(ratio ν); the channel's walls start there, so its boundary layers grow along the length upstream ahead of the step. The step is the solid block [0, upstream] x [0, 1] (solids.jl). Re = H/ν on the inflow's velocity. The flow starts at the inflow's velocity above the step's top, and at rest below it; k and ε start at the inflow's values. model is a KEpsilon with wall functions: unless it has conditions and initial fields of its own, it takes the inflow's and Neumann conditions on the other sides.\n\nThe experiment's Re_H = 36,000 is on U_ref, the channel's centreline velocity 4H ahead of the step, where the boundary layer on its floor is Re_θ ≈ 5000. With the standard k-ε model and wall functions the defaults give both: the boundary layers grown over 96H make U_ref about 5% faster than the inflow, Re_H about 36,000, and Re_θ about 5000.",
+      "supertype": "Problem",
+      "fields": [
+        {
+          "name": "Re",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "upstream",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "downstream",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "Tu",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "ratio",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "model",
+          "type": "M<:KEpsilon",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "TurbulentBackwardStep(; Re, upstream, downstream, Tu, ratio, model)",
+          "keywords": [
+            "Re",
+            "Tu",
+            "downstream",
+            "model",
+            "ratio",
+            "upstream"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "TurbulentBackwardStep(Re::Float64, upstream::Float64, downstream::Float64, Tu::Float64, ratio::Float64, model::M)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
       "name": "TurbulentChannel",
       "kind": "type",
       "doc": "Fully developed flow between two parallel walls, the channel: walls at y = 0 and y = 2 (half height δ = 1), periodic along x over a length L, driven by a pressure gradient as the body force f = (1, 0), so that the wall's shear stress is u_τ² = 1 once the flow is steady: lengths are in δ, velocities in the friction velocity u_τ, and the viscosity is ν = 1/Re_τ, Re_τ = u_τ δ/ν. The flow starts from the 1/7 power law at the bulk velocity of the log law, and the velocity scale is that bulk velocity, U_b = ln(Re_τ)/0.41 + 5.2 - 1/0.41. model is the turbulence model.",
@@ -1823,6 +2076,36 @@
       "methods": [
         {
           "signature": "WithScalars(pb::P, scalars::S)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "WithSolids",
+      "kind": "type",
+      "doc": "The problem pb with the solid blocks it has and those given.",
+      "supertype": "Problem",
+      "fields": [
+        {
+          "name": "pb",
+          "type": "P<:Problem",
+          "note": ""
+        },
+        {
+          "name": "solids",
+          "type": "S<:Tuple",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "WithSolids(pb::P, solids::S)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "WithSolids(pb::Problem, blocks::SolidBlock...)",
           "keywords": [],
           "doc": ""
         }
@@ -1952,11 +2235,10 @@
           "doc": ""
         },
         {
-          "signature": "manufactured_turbulence(pb::Problem; k0, ε0, scheme, kw...)",
+          "signature": "manufactured_turbulence(pb::Union{Nothing, Problem}; model, k0, ε0)",
           "keywords": [
             "k0",
-            "kw...",
-            "scheme",
+            "model",
             "ε0"
           ],
           "doc": ""
@@ -2049,6 +2331,70 @@
       ]
     },
     {
+      "name": "solids",
+      "kind": "function",
+      "doc": "",
+      "supertype": "",
+      "fields": [],
+      "methods": [
+        {
+          "signature": "solids(::Problem)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "solids(m::IncompressibleCFD.BuoyantManufactured)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "solids(m::IncompressibleCFD.DensityManufactured)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "solids(m::IncompressibleCFD.TurbulentManufactured)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "solids(m::IncompressibleCFD.ViscousManufactured)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "solids(pb::BackwardFacingStep)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "solids(pb::TurbulentBackwardStep)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "solids(w::WithDensity)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "solids(w::WithScalars)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "solids(w::WithSolids)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "solids(w::WithViscosity)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
       "name": "solve_cavity",
       "kind": "function",
       "doc": "The lid-driven cavity on the MAC grid: the original entry point, now a thin wrapper. The cavity is Lx x Ly (the unit square by default) with Nx x Ny cells (N x N by default).",
@@ -2101,10 +2447,15 @@
     {
       "name": "wall_shear_stress",
       "kind": "function",
-      "doc": "The shear stress the fluid exerts on a no-slip wall along it, at the wall's nodes between its cells (Nx - 1 or Ny - 1 of them, the two at its ends left out): ν_w (u_p - u_wall)/y_p with wall functions, the viscous one without, in the direction of the flow next to the wall.",
+      "doc": "The shear stress on side side of the n-th solid block of solids(pb), likewise at the nodes along the side between its cells (the grid lines strictly inside the block's extent along it).",
       "supertype": "",
       "fields": [],
       "methods": [
+        {
+          "signature": "wall_shear_stress(st::Fields, pb::Problem, n::Integer, side::Symbol)",
+          "keywords": [],
+          "doc": "The shear stress on side side of the n-th solid block of solids(pb), likewise at the nodes along the side between its cells (the grid lines strictly inside the block's extent along it)."
+        },
         {
           "signature": "wall_shear_stress(st::Fields, pb::Problem, side::Symbol)",
           "keywords": [],
