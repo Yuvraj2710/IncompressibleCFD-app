@@ -20,6 +20,10 @@ release notes.
   steady state stops below.
 - The run page runs a convergence study of the verification page on coarser grids, with a
   time scheme to choose, and sets its errors and observed orders beside the page's.
+- The run page charts a run's quantities along the sides: each scalar's derivative along
+  their outward normal, a Nusselt number in the units of the package's heated cavities,
+  with its mean along each side, and the shear stress on the walls, as the package's
+  `wall_gradient` and `wall_shear_stress` work them out.
 
 ### Changed
 

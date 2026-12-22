@@ -38,8 +38,9 @@ does not run in the browser: the gallery shows results worked out beforehand (se
 Precomputed results). Where the app runs locally, the **Run a simulation** page runs the
 setup of the model equations page with the package, on a coarse grid, through juliacall,
 charts its residual after each step, sets the cavity's centreline profiles against their
-references and maps the run's speed, pressure and scalars; it also runs the verification
-page's convergence studies on coarser grids. The site leaves it out.
+references, maps the run's speed, pressure and scalars, and charts each scalar's gradient
+and the shear stress along the walls; it also runs the verification page's convergence
+studies on coarser grids. The site leaves it out.
 
 ## Running it locally
 
