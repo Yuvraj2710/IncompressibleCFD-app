@@ -40,7 +40,8 @@ setup of the model equations page with the package, on a coarse grid, through ju
 charts its residual after each step, sets the cavity's centreline profiles against their
 references, maps the run's speed, pressure and scalars, and charts each scalar's gradient
 and the shear stress along the walls; it also runs the verification page's convergence
-studies on coarser grids. The site leaves it out.
+studies on coarser grids, and two of the gallery's benchmarks on grids no finer than its
+coarsest. The site leaves it out.
 
 ## Running it locally
 
