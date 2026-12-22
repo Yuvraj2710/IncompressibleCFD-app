@@ -8,20 +8,58 @@ from urllib.parse import urlencode
 
 import altair as alt
 import numpy as np
+import pandas as pd
 import streamlit as st
 
 import julia_script as js
 import live_run
 import model_equations as me
 import validation as va
-from charts import (MAP_ARROWS, MAP_BLOCKS, ORANGE, PAPER, TEAL, blocks, field_map, on_blocks,
-                    profile)
+from charts import (GREY, MAP_ARROWS, MAP_BLOCKS, ORANGE, PAPER, TEAL, blocks, described,
+                    field_map, on_blocks, profile)
 
 #: The cells along each direction to choose from: even, as MAC2 needs, and few, so that a
 #: run takes seconds.
 CELLS = (8, 16, 24, 32, 48, 64)
 #: The Reynolds numbers of the cavity with references (validation.cavity_profiles).
 REFERENCES = (100, 1000)
+#: The most steps a chart of a run's history draws: a longer run's are taken evenly.
+HISTORY_POINTS = 2000
+
+
+def history(found: live_run.History) -> None:
+    """A run's residual after each step, on a logarithmic scale, and the tolerance a run to
+    a steady state stops below."""
+    steps, residuals, tol = found.steps, found.residuals, found.tol
+    shown = slice(None) if len(steps) <= HISTORY_POINTS else np.unique(
+        np.linspace(0, len(steps) - 1, HISTORY_POINTS).round().astype(int))
+    frame = pd.DataFrame({"Step": steps[shown], "Residual": residuals[shown]})
+    frame = frame[frame["Residual"] > 0]
+    if frame.empty:
+        return
+    # Ticks, and grid lines, at the powers of ten alone
+    span = [frame["Residual"].min(), frame["Residual"].max(), *([tol] if tol else [])]
+    decades = [10.0**k for k in range(int(np.floor(np.log10(min(span)))),
+                                      int(np.ceil(np.log10(max(span)))) + 1)]
+    y = alt.Y("Residual:Q", title="max |Δu| / Δt", scale=alt.Scale(type="log"),
+              axis=alt.Axis(values=decades, format="~g"))
+    chart = alt.Chart(frame).mark_line(color=TEAL).encode(
+        x=alt.X("Step:Q", title="step"), y=y,
+        tooltip=[alt.Tooltip("Step:Q"), alt.Tooltip("Residual:Q", format=".3e")])
+    summary = (f"The residual max |Δu| / Δt after each step, from step {steps[0]} to step "
+               f"{steps[-1]}, on a logarithmic scale: from {residuals[0]:.2g} to "
+               f"{residuals[-1]:.2g}")
+    if len(frame) < len(steps):
+        summary += f", at {len(frame)} of its {len(steps)} steps, taken evenly"
+    if tol is not None:
+        chart += alt.Chart(pd.DataFrame({"Residual": [tol]})).mark_rule(
+            color=GREY, strokeDash=[4, 4]).encode(y=y)
+        below = np.flatnonzero(residuals <= tol)
+        summary += (f". It falls below the tolerance, {tol:g}, the dashed line, after step "
+                    f"{steps[below[0]]}" if below.size else
+                    f". It stays above the tolerance, {tol:g}, the dashed line")
+    described(chart.properties(title="The residual after each step", height=240),
+              f"{summary}.", frame)
 
 
 def extreme_at(frame, column: str, largest: bool = True) -> str:
@@ -162,6 +200,8 @@ if "run" in st.session_state:
                 ("Wall time", f"{run.seconds:.3g} s",
                  "The first run's includes compiling the package's methods.")]):
             column.metric(label, value, help=help)
+        if run.history is not None:
+            history(run.history)
         found = va.cavity_profiles(int(run.cavity)) if run.cavity in REFERENCES else None
         # The package's centrelines stop short of the walls, whose values the references'
         # cavity, of unit size and lid speed, sets: they close its profiles, as in the gallery
