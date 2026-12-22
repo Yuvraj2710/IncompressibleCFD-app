@@ -58,6 +58,14 @@ EXIT_WAIT = 10
 #: script's own callback too, if it gives one. A script's last run is the one recorded, with
 #: the tolerance it was given, if the script gave one and no end time.
 #:
+#: A run's quantities along its sides are the package's measures, on the sides each takes:
+#: each scalar's wall_gradient on the sides where it is not periodic, with its mean along the
+#: side as the package's examples take it, by the widths of the cells beside it on a MAC
+#: grid and by the line's quadrature on a DGSEM's; and on a MAC grid the shear stress on the
+#: no-slip walls, which wall_shear_stress works out for a constant viscosity or a k-ε
+#: model's. Neither is the fluid's beside solid cells. The script's problem pb may have
+#: methods of its own, which app_walls calls by invokelatest.
+#:
 #: A convergence study is a script that sets study = mms_convergence(…), whose grids and
 #: errors app_study reads.
 _RUN = """
@@ -111,6 +119,68 @@ end
 
 app_fields(st) = nothing
 
+const APP_SIDES = (:south, :east, :north, :west)
+
+app_along_x(side) = side === :south || side === :north
+
+# Whether each cell beside a side of a MAC grid, in order along it, is solid.
+function app_solid_beside(g, side::Symbol)
+    solid(i, j) = IncompressibleCFD.is_solid(g.solids, i + 1, j + 1)
+    side === :south && return [solid(i, 1) for i in 1:g.Nx]
+    side === :north && return [solid(i, g.Ny) for i in 1:g.Nx]
+    side === :west && return [solid(1, j) for j in 1:g.Ny]
+    return [solid(g.Nx, j) for j in 1:g.Ny]
+end
+
+# The sides where a scalar is not periodic, and those where the flow meets a no-slip wall.
+app_scalar_sides(pb, name) = [side for side in APP_SIDES
+                              if !(IncompressibleCFD.scalars(pb)[name].bcs[side] isa Periodic)]
+app_wall_sides(pb) =
+    [side for side in APP_SIDES if IncompressibleCFD.boundary_conditions(pb)[side] isa NoSlip]
+
+function app_walls(st::IncompressibleCFD.Fields, pb)
+    g = st.grid
+    edges = cell_faces(g)
+    along(side) = app_along_x(side) ? edges.x : edges.y
+    gradients = []
+    for name in keys(st.C), side in app_scalar_sides(pb, name)
+        e, fluid = along(side), .!app_solid_beside(g, side)
+        any(fluid) || continue
+        q, widths = wall_gradient(st, name, side), diff(e)
+        push!(gradients, (; name = String(name), side = String(side),
+                          s = (e[1:end-1] .+ e[2:end]) ./ 2, values = ifelse.(fluid, q, NaN),
+                          mean = sum((q .* widths)[fluid]) / sum(widths[fluid])))
+    end
+    walls, model = app_wall_sides(pb), IncompressibleCFD.viscosity_model(pb)
+    isempty(walls) || model === nothing || model isa IncompressibleCFD.TurbulenceModel ||
+        return (; gradients, stress = nothing, why = "viscosity")
+    # wall_shear_stress reads the k of a k-ε model's fields, which only its wall functions
+    # use: a state without them gets zeros
+    zero = zeros(g.Nx + 2, g.Ny + 2)
+    walled = IncompressibleCFD.Fields(st.U, st.V, st.P, st.C, g,
+                                      st.T === nothing ? (k = zero, ε = zero) : st.T)
+    stress = map(walls) do side
+        solid, τ = app_solid_beside(g, side), wall_shear_stress(walled, pb, side)
+        (; side = String(side), s = along(side)[2:end-1],
+           values = ifelse.(solid[1:end-1] .| solid[2:end], NaN, τ))
+    end
+    return (; gradients, stress, why = nothing)
+end
+
+function app_walls(st::IncompressibleCFD.DGState, pb)
+    m = st.mesh
+    gradients = []
+    for name in keys(st.C), side in app_scalar_sides(pb, name)
+        l, q = app_along_x(side) ? m.x : m.y, wall_gradient(st, name, side)
+        push!(gradients, (; name = String(name), side = String(side), s = collect(l.x),
+                          values = q, mean = sum(l.ω .* q) / l.L))
+    end
+    walled = !isempty(app_wall_sides(pb))
+    return (; gradients, stress = walled ? nothing : [], why = walled ? "dgsem" : nothing)
+end
+
+app_walls(st, pb) = nothing
+
 function app_include(code::String, history::Ref{Any})
     m = Module(:Script)
     Core.eval(m, :(const simulate = $(app_recorder(history))))
@@ -142,7 +212,9 @@ function app_run(code::String)
                 divergence = s.divmax, seconds, printed, cavity, yu = collect(Float64, s.yu),
                 u_cl = collect(Float64, s.u_cl), xv = collect(Float64, s.xv),
                 v_cl = collect(Float64, s.v_cl), fields = app_fields(s.state),
-                history = history[])
+                history = history[],
+                walls = pb isa IncompressibleCFD.Problem ?
+                        Base.invokelatest(app_walls, s.state, pb) : nothing)
     catch error
         return (; failure = "The script's s is no run of simulate: " * sprint(showerror, error),
                 printed)
@@ -193,13 +265,38 @@ class History:
 
 
 @dataclass
+class Side:
+    """A quantity along a side of the rectangle, by the side's name: at s, the coordinate
+    along it, x on the south and north sides and y on the west and east, its values, NaN
+    beside solid cells; and its mean along the side, beside the fluid, if it has one."""
+    side: str
+    s: np.ndarray
+    values: np.ndarray
+    mean: float | None = None
+
+
+@dataclass
+class Walls:
+    """A run's quantities along the sides of its rectangle: each scalar's derivative along
+    the outward normal of each side where it is not periodic, by the scalar's name; and the
+    shear stress the fluid exerts on each no-slip wall, or None where the package works out
+    none, why saying why: "dgsem" for a DGSEM's run, "viscosity" for a viscosity that varies
+    other than a k-ε model's."""
+    gradients: dict[str, list[Side]]
+    stress: list[Side] | None
+    why: str | None = None
+
+
+@dataclass
 class Result:
     """What a run gives back: its steps, the time it reached, the residual it stopped at and
     its largest divergence; its wall time, which on the first run includes compiling the
     package's methods; what it printed; the Reynolds number of the references' cavity, if it
     ran that; its velocity's centrelines, u at heights y along the vertical one and v at
     abscissae x along the horizontal one; its fields, unless its discretization is one
-    whose state the app does not read; and its history, if the script ran simulate."""
+    whose state the app does not read; its history, if the script ran simulate; and its
+    quantities along its walls, if the app reads its state and the script sets its problem
+    pb."""
     steps: int
     t: float
     residual: float
@@ -213,6 +310,7 @@ class Result:
     v: list[float]
     fields: Fields | None = None
     history: History | None = None
+    walls: Walls | None = None
 
 
 @dataclass
@@ -331,12 +429,28 @@ def _history(history) -> History | None:
                    None if history.tol is None else float(history.tol))
 
 
+def _side(found) -> Side:
+    mean = getattr(found, "mean", None)
+    return Side(str(found.side), np.array(found.s, dtype=float),
+                np.array(found.values, dtype=float), None if mean is None else float(mean))
+
+
+def _walls(walls) -> Walls | None:
+    if walls is None:
+        return None
+    gradients: dict[str, list[Side]] = {}
+    for found in walls.gradients:
+        gradients.setdefault(str(found.name), []).append(_side(found))
+    return Walls(gradients, None if walls.stress is None else [_side(found) for found in walls.stress],
+                 None if walls.why is None else str(walls.why))
+
+
 def _read(run) -> Result | RunError:
     if run.failure is not None:
         return RunError(run.failure, run.printed)
     return Result(run.steps, run.t, run.residual, run.divergence, run.seconds, run.printed,
                   run.cavity, list(run.yu), list(run.u_cl), list(run.xv), list(run.v_cl),
-                  _fields(run.fields), _history(run.history))
+                  _fields(run.fields), _history(run.history), _walls(run.walls))
 
 
 def _read_study(study) -> Study | RunError:
