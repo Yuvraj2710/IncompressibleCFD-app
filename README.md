@@ -79,8 +79,9 @@ results, and `test_validation.py` how the gallery reads them, scoring the profil
 to find the errors Julia wrote and checking each benchmark's results, and the orders of
 the verification, against the package's findings; `test_api.py` checks the dump of the
 package's API and how the API reference reads and searches it; and `test_live_run.py`
-runs a coarse cavity in Julia, and the run page with it, where juliacall is installed. CI sends the coverage to Codecov, which checks each pull request: the
-coverage of the whole app may not fall by more than 1%, and 90% of the lines a pull
+runs a coarse cavity in Julia, and the run page with it, where juliacall is installed, as
+it is in CI's Julia job. CI sends the coverage to Codecov, which checks each pull request:
+the coverage of the whole app may not fall by more than 1%, and 90% of the lines a pull
 request adds or changes have to be covered (`codecov.yml`).
 
 ## The Julia project
