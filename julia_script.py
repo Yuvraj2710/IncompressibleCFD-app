@@ -3,7 +3,7 @@
 Like model_equations, nothing here imports Streamlit. script() writes the setup as the
 package builds it: a LidDrivenCavity, or a problem of its own that takes the cavity's
 values and sets other sides by extending IncompressibleCFD.boundary_conditions; the
-scalar, the viscosity and the density models that wrap it; MAC2 on its cells; and
+scalars, the viscosity and the density models that wrap it; MAC2 on its cells; and
 simulate with RK3CN. The values are examples to change: the page sets out the
 equations, not their values.
 """
@@ -59,10 +59,22 @@ def _side(o: me.Options, side: str) -> str:
     return f"Inflow(({along}, t) -> {_INTO[side] if has_outflow else '(0.0, 0.0)'})"
 
 
-def _scalar_side(o: me.Options, side: str) -> str:
-    condition = o.scalar_condition(side)
+def _scalar_side(condition: str) -> str:
     return {"dirichlet": "Dirichlet(0.0)", "neumann": "Neumann()",
             "periodic": "Periodic()"}[condition]
+
+
+def _scalar(name: str, diffusivity: str, conditions: list[str], extra: list[str]) -> str:
+    """A scalar's Scalar(…), with its conditions on the sides and the keywords given."""
+    sides = [f"{side} = {_scalar_side(condition)}" for side, condition in zip(me.SIDES, conditions)]
+    keywords = [f"diffusivity = {diffusivity}",
+                "bcs = (" + ", ".join(sides[:2]) + ",\n                  "
+                + ", ".join(sides[2:]) + ")", *extra]
+    return f"{name} = Scalar(" + ",\n           ".join(keywords) + ")"
+
+
+#: A scalar's buoyancy, as the page's script takes it.
+_BUOYANCY = "buoyancy = Buoyancy(expansion = 1.0, gravity = (0.0, -1.0), reference = 0.0)"
 
 
 def _spacing(o: me.Options, direction: str) -> str:
@@ -101,20 +113,18 @@ def _problem(o: me.Options) -> list[str]:
             f"pb = Setup({_cavity(o)})",
         ]
     if o.scalar:
-        sides = [f"{side} = {_scalar_side(o, side)}" for side in me.SIDES]
-        keywords = ["diffusivity = 0.01",
-                    "bcs = (" + ", ".join(sides[:2]) + ",\n                  "
-                    + ", ".join(sides[2:]) + ")"]
-        if o.source:
-            keywords.append("source = (x, y, t) -> 0.0")
-        if o.initial:
-            keywords.append("initial = (x, y) -> 0.0")
-        if o.buoyancy:
-            keywords.append("buoyancy = Buoyancy(expansion = 1.0, gravity = (0.0, -1.0), "
-                            "reference = 0.0)")
+        extra = (["source = (x, y, t) -> 0.0"] if o.source else []) + (
+            ["initial = (x, y) -> 0.0"] if o.initial else []) + (
+            [_BUOYANCY] if o.buoyancy else [])
         lines += ["", "# The scalar c, which the flow carries",
-                  "c = Scalar(" + (",\n           ".join(keywords)) + ")",
-                  "pb = WithScalars(pb, (; c))"]
+                  _scalar("c", "0.01", [o.scalar_condition(side) for side in me.SIDES], extra)]
+        if o.second_scalar:
+            lines += ["", "# A second scalar T, which the flow carries too, with conditions and "
+                      "a diffusivity of its own",
+                      _scalar("T", "0.02", [o.second_scalar_condition(side) for side in me.SIDES],
+                              [_BUOYANCY] if o.second_scalar_buoyancy else [])]
+        lines.append("pb = WithScalars(pb, (; c, T))" if o.second_scalar
+                     else "pb = WithScalars(pb, (; c))")
     if o.viscosity != "constant":
         lines += ["", "# The viscosity, which Re no longer sets",
                   f"pb = WithViscosity(pb, {_VISCOSITY_MODELS[o.viscosity]})"]

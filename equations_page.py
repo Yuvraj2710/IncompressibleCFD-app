@@ -22,6 +22,8 @@ SIDEBAR = (
     ("Lid", ("ramp",)),
     ("Scalar", ("scalar", "scalar_south", "scalar_east", "scalar_north", "scalar_west",
                 "source", "initial", "buoyancy")),
+    ("Second scalar", ("second_scalar", "second_scalar_south", "second_scalar_east",
+                       "second_scalar_north", "second_scalar_west", "second_scalar_buoyancy")),
     ("Fluid", ("viscosity", "density")),
     ("Discretization", ("discretization", "convection", "time_scheme")),
     ("Grid", ("x_spacing", "y_spacing")),
@@ -47,6 +49,12 @@ LABELS = {
     "source": "Source of the scalar",
     "initial": "Initial value of the scalar",
     "buoyancy": "Buoyancy of the scalar",
+    "second_scalar": "Carry a second scalar, T",
+    "second_scalar_south": "T on the south side",
+    "second_scalar_east": "T on the east side",
+    "second_scalar_north": "T on the north side",
+    "second_scalar_west": "T on the west side",
+    "second_scalar_buoyancy": "Buoyancy of T",
 }
 HELP = {
     "north": "A moving north wall is the cavity's lid. Periodic sides come in opposite pairs: "
@@ -81,6 +89,11 @@ HELP = {
     "initial": "An initial value c₀(x, y) of the scalar, rather than zero.",
     "buoyancy": "Let the scalar push the flow by its buoyancy, as a temperature does in "
                 "natural convection (the Boussinesq approximation), rather than ride on it.",
+    "second_scalar": "A second scalar T beside the first, c, such as a temperature beside a "
+                     "concentration, with conditions, a diffusivity and a buoyancy of its own.",
+    "second_scalar_south": "T is periodic on a side where the flow is, and only there.",
+    "second_scalar_buoyancy": "Let T push the flow by its buoyancy too, rather than ride on it. "
+                              "Where both scalars push it, their forces add up.",
 }
 
 

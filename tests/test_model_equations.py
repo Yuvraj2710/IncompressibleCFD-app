@@ -15,6 +15,7 @@ import sys
 import types
 from dataclasses import replace
 from functools import lru_cache
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -28,12 +29,12 @@ import model_equations as me
 
 @lru_cache(maxsize=None)
 def setups():
-    """Every setup of a constant viscosity and density, on uniform cells. A viscosity or
-    density model changes only the mass and momentum balance
+    """Every setup of a constant viscosity and density, on uniform cells, with one scalar
+    at most. A viscosity or density model changes only the mass and momentum balance
     (test_a_model_of_the_fluid_changes_only_the_momentum_balance), and stretched cells only
     add the grid (test_stretched_cells_only_add_the_grid), so the tests check them on
-    model_setups()."""
-    return tuple(me.all_options(viscosity="constant", density="constant",
+    model_setups(), and a second scalar on second_scalar_setups()."""
+    return tuple(me.all_options(viscosity="constant", density="constant", second_scalar=False,
                                 discretization="mac2", convection="central", time_scheme="rk3cn",
                                 x_spacing="uniform", y_spacing="uniform"))
 
@@ -78,12 +79,36 @@ def model_setups():
                  for options in viscous + dense + grids + discretized + stepped + convected)
 
 
+#: A flow of each kind of periodic sides, which the scalars take on.
+PERIODIC = ({}, {"east": "periodic", "west": "periodic"},
+            {"south": "periodic", "north": "periodic"}, dict.fromkeys(me.SIDES, "periodic"))
+
+
+@lru_cache(maxsize=None)
+def second_scalar_setups():
+    """A second scalar beside the first in a flow of each kind of periodic sides: with the
+    first's source and initial value, all Neumann with buoyancy, mixed with the first's
+    buoyancy, and with both buoyancies; and beside a first that a density model reads.
+    julia/write_scripts.py takes them as candidates."""
+    seconds = ({"source": True, "initial": True},
+               {f"second_scalar_{side}": "neumann" for side in me.SIDES}
+               | {"second_scalar_buoyancy": True},
+               {"second_scalar_east": "neumann", "second_scalar_west": "neumann", "buoyancy": True},
+               {"buoyancy": True, "second_scalar_buoyancy": True})
+    found = [me.Options(scalar=True, second_scalar=True, **flow, **second)
+             for flow in PERIODIC for second in seconds]
+    found += [me.Options(scalar=True, second_scalar=True, density=model)
+              for model in DENSITY_MODELS]
+    return tuple(me.normalise(options) for options in found)
+
+
 @lru_cache(maxsize=None)
 def covering():
     """Every flow setup without a scalar and, with one, its sides all Dirichlet with a
     source and an initial value, all Neumann with buoyancy, mixed, and all Dirichlet with a
-    source and buoyancy: every equation, text and symbol of the setups, in a twentieth of
-    them (test_the_covering_setups_have_every_part)."""
+    source and buoyancy, and those of model_setups() and second_scalar_setups(): every
+    equation, text and symbol of the setups, in a twentieth of them
+    (test_the_covering_setups_have_every_part)."""
     found = {}
     for options in setups():
         if not options.scalar:
@@ -93,12 +118,13 @@ def covering():
                            {f"scalar_{side}": "neumann" for side in me.SIDES} | {"buoyancy": True},
                            mixed, {"source": True, "buoyancy": True}):
                 found[me.normalise(replace(options, scalar=True, **scalar))] = None
-    return tuple(found) + model_setups()
+    return tuple(found) + model_setups() + second_scalar_setups()
 
 
 @lru_cache(maxsize=None)
 def distinct_sections():
-    return tuple(dict.fromkeys(section for options in setups() + model_setups()
+    return tuple(dict.fromkeys(section
+                               for options in setups() + model_setups() + second_scalar_setups()
                                for section in me.sections(options)))
 
 
@@ -157,7 +183,8 @@ def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
     buoyant = sum(options.buoyancy for options in setups())
     densities = 2 * flows + 3 * (with_scalar - buoyant) + buoyant
     on_uniform_cells = me.all_options(x_spacing="uniform", y_spacing="uniform",
-                                      discretization="mac2", convection="central", time_scheme="rk3cn")
+                                      discretization="mac2", convection="central",
+                                      time_scheme="rk3cn", second_scalar=False)
     assert sum(1 for _ in on_uniform_cells) == len(me.VISCOSITIES) * densities
     # by each discretization
     # and on any of the five spacings along each direction, whatever the rest
@@ -454,11 +481,13 @@ def test_a_model_of_the_fluid_changes_only_the_momentum_balance():
         for change in changed:
             varying = without_numbers(me.sections(replace(options, **change)))
             assert varying[0].title == "Mass and momentum" and varying[0] != constant[0]
-            # A density that follows the scalar also makes the scalar act on the flow
+            # A density that follows the scalar, c of two, also makes it act on the flow
             if change.get("density") == "scalar":
                 assert varying[1].title == "Scalar transport"
-                assert varying[1].text.endswith("It sets the density, in the momentum balance "
-                                                "above.")
+                assert varying[1].text.endswith(
+                    "$c$ sets the density, in the momentum balance above, and $T$ is passive."
+                    if options.second_scalar else
+                    "It sets the density, in the momentum balance above.")
                 varying[1] = constant[1]
             # The time stepping says how RK3CN treats the model, in a note after it
             stepping = [i for i, found in enumerate(varying) if found.title == "Time stepping"]
@@ -984,6 +1013,157 @@ def test_the_assumptions_say_the_scalar_is_passive():
     assert "The scalar is passive: it does not act on the flow." in me.assumptions(
         me.Options(scalar=True))
     assert not any("scalar" in text for text in me.assumptions(me.Options()))
+
+
+# ── the second scalar ────────────────────────────────────────────────────────
+
+def second_scalars():
+    """Every second scalar, with and without each buoyancy, beside a first all Dirichlet in
+    a flow of each kind of periodic sides."""
+    names = [f"second_scalar_{side}" for side in me.SIDES] + ["second_scalar_buoyancy",
+                                                               "buoyancy"]
+    values = product(*[("dirichlet", "neumann")] * 4, (False, True), (False, True))
+    return list(dict.fromkeys(
+        me.normalise(me.Options(scalar=True, second_scalar=True, **flow, **dict(zip(names, chosen))))
+        for chosen in values for flow in PERIODIC))
+
+
+def test_a_second_scalar_comes_with_the_first_and_is_periodic_where_the_flow_is():
+    assert me.choices("second_scalar", me.Options()) is None
+    assert me.choices("second_scalar", me.Options(scalar=True)) is me.BOOLEAN
+    assert me.choices("second_scalar_south", me.Options(scalar=True)) is None
+    assert me.choices("second_scalar_buoyancy", me.Options(scalar=True)) is None
+    two = me.Options(scalar=True, second_scalar=True)
+    assert set(me.choices("second_scalar_south", two)) == {"dirichlet", "neumann"}
+    assert me.choices("second_scalar_buoyancy", two) is me.BOOLEAN
+    assert set(me.choices("second_scalar_east", replace(two, east="periodic"))) == {"periodic"}
+    # Every second scalar, by its four sides and the two buoyancies, in a cavity; by the two
+    # sides that are not periodic in each channel; and alone where all four are
+    found = second_scalars()
+    assert len(found) == (16 + 4 + 4 + 1) * 4
+    for options in found:
+        for side in me.SIDES:
+            assert (options.second_scalar_condition(side) == "periodic") == (
+                options.condition(side) == "periodic")
+    # A scalar without its second has none of the second's options, which keep their defaults
+    assert me.normalise(replace(two, scalar=False)) == me.Options()
+    assert me.normalise(replace(two, second_scalar=False, second_scalar_east="neumann",
+                                second_scalar_buoyancy=True)) == me.Options(scalar=True)
+
+
+def test_every_second_scalar_comes_back_from_its_address_and_its_file():
+    for options in second_scalars():
+        assert me.normalise(me.Options(**me.from_query(me.to_query(options)))) == options
+        assert me.from_config(me.to_config(options)) == options
+    options = me.Options(scalar=True, second_scalar=True, second_scalar_east="neumann",
+                         second_scalar_buoyancy=True)
+    assert me.to_query(options) == {"scalar": "yes", "second_scalar": "yes",
+                                    "second_scalar_east": "neumann",
+                                    "second_scalar_buoyancy": "yes"}
+
+
+def test_every_second_scalar_has_well_formed_equations_for_each_side():
+    for options in second_scalars():
+        equations = section(options, "Scalar boundary conditions").equations
+        assert all(balanced(equation) for equation in equations)
+        periodic = sum(options.condition(side) == "periodic" for side in me.SIDES) // 2
+        assert len(equations) == 2 * (4 - periodic)
+        for found in me.sections(options):
+            for text in (found.text, found.after):
+                assert all(balanced(tex) for tex in inline_math(text))
+
+
+def test_the_second_scalar_is_carried_by_the_flow_and_diffuses():
+    options = me.Options(scalar=True, second_scalar=True)
+    assert section(options, "Scalar transport").equations == (
+        r"\frac{\partial c}{\partial t} + \nabla \cdot (\mathbf{u}\, c) = \kappa_c \nabla^2 c",
+        r"\frac{\partial T}{\partial t} + \nabla \cdot (\mathbf{u}\, T) = \kappa_T \nabla^2 T")
+    with_source = section(replace(options, source=True), "Scalar transport").equations
+    assert with_source[0].endswith(r"\kappa_c \nabla^2 c + s(x, y, t)")
+    assert with_source[1].endswith(r"\kappa_T \nabla^2 T")
+    text = section(options, "Scalar transport").text
+    assert text.startswith("Two scalars, $c$ and $T$,")
+    assert text.endswith(" Both are passive: the flow is the same with them or without.")
+    initial = section(options, "Initial condition")
+    assert initial.equations[1:] == ("c(x, y, 0) = 0", "T(x, y, 0) = 0")
+    assert "Both scalars start at zero" in initial.text
+
+
+@pytest.mark.parametrize("side, condition, expected", [
+    ("south", "dirichlet", r"T = T_{\mathrm{S}}(x, t) \qquad \mathrm{at}\ y = 0"),
+    ("east", "neumann", r"\frac{\partial T}{\partial x} = q_{T,\mathrm{E}}(y, t) "
+     r"\qquad \mathrm{at}\ x = L_x"),
+    ("west", "neumann", r"-\frac{\partial T}{\partial x} = q_{T,\mathrm{W}}(y, t) "
+     r"\qquad \mathrm{at}\ x = 0"),
+])
+def test_each_condition_of_the_second_scalar_holds_on_its_side(side, condition, expected):
+    options = me.Options(scalar=True, second_scalar=True, scalar_west="neumann",
+                         **{f"second_scalar_{side}": condition})
+    equations = section(options, "Scalar boundary conditions").equations
+    assert expected in equations
+    # Beside a second scalar's, the first's fluxes are named by the scalar too
+    assert (r"-\frac{\partial c}{\partial x} = q_{c,\mathrm{W}}(y, t) "
+            r"\qquad \mathrm{at}\ x = 0") in equations
+    periodic = me.normalise(me.Options(east="periodic", scalar=True, second_scalar=True))
+    assert "T(0, y, t) = T(L_x, y, t)" in section(periodic, "Scalar boundary conditions").equations
+
+
+def test_the_second_scalar_symbols_name_the_package_keywords_and_fields():
+    options = me.Options(scalar=True, second_scalar=True, buoyancy=True,
+                         second_scalar_buoyancy=True, second_scalar_north="neumann")
+    references = {symbol.tex: symbol.julia for symbol in me.symbols(options)}
+    assert references["c"] == references["T"] == "WithScalars.scalars"
+    assert references[r"\kappa_c"] == references[r"\kappa_T"] == "Scalar:diffusivity"
+    assert references[r"\beta_c"] == references[r"\beta_T"] == "Buoyancy:expansion"
+    assert references[r"c_{\mathrm{ref}}"] == references[r"T_{\mathrm{ref}}"] == \
+        "Buoyancy:reference"
+    assert references[r"T_{\mathrm{S}}"] == "Dirichlet.value"
+    assert references[r"q_{T,\mathrm{N}}"] == "Neumann.derivative"
+    # One scalar keeps its plain names
+    assert {r"\kappa", r"\beta"} <= {symbol.tex for symbol in me.symbols(
+        me.Options(scalar=True, buoyancy=True))}
+
+
+@pytest.mark.parametrize("buoyant, force", [
+    ({"buoyancy": True}, r" - \beta_c\, (c - c_{\mathrm{ref}})\, \mathbf{g}"),
+    ({"second_scalar_buoyancy": True}, r" - \beta_T\, (T - T_{\mathrm{ref}})\, \mathbf{g}"),
+    ({"buoyancy": True, "second_scalar_buoyancy": True},
+     r" - \beta_c\, (c - c_{\mathrm{ref}})\, \mathbf{g} - \beta_T\, (T - T_{\mathrm{ref}})\, "
+     r"\mathbf{g}"),
+])
+def test_each_buoyant_scalar_pushes_the_flow(buoyant, force):
+    options = me.Options(scalar=True, second_scalar=True, **buoyant)
+    momentum = section(options, "Mass and momentum").equations[1]
+    assert momentum.endswith(r"\nu \nabla^2 \mathbf{u}" + force)
+    # A buoyant scalar keeps the density constant, but for its weight
+    assert me.choices("density", options) == {"constant": me.DENSITIES["constant"]}
+
+
+@pytest.mark.parametrize("buoyant, summary, body_force, passive", [
+    ({}, "", "no body force acts on it.", "Both scalars are passive: they do not act on the flow."),
+    ({"second_scalar_buoyancy": True}, " $T$ pushes the flow by its buoyancy.",
+     "but the buoyancy of $T$.", "$c$ is passive: it does not act on the flow."),
+    ({"buoyancy": True, "second_scalar_buoyancy": True}, " Both push the flow by their buoyancy.",
+     "but the buoyancy of the scalars.", None),
+])
+def test_the_summary_and_assumptions_name_both_scalars(buoyant, summary, body_force, passive):
+    options = me.Options(scalar=True, second_scalar=True, scalar_east="neumann", **buoyant)
+    assert me.summary(options).endswith(
+        " It carries a scalar $c$, set by its value on the south, north and west sides and by "
+        "its normal derivative on the east side, and a second scalar $T$, set by its value on "
+        "the south, east, north and west sides." + summary)
+    found = me.assumptions(options)
+    assert found[1].endswith(body_force)
+    assert (passive in found) if passive else not any("passive" in text for text in found)
+    assert "The diffusivities of the scalars are constant." in found
+
+
+def test_with_two_scalars_the_density_model_reads_c():
+    options = me.Options(scalar=True, second_scalar=True, density="scalar")
+    assert me.summary(options).endswith(" Its density is a function of $c$, which carries it.")
+    found = me.assumptions(options)
+    assert "The density follows $c$ at each point, at once." in found
+    assert "$T$ is passive: it does not act on the flow." in found
 
 
 # ── numbers and the symbol table ─────────────────────────────────────────────

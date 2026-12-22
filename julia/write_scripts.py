@@ -26,8 +26,8 @@ TEND = 0.05
 
 def candidates() -> list[me.Options]:
     """Setups whose scripts hold every line of the page's scripts: every flow, with and
-    without a scalar of each kind, and each model, spacing and discretization that takes
-    it."""
+    without a scalar of each kind, a second scalar, and each model, spacing and
+    discretization that takes it."""
     flows = list(me.all_options(scalar=False, viscosity="constant", density="constant",
                                 x_spacing="uniform", y_spacing="uniform"))
     neumann = {f"scalar_{side}": "neumann" for side in me.SIDES}
@@ -36,6 +36,20 @@ def candidates() -> list[me.Options]:
                {"source": True, "buoyancy": True}]
     found = [replace(flow, scalar=True, **scalar) for flow in flows for scalar in scalars]
     found += flows
+    # A second scalar beside the first in a flow of each kind of periodic sides, as
+    # tests/test_model_equations.py's second_scalar_setups() has it
+    periodic = [{}, {"east": "periodic", "west": "periodic"},
+                {"south": "periodic", "north": "periodic"}, dict.fromkeys(me.SIDES, "periodic")]
+    seconds = [{"source": True, "initial": True},
+               {f"second_scalar_{side}": "neumann" for side in me.SIDES}
+               | {"second_scalar_buoyancy": True},
+               {"second_scalar_east": "neumann", "second_scalar_west": "neumann",
+                "buoyancy": True},
+               {"buoyancy": True, "second_scalar_buoyancy": True}]
+    found += [me.Options(scalar=True, second_scalar=True, **flow, **second)
+              for flow in periodic for second in seconds]
+    found += [me.Options(scalar=True, second_scalar=True, density=model)
+              for model in me.DENSITIES]
     found += [me.Options(viscosity=model) for model in me.VISCOSITIES]
     found += [me.Options(scalar=True, density=model) for model in me.DENSITIES]
     found += [me.Options(x_spacing=x, y_spacing=y) for x in me.SPACINGS["x"]

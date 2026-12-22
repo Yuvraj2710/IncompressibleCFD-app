@@ -451,6 +451,32 @@ def test_the_buoyancy_adds_its_force_to_the_momentum_balance():
     assert at.query_params["buoyancy"] == "yes"
 
 
+SECOND_SCALAR_OPTIONS = {"second_scalar_south", "second_scalar_east", "second_scalar_north",
+                         "second_scalar_west", "second_scalar_buoyancy"}
+
+
+def test_a_second_scalar_shows_its_options_under_a_heading_of_its_own():
+    at = equations_page()
+    assert "second_scalar" not in options_shown(at)
+    at.sidebar.toggle(key="option_scalar").set_value(True).run()
+    assert "second_scalar" in options_shown(at)
+    assert not SECOND_SCALAR_OPTIONS & options_shown(at)
+    assert "Second scalar" in [heading.value for heading in at.sidebar.subheader]
+    at.sidebar.toggle(key="option_second_scalar").set_value(True).run()
+    assert SECOND_SCALAR_OPTIONS <= options_shown(at)
+    at.sidebar.toggle(key="option_second_scalar_buoyancy").set_value(True).run()
+    choose(at, "second_scalar_east", "neumann")
+    assert not at.exception
+    assert equations(at) == expected_equations(me.Options(
+        scalar=True, second_scalar=True, second_scalar_east="neumann",
+        second_scalar_buoyancy=True))
+    assert at.query_params["second_scalar_east"] == "neumann"
+    # The second goes with the first
+    at.sidebar.toggle(key="option_scalar").set_value(False).run()
+    assert not ({"second_scalar"} | SECOND_SCALAR_OPTIONS) & options_shown(at)
+    assert "Second scalar" not in [heading.value for heading in at.sidebar.subheader]
+
+
 @pytest.mark.parametrize("model", ["prescribed", "power_law", "bingham", "carreau"])
 def test_each_viscosity_model_renders_its_equations(model):
     at = choose(equations_page(), "viscosity", model)
