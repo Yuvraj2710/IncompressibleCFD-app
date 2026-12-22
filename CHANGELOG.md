@@ -41,6 +41,8 @@ release notes.
   `StaticDrop` and `CapillaryWave`: 89 names in all.
 - CI's Julia job installs juliacall and runs the run page's tests in Julia, which ran only
   locally.
+- The site starts without matplotlib, which the model equations page installs when a PDF
+  is first asked for: a first visit fetches 8 MB less, a quarter of what it did.
 
 ## [0.1.0] - 2026-12-21
 

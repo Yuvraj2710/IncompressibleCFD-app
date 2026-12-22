@@ -9,6 +9,8 @@ latex_document() and pdf_document() turn them into the downloads.
 
 from __future__ import annotations
 
+import asyncio
+import importlib.util
 import io
 import json
 import logging
@@ -1405,8 +1407,22 @@ def latex_document(options: Options) -> str:
 
 # ── the PDF download ─────────────────────────────────────────────────────────
 # The site cannot run LaTeX, so the browser builds the PDF with matplotlib, whose
-# mathtext typesets the equations. matplotlib takes a while to import in the browser,
-# so it is imported only when a PDF is asked for.
+# mathtext typesets the equations. matplotlib takes a while to install and import in the
+# browser, so the site leaves it out (build_site.py), and it is installed and imported only
+# when a PDF is asked for.
+
+
+def matplotlib_installed() -> bool:
+    """Whether matplotlib is there to import: on the site, not until a PDF is asked for."""
+    return importlib.util.find_spec("matplotlib") is not None
+
+
+def install_matplotlib() -> asyncio.Future:
+    """Starts installing matplotlib in the browser, with Pyodide's micropip, which stlite
+    installs the app's requirements with: a task of the page's event loop, done once
+    matplotlib is in."""
+    import micropip
+    return asyncio.ensure_future(micropip.install("matplotlib"))
 
 #: A4, and the margins, in points.
 PAGE = (595.0, 842.0)

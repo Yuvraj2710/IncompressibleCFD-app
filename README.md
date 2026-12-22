@@ -174,7 +174,10 @@ repository allows it, in its settings: Actions, General, Workflow permissions.
 .venv/bin/python -m http.server --directory site
 ```
 
-A push to `main` builds the site in CI and publishes it to GitHub Pages.
+The site starts without matplotlib, which only the PDF of the model equations takes: the
+page installs it when a PDF is first asked for, so that a first visit fetches 8 MB less, a
+quarter of what it would. A push to `main` builds the site in CI and publishes it to GitHub
+Pages.
 
 ## Releases
 
