@@ -1,6 +1,6 @@
 """Running a setup's Julia script with the package, through juliacall, where the app runs
-locally, and a convergence study's. Julia does not run in the browser: the site leaves this
-out, with the page that runs it (run_page.py).
+locally, and a convergence study's or a benchmark's of the gallery. Julia does not run in the
+browser: the site leaves this out, with the page that runs it (run_page.py).
 
 juliacall (requirements-local.txt) keeps a Julia environment of its own, into which the
 first run adds the package at its master branch, the one the app documents; the Julia it
@@ -67,7 +67,8 @@ EXIT_WAIT = 10
 #: methods of its own, which app_walls calls by invokelatest.
 #:
 #: A convergence study is a script that sets study = mms_convergence(…), whose grids and
-#: errors app_study reads.
+#: errors app_study reads; a benchmark one that sets benchmark to its quantities, a named
+#: tuple of numbers, which app_benchmark reads.
 _RUN = """
 function app_recorder(history::Ref{Any})
     function simulate(args...; callback = nothing, kwargs...)
@@ -183,6 +184,10 @@ app_walls(st, pb) = nothing
 
 function app_include(code::String, history::Ref{Any})
     m = Module(:Script)
+    # What a module of Julia's own has, as Main does: eval, and include, which a benchmark
+    # takes its example's helpers with
+    Core.eval(m, :(eval(x) = Core.eval($m, x)))
+    Core.eval(m, :(include(path::AbstractString) = Base.include($m, path)))
     Core.eval(m, :(const simulate = $(app_recorder(history))))
     failure = nothing
     seconds, printed = mktemp() do path, io
@@ -232,6 +237,20 @@ function app_study(code::String)
                 velocity = collect(Float64, study.eu), pressure = collect(Float64, study.ep))
     catch error
         return (; failure = "The script's study is no study of mms_convergence: " *
+                            sprint(showerror, error), printed)
+    end
+end
+
+function app_benchmark(code::String)
+    m, failure, seconds, printed = app_include(code, Ref{Any}(nothing))
+    failure === nothing || return (; failure, printed)
+    found = Base.invokelatest(m -> isdefined(m, :benchmark) ? m.benchmark : nothing, m)
+    found === nothing && return (; failure = "The script sets no benchmark = (…).", printed)
+    try
+        return (; failure, seconds, printed, names = [String(name) for name in keys(found)],
+                values = [Float64(value) for value in values(found)])
+    catch error
+        return (; failure = "The script's benchmark is no set of named numbers: " *
                             sprint(showerror, error), printed)
     end
 end
@@ -325,9 +344,18 @@ class Study:
     printed: str
 
 
+@dataclass
+class Benchmark:
+    """What a benchmark gives back: its quantities, by name; its wall time and what it
+    printed."""
+    quantities: dict[str, float]
+    seconds: float
+    printed: str
+
+
 class RunError(Exception):
-    """A run or a study that Julia stopped: Julia's message, and what the script printed
-    before."""
+    """A run, a study or a benchmark that Julia stopped: Julia's message, and what the
+    script printed before."""
 
     def __init__(self, message: str, printed: str = ""):
         super().__init__(message)
@@ -401,15 +429,15 @@ def _stop_julia() -> None:
 
 @cache
 def _runner():
-    """Julia's app_run and app_study, in Julia started with the package: in the thread Julia
-    runs in, once."""
+    """Julia's app_run, app_study and app_benchmark, in Julia started with the package: in
+    the thread Julia runs in, once."""
     import juliapkg
     juliapkg.add(PACKAGE["name"], PACKAGE["uuid"], url=PACKAGE["url"], rev=PACKAGE["rev"])
     from juliacall import Main as jl            # installs what is missing, then starts Julia
     atexit.register(_stop_julia)                # after juliacall's, so ahead of it
     jl.seval("using IncompressibleCFD")
     jl.seval(_RUN)
-    return SimpleNamespace(run=jl.app_run, study=jl.app_study)
+    return SimpleNamespace(run=jl.app_run, study=jl.app_study, benchmark=jl.app_benchmark)
 
 
 def _fields(fields) -> Fields | None:
@@ -460,6 +488,14 @@ def _read_study(study) -> Study | RunError:
                  study.printed)
 
 
+def _read_benchmark(benchmark) -> Benchmark | RunError:
+    if benchmark.failure is not None:
+        return RunError(benchmark.failure, benchmark.printed)
+    return Benchmark({str(name): float(value)
+                      for name, value in zip(benchmark.names, benchmark.values)},
+                     benchmark.seconds, benchmark.printed)
+
+
 def _call(entry: str, read, script: str):
     """What Julia's entry gives back for the script, read into Python's values."""
     try:
@@ -484,3 +520,9 @@ def study(script: str) -> Study:
     """Runs a convergence study's script, which sets study = mms_convergence(…), in the
     thread Julia runs in, and reads its errors."""
     return _in_julia(partial(_call, "study", _read_study, script))
+
+
+def benchmark(script: str) -> Benchmark:
+    """Runs a benchmark's script, which sets benchmark to its quantities, in the thread
+    Julia runs in, and reads them."""
+    return _in_julia(partial(_call, "benchmark", _read_benchmark, script))

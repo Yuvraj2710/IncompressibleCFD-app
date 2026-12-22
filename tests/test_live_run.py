@@ -88,13 +88,15 @@ class Answer(SimpleNamespace):
 
 
 def answering(monkeypatch, answer=None, error=None):
-    """app_run in place of Julia's: what it answers, or raises."""
+    """app_run, app_study and app_benchmark in place of Julia's: what they answer, or
+    raise."""
     def app_run(script):
         if error is not None:
             raise error
         return answer
     entry = SimpleNamespace(_jl_call_nogil=app_run)
-    monkeypatch.setattr(live_run, "_runner", lambda: SimpleNamespace(run=entry, study=entry))
+    monkeypatch.setattr(live_run, "_runner",
+                        lambda: SimpleNamespace(run=entry, study=entry, benchmark=entry))
 
 
 def an_answer(fields=None, history=None, walls=None) -> Answer:
@@ -178,6 +180,20 @@ def test_a_study_julia_stopped_raises_its_message_and_what_it_printed(monkeypatc
     answering(monkeypatch, Answer(failure="LoadError: oops", printed="before\n"))
     with pytest.raises(live_run.RunError, match="LoadError: oops") as raised:
         live_run.study("the script")
+    assert raised.value.printed == "before\n"
+
+
+def test_a_benchmark_reads_julia_s_answer_into_python_s_values(monkeypatch):
+    answering(monkeypatch, Answer(failure=None, seconds=2.5, printed="Nu = 1.12\n",
+                                  names=("Nu", "Nu_max_y"), values=(1.12, 0.0938)))
+    assert live_run.benchmark("the script") == live_run.Benchmark(
+        {"Nu": 1.12, "Nu_max_y": 0.0938}, 2.5, "Nu = 1.12\n")
+
+
+def test_a_benchmark_julia_stopped_raises_its_message_and_what_it_printed(monkeypatch):
+    answering(monkeypatch, Answer(failure="LoadError: oops", printed="before\n"))
+    with pytest.raises(live_run.RunError, match="LoadError: oops") as raised:
+        live_run.benchmark("the script")
     assert raised.value.printed == "before\n"
 
 
@@ -475,6 +491,37 @@ def test_a_script_without_a_study_says_so():
 
 
 @julia
+def test_the_heated_cavity_s_benchmark_finds_the_gallery_s_quantities():
+    # On the gallery's coarsest grid at Ra = 10³: the same calls, the same quantities
+    found = live_run.benchmark(js.benchmark_script("heated_cavity", 32, 1e3))
+    assert list(found.quantities) == list(va.HEATED_QUANTITIES)
+    table = va.read("heated_cavity.csv")
+    for quantity, value in found.quantities.items():
+        gallery = va.value(table, Ra=1e3, solution="MAC2 N=32", quantity=quantity)
+        assert value == pytest.approx(gallery, rel=1e-8, abs=1e-10), quantity
+    assert found.printed.startswith("psi_mid = ")
+
+
+@julia
+def test_the_step_s_benchmark_finds_the_gallery_s_points():
+    # On the gallery's coarsest grid, 480 × 16 cells: the same calls, the same points and
+    # eddies' centres
+    found = live_run.benchmark(js.benchmark_script("step", 16))
+    assert list(found.quantities) == list(va.STEP_POINTS | va.STEP_CENTRES)
+    [gallery] = va.rows(va.read("step_re800_points.csv"), solution="MAC2 N=16")
+    for name, value in found.quantities.items():
+        assert value == pytest.approx(gallery[name], rel=1e-8, abs=1e-10), name
+
+
+@julia
+def test_a_script_without_a_benchmark_says_so():
+    with pytest.raises(live_run.RunError, match="The script sets no benchmark"):
+        live_run.benchmark("x = 1")
+    with pytest.raises(live_run.RunError, match="The script's benchmark is no set of named"):
+        live_run.benchmark("benchmark = (Nu = \"high\",)")
+
+
+@julia
 def test_a_run_up_to_a_time_ends_at_it():
     run = live_run.run(js.script(me.Options(), cells=8, tend=0.5))
     assert run.t == pytest.approx(0.5, abs=1e-12)
@@ -488,6 +535,18 @@ def test_each_run_has_a_module_of_its_own():
         run = live_run.run(script)
         assert run.cavity is None
         assert run.t == pytest.approx(0.05)
+
+
+@julia
+def test_a_script_s_module_includes_and_evaluates_as_main_does(tmp_path):
+    (tmp_path / "helpers.jl").write_text("cells() = 8\n")
+    run = live_run.run(f"""using IncompressibleCFD
+include("{tmp_path / 'helpers.jl'}")
+eval(:(tend = 0.05))
+s = simulate(LidDrivenCavity(Re = 100.0), MAC2(cells()), RK3CN(); tend)
+""")
+    assert run.t == pytest.approx(0.05)
+    assert run.fields.u.shape == (8, 8)
 
 
 @julia

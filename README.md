@@ -73,8 +73,8 @@ the Julia on the PATH, or one it installs itself.
 
 `test_model_equations.py` checks the equations of every setup the model equations page
 offers, and compiles their LaTeX when pdflatex is installed; `test_julia_script.py`
-checks the Julia script of each, and of each convergence study of the run page, which Julia
-parses where it is installed; `test_app.py`
+checks the Julia script of each, and of each convergence study and benchmark of the run
+page, which Julia parses where it is installed; `test_app.py`
 drives the pages through Streamlit's testing API, `test_app_site.py` reads back the
 static build, `test_theme.py` checks the contrast of the theme's colours,
 `test_feedback.py` the links to the app's issues, `test_changelog.py` the form of the

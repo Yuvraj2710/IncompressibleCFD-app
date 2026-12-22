@@ -151,7 +151,8 @@ def test_the_discretization_lays_out_the_cells(x, y, expected):
 def test_julia_parses_every_distinct_script(tmp_path):
     studies = {js.study_script(solution, flow, scheme) for solution in js.STUDY_DISCRETIZATIONS
                for flow in js.STUDY_SOLUTIONS for scheme in ("rk3cn", "euler")}
-    scripts = sorted(set(js.script(options) for options in covering()) | studies)
+    benchmarks = {js.benchmark_script("heated_cavity", 16, 1e3), js.benchmark_script("step", 8)}
+    scripts = sorted(set(js.script(options) for options in covering()) | studies | benchmarks)
     for number, code in enumerate(scripts):
         (tmp_path / f"{number:05}.jl").write_text(code)
     parse = ('for f in readdir(ARGS[1]; join = true); e = Meta.parseall(read(f, String)); '
@@ -269,3 +270,43 @@ def test_a_study_s_script_runs_mms_convergence_on_coarser_grids(scheme, construc
             f"                        ts = {constructor})\n") in code
     assert js.study_grids("MAC4") == (8, 16, 32)
     assert balanced(code)
+
+
+# ── the gallery's benchmarks ─────────────────────────────────────────────────
+
+SLOW = APP / "julia" / "results" / "slow"
+
+
+def test_the_heated_cavity_s_benchmark_makes_the_gallery_s_calls():
+    """As julia/results/slow/heated_cavity.jl runs it, each quantity under the name its
+    table gives it."""
+    import validation as va
+    source = (SLOW / "heated_cavity.jl").read_text()
+    code = js.benchmark_script("heated_cavity", 16, 1e5)
+    assert 'include(joinpath(EXAMPLES, "differentially_heated_cavity", "helpers.jl"))' in source
+    assert ('include(joinpath(pkgdir(IncompressibleCFD), "examples", "differentially_heated_cavity",\n'
+            '                 "helpers.jl"))\n') in code
+    assert "s = solve(Ra, N)" in source and "r = analyse(s, Ra)" in source
+    assert "s = solve(1e5, 16)\nr = analyse(s, 1e5)\n" in code
+    names = {name: field for field, name in re.findall(r':(\w+) => "(\w+)"', source)}
+    assert dict(re.findall(r"(\w+) = r\.(\w+)", code)) == names
+    assert set(names) == set(va.HEATED_QUANTITIES)
+    assert balanced(code)
+
+
+def test_the_step_s_benchmark_makes_the_gallery_s_calls():
+    """As julia/results/slow/step_re800.jl runs it, each quantity under the name its table
+    gives it."""
+    import validation as va
+    source = (SLOW / "step_re800.jl").read_text()
+    code = js.benchmark_script("step", 8)
+    assert 'include(joinpath(EXAMPLES, "backward_facing_step", "helpers.jl"))' in source
+    assert "simulate(BackwardFacingStep(L = 30.0), MAC2(30N, N), RK3CN(); tol = 1e-6)" in source
+    assert ("s = simulate(BackwardFacingStep(L = 30.0), MAC2(240, 8), RK3CN(); tol = 1e-6)\n"
+            "r = analyse(s)\n") in code
+    header = re.findall(r'"(\w+)"', re.search(r"POINT_HEADER = \[(.*?)\]", source, re.S)[1])
+    fields = re.findall(r"\[r\.([\w.]+) for r in rs\]", source)
+    assert dict(re.findall(r"(\w+) = r\.([\w.]+)", code)) == dict(zip(header[1:], fields))
+    assert set(header[1:]) == set(va.STEP_POINTS | va.STEP_CENTRES)
+    assert balanced(code)
+
