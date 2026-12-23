@@ -184,7 +184,7 @@
     {
       "name": "CahnHilliard",
       "kind": "type",
-      "doc": "A phase field's Cahn–Hilliard dynamics (phase_field.jl): the scalar φ tells two immiscible fluids apart, 1 in one and -1 in the other, and the equation keeps the interface between them sharp, ε wide, while φ diffuses with the mobility M down the gradient of its chemical potential, through which the surface tension σ pushes the flow.",
+      "doc": "A phase field's Cahn–Hilliard dynamics (phase_field.jl): the scalar φ tells two immiscible fluids apart, 1 in one and -1 in the other, and the equation keeps the interface between them sharp, ε wide, while φ diffuses with the mobility M down the gradient of its chemical potential, through which the surface tension σ pushes the flow. The fluids have the problem's density 1 and viscosity, or with `fluids`, a TwoFluids, densities and viscosities of their own.",
       "supertype": "Any",
       "fields": [
         {
@@ -201,12 +201,18 @@
           "name": "tension",
           "type": "Float64",
           "note": "σ"
+        },
+        {
+          "name": "fluids",
+          "type": "F<:Union{Nothing, TwoFluids}",
+          "note": "TwoFluids, or nothing"
         }
       ],
       "methods": [
         {
-          "signature": "CahnHilliard(; mobility, width, tension)",
+          "signature": "CahnHilliard(; mobility, width, tension, fluids)",
           "keywords": [
+            "fluids",
             "mobility",
             "tension",
             "width"
@@ -214,12 +220,7 @@
           "doc": ""
         },
         {
-          "signature": "CahnHilliard(mobility, width, tension)",
-          "keywords": [],
-          "doc": ""
-        },
-        {
-          "signature": "CahnHilliard(mobility::Float64, width::Float64, tension::Float64)",
+          "signature": "CahnHilliard(mobility::Float64, width::Float64, tension::Float64, fluids::F)",
           "keywords": [],
           "doc": ""
         }
@@ -1750,23 +1751,24 @@
     {
       "name": "PhaseField",
       "kind": "function",
-      "doc": "A phase field of mobility M, interface width ε and surface tension σ, with the sides bcs (Neumann() on every side by default), the initial value initial(x, y) (by default -1 everywhere) and, for a manufactured solution, a source s(x, y, t) and the exact solution exact(x, y, t).",
+      "doc": "A phase field of mobility M, interface width ε and surface tension σ, with the sides bcs (Neumann() on every side by default), the initial value initial(x, y) (by default -1 everywhere) and, for a manufactured solution, a source s(x, y, t) and the exact solution exact(x, y, t). With fluids = TwoFluids(; densities, viscosities) the fluids' densities and viscosities are their own (two_fluids.jl).",
       "supertype": "",
       "fields": [],
       "methods": [
         {
-          "signature": "PhaseField(; mobility, width, tension, bcs, initial, source, exact, diffusivity)",
+          "signature": "PhaseField(; mobility, width, tension, bcs, initial, source, exact, diffusivity, fluids)",
           "keywords": [
             "bcs",
             "diffusivity",
             "exact",
+            "fluids",
             "initial",
             "mobility",
             "source",
             "tension",
             "width"
           ],
-          "doc": "A phase field of mobility M, interface width ε and surface tension σ, with the sides bcs (Neumann() on every side by default), the initial value initial(x, y) (by default -1 everywhere) and, for a manufactured solution, a source s(x, y, t) and the exact solution exact(x, y, t)."
+          "doc": "A phase field of mobility M, interface width ε and surface tension σ, with the sides bcs (Neumann() on every side by default), the initial value initial(x, y) (by default -1 everywhere) and, for a manufactured solution, a source s(x, y, t) and the exact solution exact(x, y, t). With fluids = TwoFluids(; densities, viscosities) the fluids' densities and viscosities are their own (two_fluids.jl)."
         }
       ]
     },
@@ -1997,6 +1999,83 @@
             "periodic",
             "perturbation"
           ],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "RayleighTaylor",
+      "kind": "type",
+      "doc": "",
+      "supertype": "Problem",
+      "fields": [
+        {
+          "name": "ν",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "scalars",
+          "type": "S<:NamedTuple",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "RayleighTaylor(; atwood, reynolds, amplitude, tension, width, mobility)",
+          "keywords": [
+            "amplitude",
+            "atwood",
+            "mobility",
+            "reynolds",
+            "tension",
+            "width"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "RayleighTaylor(ν::Float64, scalars::S)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "RisingBubble",
+      "kind": "type",
+      "doc": "The rising bubble of Hysing et al. (2009), as the FEATFLOW benchmark sets it: in the box [0, 1] × [0, 2], no-slip at the bottom and the top and free-slip at the sides, a circular bubble of radius 0.25 centred at (0.5, 0.5) rises under the gravity g = 0.98 through a heavier fluid, both at rest at first. Case 1: densities 1000 and 100, viscosities 10 and 1, surface tension 24.5; case 2: 1000 and 1, 10 and 0.1, 1.96. The fluid around is φ = 1, the bubble φ = -1, the profile across the interface a flat one's, ε wide; the problem's viscosity is the outer fluid's μ/ρ.",
+      "supertype": "Problem",
+      "fields": [
+        {
+          "name": "g",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "ν",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "scalars",
+          "type": "S<:NamedTuple",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "RisingBubble(; case, width, mobility, gravity)",
+          "keywords": [
+            "case",
+            "gravity",
+            "mobility",
+            "width"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "RisingBubble(g::Float64, ν::Float64, scalars::S)",
+          "keywords": [],
           "doc": ""
         }
       ]
@@ -2266,7 +2345,7 @@
     {
       "name": "StaticDrop",
       "kind": "type",
-      "doc": "A circular drop at rest, of radius R and centred in the box [0, L] × [0, L]: φ = 1 inside, -1 outside, the profile across the interface that of a flat one. The walls are no-slip and at rest, or with periodic = true the box is periodic. The fluids' kinematic viscosity is ν; their density 1.",
+      "doc": "A circular drop at rest, of radius R and centred in the box [0, L] × [0, L]: φ = 1 inside, -1 outside, the profile across the interface that of a flat one. The walls are no-slip and at rest, or with periodic = true the box is periodic. The fluids' kinematic viscosity is ν; their density 1, or with fluids = TwoFluids(; densities, viscosities) the drop's (φ = 1) and the fluid around it's.",
       "supertype": "Problem",
       "fields": [
         {
@@ -2292,10 +2371,11 @@
       ],
       "methods": [
         {
-          "signature": "StaticDrop(; R, L, viscosity, tension, width, mobility, periodic)",
+          "signature": "StaticDrop(; R, L, viscosity, tension, width, mobility, periodic, fluids)",
           "keywords": [
             "L",
             "R",
+            "fluids",
             "mobility",
             "periodic",
             "tension",
@@ -2518,6 +2598,44 @@
         },
         {
           "signature": "TurbulentChannel(Re_τ::Float64, L::Float64, model::M)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "TwoFluids",
+      "kind": "type",
+      "doc": "Two fluids of different densities or viscosities, told apart by a phase field (phase_field.jl): the fluid where φ = 1 has the density ρ₁ and the dynamic viscosity μ₁, the one where φ = -1 has ρ₂ and μ₂, both relative to the reference density as the problem's viscosity is (density.jl).",
+      "supertype": "Any",
+      "fields": [
+        {
+          "name": "densities",
+          "type": "Tuple{Float64, Float64}",
+          "note": "(ρ₁, ρ₂)"
+        },
+        {
+          "name": "viscosities",
+          "type": "Tuple{Float64, Float64}",
+          "note": "(μ₁, μ₂)"
+        }
+      ],
+      "methods": [
+        {
+          "signature": "TwoFluids(; densities, viscosities)",
+          "keywords": [
+            "densities",
+            "viscosities"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "TwoFluids(densities, viscosities)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "TwoFluids(densities::Tuple{Float64, Float64}, viscosities::Tuple{Float64, Float64})",
           "keywords": [],
           "doc": ""
         }
@@ -2749,12 +2867,13 @@
       "fields": [],
       "methods": [
         {
-          "signature": "manufactured_phase_field(pb::Problem; mobility, width, tension, diffusivity, transient, c0, a, b)",
+          "signature": "manufactured_phase_field(pb::Problem; mobility, width, tension, diffusivity, transient, c0, a, b, fluids)",
           "keywords": [
             "a",
             "b",
             "c0",
             "diffusivity",
+            "fluids",
             "mobility",
             "tension",
             "transient",
