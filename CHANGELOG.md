@@ -36,9 +36,10 @@ release notes.
   `ChienKEpsilon`, `LaunderSharmaKEpsilon`, `TurbulenceModel`, `TurbulentChannel`,
   `TurbulentBackwardStep`, `manufactured_turbulence` and `wall_shear_stress`, those of its
   solid blocks, `SolidBlock`, `WithSolids` and `solids`, those of its k-ω models and
-  Spalart–Allmaras, `KOmega`, `KOmegaSST` and `SpalartAllmaras`, and those of its phase
+  Spalart–Allmaras, `KOmega`, `KOmegaSST` and `SpalartAllmaras`, those of its phase
   fields, `PhaseField`, `CahnHilliard`, `chemical_potential`, `manufactured_phase_field`,
-  `StaticDrop` and `CapillaryWave`: 89 names in all.
+  `StaticDrop` and `CapillaryWave`, and those of its two fluids, `TwoFluids`,
+  `RisingBubble` and `RayleighTaylor`: 92 names in all.
 - CI's Julia job installs juliacall and runs the run page's tests in Julia, which ran only
   locally.
 - The site starts without matplotlib, which the model equations page installs when a PDF
