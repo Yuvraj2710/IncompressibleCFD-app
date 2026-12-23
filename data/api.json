@@ -484,7 +484,7 @@
     {
       "name": "DifferentiallyHeatedCavity",
       "kind": "type",
-      "doc": "The box [0, 1] × [0, H] heated from the side: the west wall at θ = +1/2, the east one at −1/2, the south and north walls insulated, every wall no-slip and at rest. Its width is the unit of length, so Ra is based on the width. H = 1 is de Vahl Davis's (1983) square cavity, H = 8 the tall cavity of Christon, Gresho & Sutton (2002). It starts at rest at θ = 0, as they prescribe.",
+      "doc": "The box [0, 1] × [0, H] heated from the side: the west wall at θ = +1/2, the east one at −1/2, the south and north walls insulated, every wall no-slip and at rest. Its width is the unit of length, so Ra is based on the width. H = 1 is de Vahl Davis's (1983) square cavity, H = 8 the tall cavity of Christon, Gresho & Sutton (2002). It starts at rest at θ = 0, as they prescribe. With ends = :conducting the floor and ceiling conduct heat perfectly instead, at θ = 1/2 - x, linear between the side walls, as nearly as Betts & Bokhari's (2000) partially conducting ones are.",
       "supertype": "Problem",
       "fields": [
         {
@@ -510,11 +510,12 @@
       ],
       "methods": [
         {
-          "signature": "DifferentiallyHeatedCavity(; Ra, Pr, H)",
+          "signature": "DifferentiallyHeatedCavity(; Ra, Pr, H, ends)",
           "keywords": [
             "H",
             "Pr",
-            "Ra"
+            "Ra",
+            "ends"
           ],
           "doc": ""
         },
@@ -1883,7 +1884,7 @@
     {
       "name": "Scalar",
       "kind": "type",
-      "doc": "",
+      "doc": "In a turbulent flow (turbulence.jl) the scalar diffuses with κ + ν_t/σ_t, ν_t the model's eddy viscosity and σ_t the turbulent Prandtl number (a turbulent Schmidt number for a species): turbulent_prandtl, 0.9 by default, the usual value for heat in air.",
       "supertype": "Any",
       "fields": [
         {
@@ -1915,23 +1916,29 @@
           "name": "buoyancy",
           "type": "G<:Union{Nothing, Buoyancy}",
           "note": "Buoyancy, through which the scalar pushes the flow, or nothing"
+        },
+        {
+          "name": "turbulent_prandtl",
+          "type": "Float64",
+          "note": "σ_t"
         }
       ],
       "methods": [
         {
-          "signature": "Scalar(; diffusivity, bcs, source, initial, exact, buoyancy)",
+          "signature": "Scalar(; diffusivity, bcs, source, initial, exact, buoyancy, turbulent_prandtl)",
           "keywords": [
             "bcs",
             "buoyancy",
             "diffusivity",
             "exact",
             "initial",
-            "source"
+            "source",
+            "turbulent_prandtl"
           ],
           "doc": ""
         },
         {
-          "signature": "Scalar(diffusivity::Float64, bcs::B, source::S, initial::I, exact::E, buoyancy::G)",
+          "signature": "Scalar(diffusivity::Float64, bcs::B, source::S, initial::I, exact::E, buoyancy::G, turbulent_prandtl::Float64)",
           "keywords": [],
           "doc": ""
         }
@@ -2587,17 +2594,23 @@
           "doc": ""
         },
         {
-          "signature": "manufactured_turbulence(pb::Union{Nothing, Problem}, model::IncompressibleCFD.AbstractKEpsilon; k0, ε0)",
+          "signature": "manufactured_turbulence(pb::Union{Nothing, Problem}, model::IncompressibleCFD.AbstractKEpsilon; k0, ε0, buoyancy, diffusivity, turbulent_prandtl)",
           "keywords": [
+            "buoyancy",
+            "diffusivity",
             "k0",
+            "turbulent_prandtl",
             "ε0"
           ],
           "doc": ""
         },
         {
-          "signature": "manufactured_turbulence(pb::Union{Nothing, Problem}, model::Union{IncompressibleCFD.AbstractKOmega, SpalartAllmaras}; k0, ω0, ν̃0)",
+          "signature": "manufactured_turbulence(pb::Union{Nothing, Problem}, model::Union{IncompressibleCFD.AbstractKOmega, SpalartAllmaras}; k0, ω0, ν̃0, buoyancy, diffusivity, turbulent_prandtl)",
           "keywords": [
+            "buoyancy",
+            "diffusivity",
             "k0",
+            "turbulent_prandtl",
             "ν̃0",
             "ω0"
           ],
