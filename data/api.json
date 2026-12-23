@@ -5,14 +5,14 @@
     {
       "name": "AB2",
       "kind": "type",
-      "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient.",
+      "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nA phase field (phase_field.jl) adds the Cahn–Hilliard terms M∇²μ = N - (Mλ/ε²)∇²φ - Mλ∇⁴φ, N = (Mλ/ε²)∇²φ³, to its scalar's, and the capillary force μ∇φ to the velocity's explicit terms, from the fields at the (sub)step's start. RK3CN takes them as it takes a variable viscosity: N less D0∇²φ, D0 = 1.2 × 3(Mλ/ε²) max φ² at the substep's start, explicitly in a predictor–corrector, and the rest, D0∇² - (Mλ/ε²)∇² - Mλ∇⁴ with the diffusivity's κ∇², by Crank–Nicolson, one solve of I - h(a - Mλ/ε²)∇² + hMλ∇⁴ (solve_biharmonic!). Euler, AB2 and RK3 take N and κ∇²φ explicitly and the rest by backward Euler over each (sub)step: first order in time.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient.",
       "supertype": "TimeScheme",
       "fields": [],
       "methods": [
         {
           "signature": "AB2()",
           "keywords": [],
-          "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient."
+          "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nA phase field (phase_field.jl) adds the Cahn–Hilliard terms M∇²μ = N - (Mλ/ε²)∇²φ - Mλ∇⁴φ, N = (Mλ/ε²)∇²φ³, to its scalar's, and the capillary force μ∇φ to the velocity's explicit terms, from the fields at the (sub)step's start. RK3CN takes them as it takes a variable viscosity: N less D0∇²φ, D0 = 1.2 × 3(Mλ/ε²) max φ² at the substep's start, explicitly in a predictor–corrector, and the rest, D0∇² - (Mλ/ε²)∇² - Mλ∇⁴ with the diffusivity's κ∇², by Crank–Nicolson, one solve of I - h(a - Mλ/ε²)∇² + hMλ∇⁴ (solve_biharmonic!). Euler, AB2 and RK3 take N and κ∇²φ explicitly and the rest by backward Euler over each (sub)step: first order in time.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient."
         }
       ]
     },
@@ -176,6 +176,103 @@
         },
         {
           "signature": "Buoyancy(expansion::Float64, gravity::Tuple{Float64, Float64}, reference::Float64)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "CahnHilliard",
+      "kind": "type",
+      "doc": "A phase field's Cahn–Hilliard dynamics (phase_field.jl): the scalar φ tells two immiscible fluids apart, 1 in one and -1 in the other, and the equation keeps the interface between them sharp, ε wide, while φ diffuses with the mobility M down the gradient of its chemical potential, through which the surface tension σ pushes the flow.",
+      "supertype": "Any",
+      "fields": [
+        {
+          "name": "mobility",
+          "type": "Float64",
+          "note": "M"
+        },
+        {
+          "name": "width",
+          "type": "Float64",
+          "note": "ε"
+        },
+        {
+          "name": "tension",
+          "type": "Float64",
+          "note": "σ"
+        }
+      ],
+      "methods": [
+        {
+          "signature": "CahnHilliard(; mobility, width, tension)",
+          "keywords": [
+            "mobility",
+            "tension",
+            "width"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "CahnHilliard(mobility, width, tension)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "CahnHilliard(mobility::Float64, width::Float64, tension::Float64)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "CapillaryWave",
+      "kind": "type",
+      "doc": "A capillary wave: in the box [0, λ] × [0, 2H], periodic across x and between free-slip walls at y = 0 and 2H, the interface between the fluid below (φ = 1) and the fluid above (φ = -1) starts at rest as y = H + a₀ cos(kx), k = 2π/λ, the profile across it a flat one's (in the distance along y, which differs from the normal distance by a fraction (ka₀)²/2 at most). Both fluids' density is 1 and their kinematic viscosity ν. On an unbounded interface the wave's amplitude oscillates at ω₀ = √(σk³/2) when a₀ and ν are small (Prosperetti's solution in examples/capillary_wave/).",
+      "supertype": "Problem",
+      "fields": [
+        {
+          "name": "λ",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "H",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "a0",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "ν",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "scalars",
+          "type": "S<:NamedTuple",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "CapillaryWave(; λ, H, amplitude, viscosity, tension, width, mobility)",
+          "keywords": [
+            "H",
+            "amplitude",
+            "mobility",
+            "tension",
+            "viscosity",
+            "width",
+            "λ"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "CapillaryWave(λ::Float64, H::Float64, a0::Float64, ν::Float64, scalars::S)",
           "keywords": [],
           "doc": ""
         }
@@ -562,14 +659,14 @@
     {
       "name": "Euler",
       "kind": "type",
-      "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient.",
+      "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nA phase field (phase_field.jl) adds the Cahn–Hilliard terms M∇²μ = N - (Mλ/ε²)∇²φ - Mλ∇⁴φ, N = (Mλ/ε²)∇²φ³, to its scalar's, and the capillary force μ∇φ to the velocity's explicit terms, from the fields at the (sub)step's start. RK3CN takes them as it takes a variable viscosity: N less D0∇²φ, D0 = 1.2 × 3(Mλ/ε²) max φ² at the substep's start, explicitly in a predictor–corrector, and the rest, D0∇² - (Mλ/ε²)∇² - Mλ∇⁴ with the diffusivity's κ∇², by Crank–Nicolson, one solve of I - h(a - Mλ/ε²)∇² + hMλ∇⁴ (solve_biharmonic!). Euler, AB2 and RK3 take N and κ∇²φ explicitly and the rest by backward Euler over each (sub)step: first order in time.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient.",
       "supertype": "TimeScheme",
       "fields": [],
       "methods": [
         {
           "signature": "Euler()",
           "keywords": [],
-          "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient."
+          "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nA phase field (phase_field.jl) adds the Cahn–Hilliard terms M∇²μ = N - (Mλ/ε²)∇²φ - Mλ∇⁴φ, N = (Mλ/ε²)∇²φ³, to its scalar's, and the capillary force μ∇φ to the velocity's explicit terms, from the fields at the (sub)step's start. RK3CN takes them as it takes a variable viscosity: N less D0∇²φ, D0 = 1.2 × 3(Mλ/ε²) max φ² at the substep's start, explicitly in a predictor–corrector, and the rest, D0∇² - (Mλ/ε²)∇² - Mλ∇⁴ with the diffusivity's κ∇², by Crank–Nicolson, one solve of I - h(a - Mλ/ε²)∇² + hMλ∇⁴ (solve_biharmonic!). Euler, AB2 and RK3 take N and κ∇²φ explicitly and the rest by backward Euler over each (sub)step: first order in time.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient."
         }
       ]
     },
@@ -1651,6 +1748,29 @@
       ]
     },
     {
+      "name": "PhaseField",
+      "kind": "function",
+      "doc": "A phase field of mobility M, interface width ε and surface tension σ, with the sides bcs (Neumann() on every side by default), the initial value initial(x, y) (by default -1 everywhere) and, for a manufactured solution, a source s(x, y, t) and the exact solution exact(x, y, t).",
+      "supertype": "",
+      "fields": [],
+      "methods": [
+        {
+          "signature": "PhaseField(; mobility, width, tension, bcs, initial, source, exact, diffusivity)",
+          "keywords": [
+            "bcs",
+            "diffusivity",
+            "exact",
+            "initial",
+            "mobility",
+            "source",
+            "tension",
+            "width"
+          ],
+          "doc": "A phase field of mobility M, interface width ε and surface tension σ, with the sides bcs (Neumann() on every side by default), the initial value initial(x, y) (by default -1 everywhere) and, for a manufactured solution, a source s(x, y, t) and the exact solution exact(x, y, t)."
+        }
+      ]
+    },
+    {
       "name": "PoiseuilleFlow",
       "kind": "type",
       "doc": "Plane Poiseuille flow in the channel [0, L] x [0, H] between walls at rest at y = 0 and y = H: u = 4U (y/H)(1 - y/H),  v = 0,  p = G (L - x),  G = 8νU/H², U being the centreline velocity. With periodic = true the channel is periodic along x and a body force G along x stands in for the pressure gradient (p = 0); otherwise the parabola flows in through the west side and out through the east one, an outflow (where p = 0). Steady, and started from itself. Re = |U| H / ν.",
@@ -1884,7 +2004,7 @@
     {
       "name": "Scalar",
       "kind": "type",
-      "doc": "In a turbulent flow (turbulence.jl) the scalar diffuses with κ + ν_t/σ_t, ν_t the model's eddy viscosity and σ_t the turbulent Prandtl number (a turbulent Schmidt number for a species): turbulent_prandtl, 0.9 by default, the usual value for heat in air.",
+      "doc": "In a turbulent flow (turbulence.jl) the scalar diffuses with κ + ν_t/σ_t, ν_t the model's eddy viscosity and σ_t the turbulent Prandtl number (a turbulent Schmidt number for a species): turbulent_prandtl, 0.9 by default, the usual value for heat in air. A phase field obeys the Cahn–Hilliard equation, its diffusivity, zero as a rule, adding to it.",
       "supertype": "Any",
       "fields": [
         {
@@ -1921,14 +2041,20 @@
           "name": "turbulent_prandtl",
           "type": "Float64",
           "note": "σ_t"
+        },
+        {
+          "name": "cahn_hilliard",
+          "type": "H<:Union{Nothing, CahnHilliard}",
+          "note": "CahnHilliard for a phase field, or nothing"
         }
       ],
       "methods": [
         {
-          "signature": "Scalar(; diffusivity, bcs, source, initial, exact, buoyancy, turbulent_prandtl)",
+          "signature": "Scalar(; diffusivity, bcs, source, initial, exact, buoyancy, turbulent_prandtl, cahn_hilliard)",
           "keywords": [
             "bcs",
             "buoyancy",
+            "cahn_hilliard",
             "diffusivity",
             "exact",
             "initial",
@@ -1938,7 +2064,7 @@
           "doc": ""
         },
         {
-          "signature": "Scalar(diffusivity::Float64, bcs::B, source::S, initial::I, exact::E, buoyancy::G, turbulent_prandtl::Float64)",
+          "signature": "Scalar(diffusivity::Float64, bcs::B, source::S, initial::I, exact::E, buoyancy::G, turbulent_prandtl::Float64, cahn_hilliard::H)",
           "keywords": [],
           "doc": ""
         }
@@ -2133,6 +2259,49 @@
         {
           "signature": "SpalartAllmaras(cb1::Float64, σ::Float64, cb2::Float64, κ::Float64, cw1::Float64, cw2::Float64, cw3::Float64, cv1::Float64, ct3::Float64, ct4::Float64, c2::Float64, c3::Float64, scheme::S, bcs::B, initial::I, sources::Q, exact::X)",
           "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "StaticDrop",
+      "kind": "type",
+      "doc": "A circular drop at rest, of radius R and centred in the box [0, L] × [0, L]: φ = 1 inside, -1 outside, the profile across the interface that of a flat one. The walls are no-slip and at rest, or with periodic = true the box is periodic. The fluids' kinematic viscosity is ν; their density 1.",
+      "supertype": "Problem",
+      "fields": [
+        {
+          "name": "R",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "L",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "ν",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "scalars",
+          "type": "S<:NamedTuple",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "StaticDrop(; R, L, viscosity, tension, width, mobility, periodic)",
+          "keywords": [
+            "L",
+            "R",
+            "mobility",
+            "periodic",
+            "tension",
+            "viscosity",
+            "width"
+          ],
           "doc": ""
         }
       ]
@@ -2524,6 +2693,20 @@
       ]
     },
     {
+      "name": "chemical_potential",
+      "kind": "function",
+      "doc": "The chemical potential of the phase field `name` at the cells (without ghosts), from the state's φ, whose ghosts must be up to date, as simulate leaves them.",
+      "supertype": "",
+      "fields": [],
+      "methods": [
+        {
+          "signature": "chemical_potential(st::Fields, pb::Problem, name::Symbol)",
+          "keywords": [],
+          "doc": "The chemical potential of the phase field `name` at the cells (without ghosts), from the state's φ, whose ghosts must be up to date, as simulate leaves them."
+        }
+      ]
+    },
+    {
       "name": "manufactured_buoyancy",
       "kind": "function",
       "doc": "",
@@ -2553,6 +2736,29 @@
             "a",
             "density",
             "transient"
+          ],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "manufactured_phase_field",
+      "kind": "function",
+      "doc": "",
+      "supertype": "",
+      "fields": [],
+      "methods": [
+        {
+          "signature": "manufactured_phase_field(pb::Problem; mobility, width, tension, diffusivity, transient, c0, a, b)",
+          "keywords": [
+            "a",
+            "b",
+            "c0",
+            "diffusivity",
+            "mobility",
+            "tension",
+            "transient",
+            "width"
           ],
           "doc": ""
         }
@@ -2730,6 +2936,11 @@
         },
         {
           "signature": "solids(m::IncompressibleCFD.DensityManufactured)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "solids(m::IncompressibleCFD.PhaseFieldManufactured)",
           "keywords": [],
           "doc": ""
         },

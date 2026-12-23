@@ -30,8 +30,10 @@ release notes.
 - The API reference lists the names the package's k-ε models add, `KEpsilon`,
   `ChienKEpsilon`, `LaunderSharmaKEpsilon`, `TurbulenceModel`, `TurbulentChannel`,
   `TurbulentBackwardStep`, `manufactured_turbulence` and `wall_shear_stress`, those of its
-  solid blocks, `SolidBlock`, `WithSolids` and `solids`, and those of its k-ω models and
-  Spalart–Allmaras, `KOmega`, `KOmegaSST` and `SpalartAllmaras`: 83 names in all.
+  solid blocks, `SolidBlock`, `WithSolids` and `solids`, those of its k-ω models and
+  Spalart–Allmaras, `KOmega`, `KOmegaSST` and `SpalartAllmaras`, and those of its phase
+  fields, `PhaseField`, `CahnHilliard`, `chemical_potential`, `manufactured_phase_field`,
+  `StaticDrop` and `CapillaryWave`: 89 names in all.
 - CI's Julia job installs juliacall and runs the run page's tests in Julia, which ran only
   locally.
 
