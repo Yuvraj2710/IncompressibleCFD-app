@@ -1,18 +1,18 @@
 {
   "package": "IncompressibleCFD",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "names": [
     {
       "name": "AB2",
       "kind": "type",
-      "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nA phase field (phase_field.jl) adds the Cahn–Hilliard terms M∇²μ = N - (Mλ/ε²)∇²φ - Mλ∇⁴φ, N = (Mλ/ε²)∇²φ³, to its scalar's, and the capillary force μ∇φ to the velocity's explicit terms, from the fields at the (sub)step's start. RK3CN takes them as it takes a variable viscosity: N less D0∇²φ, D0 = 1.2 × 3(Mλ/ε²) max φ² at the substep's start, explicitly in a predictor–corrector, and the rest, D0∇² - (Mλ/ε²)∇² - Mλ∇⁴ with the diffusivity's κ∇², by Crank–Nicolson, one solve of I - h(a - Mλ/ε²)∇² + hMλ∇⁴ (solve_biharmonic!). Euler, AB2 and RK3 take N and κ∇²φ explicitly and the rest by backward Euler over each (sub)step: first order in time.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient.",
+      "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nA phase field (phase_field.jl) adds the Cahn–Hilliard terms M∇²μ = N - (Mλ/ε²)∇²φ - Mλ∇⁴φ, N = (Mλ/ε²)∇²φ³, to its scalar's, and the capillary force μ∇φ to the velocity's explicit terms, from the fields at the (sub)step's start. RK3CN takes them as it takes a variable viscosity: N less D0∇²φ, D0 = 1.2 × 3(Mλ/ε²) max φ² at the substep's start, explicitly in a predictor–corrector, and the rest, D0∇² - (Mλ/ε²)∇² - Mλ∇⁴ with the diffusivity's κ∇², by Crank–Nicolson, one solve of I - h(a - Mλ/ε²)∇² + hMλ∇⁴ (solve_biharmonic!). Euler, AB2 and RK3 take N and κ∇²φ explicitly and the rest by backward Euler over each (sub)step: first order in time.\n\nA volume fraction (volume_of_fluid.jl) is advected by its own scheme, half a step at each step's start with the velocity there and the other half at its end with the new velocity (advect_interface!); the scalars' terms leave it alone, so in between, over every substep, it holds its value halfway through the step, from which the density, the viscosity and the surface tension σκ∇c come, the last joining the capillary force.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient. With a volume fraction every projection is settled, and none extrapolated: across its sharp interface the split's error grew, the second rising bubble (densities 1000 and 1) rising at 0.34 rather than 0.25 (mac/volume_of_fluid.jl).",
       "supertype": "TimeScheme",
       "fields": [],
       "methods": [
         {
           "signature": "AB2()",
           "keywords": [],
-          "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nA phase field (phase_field.jl) adds the Cahn–Hilliard terms M∇²μ = N - (Mλ/ε²)∇²φ - Mλ∇⁴φ, N = (Mλ/ε²)∇²φ³, to its scalar's, and the capillary force μ∇φ to the velocity's explicit terms, from the fields at the (sub)step's start. RK3CN takes them as it takes a variable viscosity: N less D0∇²φ, D0 = 1.2 × 3(Mλ/ε²) max φ² at the substep's start, explicitly in a predictor–corrector, and the rest, D0∇² - (Mλ/ε²)∇² - Mλ∇⁴ with the diffusivity's κ∇², by Crank–Nicolson, one solve of I - h(a - Mλ/ε²)∇² + hMλ∇⁴ (solve_biharmonic!). Euler, AB2 and RK3 take N and κ∇²φ explicitly and the rest by backward Euler over each (sub)step: first order in time.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient."
+          "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nA phase field (phase_field.jl) adds the Cahn–Hilliard terms M∇²μ = N - (Mλ/ε²)∇²φ - Mλ∇⁴φ, N = (Mλ/ε²)∇²φ³, to its scalar's, and the capillary force μ∇φ to the velocity's explicit terms, from the fields at the (sub)step's start. RK3CN takes them as it takes a variable viscosity: N less D0∇²φ, D0 = 1.2 × 3(Mλ/ε²) max φ² at the substep's start, explicitly in a predictor–corrector, and the rest, D0∇² - (Mλ/ε²)∇² - Mλ∇⁴ with the diffusivity's κ∇², by Crank–Nicolson, one solve of I - h(a - Mλ/ε²)∇² + hMλ∇⁴ (solve_biharmonic!). Euler, AB2 and RK3 take N and κ∇²φ explicitly and the rest by backward Euler over each (sub)step: first order in time.\n\nA volume fraction (volume_of_fluid.jl) is advected by its own scheme, half a step at each step's start with the velocity there and the other half at its end with the new velocity (advect_interface!); the scalars' terms leave it alone, so in between, over every substep, it holds its value halfway through the step, from which the density, the viscosity and the surface tension σκ∇c come, the last joining the capillary force.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient. With a volume fraction every projection is settled, and none extrapolated: across its sharp interface the split's error grew, the second rising bubble (densities 1000 and 1) rising at 0.34 rather than 0.25 (mac/volume_of_fluid.jl)."
         }
       ]
     },
@@ -448,6 +448,26 @@
       ]
     },
     {
+      "name": "ConservativeLevelSet",
+      "kind": "function",
+      "doc": "A conservative level set: fluid 1 fills the region where shape(x, y) > 0 at first, shape being the signed distance from the interface, or close to it there (Disk is). The surface tension is σ (zero by default) and, with `fluids`, the fluids have their own densities and viscosities. The sides bcs are Neumann() (by default), which the interface meets at right angles, or Periodic where the flow is. The profile's ε is `width` cells (1 by default: with 0.5 the currents around a drop at rest do not settle, examples/static_drop).",
+      "supertype": "",
+      "fields": [],
+      "methods": [
+        {
+          "signature": "ConservativeLevelSet(; shape, tension, fluids, bcs, width)",
+          "keywords": [
+            "bcs",
+            "fluids",
+            "shape",
+            "tension",
+            "width"
+          ],
+          "doc": "A conservative level set: fluid 1 fills the region where shape(x, y) > 0 at first, shape being the signed distance from the interface, or close to it there (Disk is). The surface tension is σ (zero by default) and, with `fluids`, the fluids have their own densities and viscosities. The sides bcs are Neumann() (by default), which the interface meets at right angles, or Periodic where the flow is. The profile's ε is `width` cells (1 by default: with 0.5 the currents around a drop at rest do not settle, examples/static_drop)."
+        }
+      ]
+    },
+    {
       "name": "ConvectionScheme",
       "kind": "abstract type",
       "doc": "",
@@ -512,6 +532,80 @@
       ]
     },
     {
+      "name": "Cylinder",
+      "kind": "type",
+      "doc": "A circular cylinder (a disk in the plane) of the given centre and radius, its surface turning counterclockwise at the angular velocity `rotation` about its centre (0 by default: at rest).",
+      "supertype": "ImmersedBody",
+      "fields": [
+        {
+          "name": "center",
+          "type": "Tuple{Float64, Float64}",
+          "note": ""
+        },
+        {
+          "name": "radius",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "rotation",
+          "type": "Float64",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "Cylinder(center, radius; rotation)",
+          "keywords": [
+            "rotation"
+          ],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "CylinderInChannel",
+      "kind": "type",
+      "doc": "Schäfer & Turek's (1996) flow around a cylinder in a channel, as FEATFLOW's benchmark pages set it up: the channel [0, 2.2] × [0, 0.41] between walls at rest, a cylinder of diameter D = 0.1 at (0.2, 0.2), a little below the centreline, and a fluid of kinematic viscosity 10⁻³ (density 1) entering through x = 0 with the parabola u = 4U y(0.41 - y)/0.41², v = 0, and leaving through an outflow at x = 2.2. Re = ŪD/ν, Ū = 2U/3 being the mean inflow velocity. Case 1 (their 2D-1): U = 0.3, Re = 20, a steady flow. Case 2 (2D-2): U = 1.5, Re = 100, vortices shed periodically. Case 3 (2D-3): U = 1.5 sin(πt/8) over 0 ≤ t ≤ 8, Re rising to 100 at t = 4 and back to 0. The flow starts at rest.",
+      "supertype": "Problem",
+      "fields": [
+        {
+          "name": "case",
+          "type": "Int64",
+          "note": ""
+        },
+        {
+          "name": "U",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "bodies",
+          "type": "Tuple{Cylinder}",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "CylinderInChannel(; case)",
+          "keywords": [
+            "case"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "CylinderInChannel(case, U, bodies)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "CylinderInChannel(case::Int64, U::Float64, bodies::Tuple{Cylinder})",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
       "name": "DGSEM",
       "kind": "type",
       "doc": "Nodal discontinuous Galerkin spectral element method (DGSEM) on a uniform Kx x Ky mesh of the problem's domain [0, Lx] x [0, Ly] (domain(pb)), the elements Lx/Kx by Ly/Ky, the velocity of degree p at LGL nodes and the pressure of degree p - 1 at Gauss nodes (line.jl): types, mesh, state, and the problem-data side of the Discretization interface (interface.jl). The 1D operators are in line.jl, the 2D ones in operators.jl, and the transported scalars' in scalars.jl.",
@@ -566,6 +660,55 @@
         },
         {
           "signature": "DGSEM(Kx::Int64, Ky::Int64, p::Int64, ξ::Vector{Float64}, w::Vector{Float64}, D::Matrix{Float64})",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "DamBreak",
+      "kind": "type",
+      "doc": "The collapse of a water column (Martin & Moyce 1952, the plane case with n² = 2): in the tank [0, L] × [0, H], no-slip all round, a column of water of width a and height 2a stands against the west wall in air, both at rest at first, and falls under gravity. Lengths are in units of a and times in units of √(a/g), so g = 1: Martin & Moyce's front Z = z/a is then x at the front, against T = n t √(g/a) = √2 t, and the column's residual height H = η/(2a) against τ = t. The water (c = 1) and the air have the densities and viscosities ρ and μ and the surface tension σ (SI units, by default water's and air's at 20 °C), in a column a metres wide (by default 2¼ inches), under the gravity g; the problem's are those over ρ_water and the units, its viscosity water's μ/ρ. With level_set = true the water is the conservative level set ψ = 1 (level_set.jl) rather than the volume fraction c = 1.",
+      "supertype": "Problem",
+      "fields": [
+        {
+          "name": "L",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "H",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "ν",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "scalars",
+          "type": "S<:NamedTuple",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "DamBreak(; length, height, a, g, ρ, μ, σ, level_set)",
+          "keywords": [
+            "a",
+            "g",
+            "height",
+            "length",
+            "level_set",
+            "μ",
+            "ρ",
+            "σ"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "DamBreak(L::Float64, H::Float64, ν::Float64, scalars::S)",
           "keywords": [],
           "doc": ""
         }
@@ -660,14 +803,14 @@
     {
       "name": "Euler",
       "kind": "type",
-      "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nA phase field (phase_field.jl) adds the Cahn–Hilliard terms M∇²μ = N - (Mλ/ε²)∇²φ - Mλ∇⁴φ, N = (Mλ/ε²)∇²φ³, to its scalar's, and the capillary force μ∇φ to the velocity's explicit terms, from the fields at the (sub)step's start. RK3CN takes them as it takes a variable viscosity: N less D0∇²φ, D0 = 1.2 × 3(Mλ/ε²) max φ² at the substep's start, explicitly in a predictor–corrector, and the rest, D0∇² - (Mλ/ε²)∇² - Mλ∇⁴ with the diffusivity's κ∇², by Crank–Nicolson, one solve of I - h(a - Mλ/ε²)∇² + hMλ∇⁴ (solve_biharmonic!). Euler, AB2 and RK3 take N and κ∇²φ explicitly and the rest by backward Euler over each (sub)step: first order in time.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient.",
+      "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nA phase field (phase_field.jl) adds the Cahn–Hilliard terms M∇²μ = N - (Mλ/ε²)∇²φ - Mλ∇⁴φ, N = (Mλ/ε²)∇²φ³, to its scalar's, and the capillary force μ∇φ to the velocity's explicit terms, from the fields at the (sub)step's start. RK3CN takes them as it takes a variable viscosity: N less D0∇²φ, D0 = 1.2 × 3(Mλ/ε²) max φ² at the substep's start, explicitly in a predictor–corrector, and the rest, D0∇² - (Mλ/ε²)∇² - Mλ∇⁴ with the diffusivity's κ∇², by Crank–Nicolson, one solve of I - h(a - Mλ/ε²)∇² + hMλ∇⁴ (solve_biharmonic!). Euler, AB2 and RK3 take N and κ∇²φ explicitly and the rest by backward Euler over each (sub)step: first order in time.\n\nA volume fraction (volume_of_fluid.jl) is advected by its own scheme, half a step at each step's start with the velocity there and the other half at its end with the new velocity (advect_interface!); the scalars' terms leave it alone, so in between, over every substep, it holds its value halfway through the step, from which the density, the viscosity and the surface tension σκ∇c come, the last joining the capillary force.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient. With a volume fraction every projection is settled, and none extrapolated: across its sharp interface the split's error grew, the second rising bubble (densities 1000 and 1) rising at 0.34 rather than 0.25 (mac/volume_of_fluid.jl).",
       "supertype": "TimeScheme",
       "fields": [],
       "methods": [
         {
           "signature": "Euler()",
           "keywords": [],
-          "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nA phase field (phase_field.jl) adds the Cahn–Hilliard terms M∇²μ = N - (Mλ/ε²)∇²φ - Mλ∇⁴φ, N = (Mλ/ε²)∇²φ³, to its scalar's, and the capillary force μ∇φ to the velocity's explicit terms, from the fields at the (sub)step's start. RK3CN takes them as it takes a variable viscosity: N less D0∇²φ, D0 = 1.2 × 3(Mλ/ε²) max φ² at the substep's start, explicitly in a predictor–corrector, and the rest, D0∇² - (Mλ/ε²)∇² - Mλ∇⁴ with the diffusivity's κ∇², by Crank–Nicolson, one solve of I - h(a - Mλ/ε²)∇² + hMλ∇⁴ (solve_biharmonic!). Euler, AB2 and RK3 take N and κ∇²φ explicitly and the rest by backward Euler over each (sub)step: first order in time.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient."
+          "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nA phase field (phase_field.jl) adds the Cahn–Hilliard terms M∇²μ = N - (Mλ/ε²)∇²φ - Mλ∇⁴φ, N = (Mλ/ε²)∇²φ³, to its scalar's, and the capillary force μ∇φ to the velocity's explicit terms, from the fields at the (sub)step's start. RK3CN takes them as it takes a variable viscosity: N less D0∇²φ, D0 = 1.2 × 3(Mλ/ε²) max φ² at the substep's start, explicitly in a predictor–corrector, and the rest, D0∇² - (Mλ/ε²)∇² - Mλ∇⁴ with the diffusivity's κ∇², by Crank–Nicolson, one solve of I - h(a - Mλ/ε²)∇² + hMλ∇⁴ (solve_biharmonic!). Euler, AB2 and RK3 take N and κ∇²φ explicitly and the rest by backward Euler over each (sub)step: first order in time.\n\nA volume fraction (volume_of_fluid.jl) is advected by its own scheme, half a step at each step's start with the velocity there and the other half at its end with the new velocity (advect_interface!); the scalars' terms leave it alone, so in between, over every substep, it holds its value halfway through the step, from which the density, the viscosity and the surface tension σκ∇c come, the last joining the capillary force.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient. With a volume fraction every projection is settled, and none extrapolated: across its sharp interface the split's error grew, the second rising bubble (densities 1000 and 1) rising at 0.34 rather than 0.25 (mac/volume_of_fluid.jl)."
         }
       ]
     },
@@ -706,28 +849,38 @@
           "name": "T",
           "type": "T",
           "note": "a turbulence model's fields, each like a scalar's, or nothing"
+        },
+        {
+          "name": "B",
+          "type": "B",
+          "note": "the immersed bodies' BodyForces (mac/bodies.jl), or nothing"
         }
       ],
       "methods": [
         {
-          "signature": "Fields(U::Matrix{Float64}, V::Matrix{Float64}, P::Matrix{Float64}, C::S, grid::G, T::T)",
+          "signature": "Fields(U::Matrix{Float64}, V::Matrix{Float64}, P::Matrix{Float64}, C::S, grid::G, T::T, B::B)",
           "keywords": [],
           "doc": ""
         },
         {
           "signature": "Fields(g::Grid)",
           "keywords": [],
-          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. T holds a turbulence model's fields (turbulence_arrays, mac/turbulence.jl), or nothing."
+          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. T holds a turbulence model's fields (turbulence_arrays, mac/turbulence.jl), or nothing, and B the immersed bodies' forces."
         },
         {
           "signature": "Fields(g::Grid, sc::NamedTuple)",
           "keywords": [],
-          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. T holds a turbulence model's fields (turbulence_arrays, mac/turbulence.jl), or nothing."
+          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. T holds a turbulence model's fields (turbulence_arrays, mac/turbulence.jl), or nothing, and B the immersed bodies' forces."
         },
         {
           "signature": "Fields(g::Grid, sc::NamedTuple, T)",
           "keywords": [],
-          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. T holds a turbulence model's fields (turbulence_arrays, mac/turbulence.jl), or nothing."
+          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. T holds a turbulence model's fields (turbulence_arrays, mac/turbulence.jl), or nothing, and B the immersed bodies' forces."
+        },
+        {
+          "signature": "Fields(g::Grid, sc::NamedTuple, T, B)",
+          "keywords": [],
+          "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. T holds a turbulence model's fields (turbulence_arrays, mac/turbulence.jl), or nothing, and B the immersed bodies' forces."
         }
       ]
     },
@@ -844,6 +997,14 @@
           "doc": ""
         }
       ]
+    },
+    {
+      "name": "ImmersedBody",
+      "kind": "abstract type",
+      "doc": "Immersed bodies: solids of any shape that the grid's lines need not follow, such as the cylinder of Schäfer & Turek's channel. A problem lists them with bodies(pb), none by default; WithBodies(pb, bodies...) gives any problem bodies. A body is an ImmersedBody, which gives its signed distance (negative inside), the nearest point of its surface with the outward normal there, and its surface's velocity: a body at rest or turning about a fixed axis, whose surface the fluid sticks to. A discretization that supports them (MAC2, mac/bodies.jl) holds the flow at the surface by forces near it, which body_force reports.",
+      "supertype": "Any",
+      "fields": [],
+      "methods": []
     },
     {
       "name": "Inflow",
@@ -1325,6 +1486,38 @@
       ]
     },
     {
+      "name": "LevelSet",
+      "kind": "type",
+      "doc": "",
+      "supertype": "Any",
+      "fields": [
+        {
+          "name": "width",
+          "type": "Float64",
+          "note": "ε, in cells"
+        }
+      ],
+      "methods": [
+        {
+          "signature": "LevelSet(; width)",
+          "keywords": [
+            "width"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "LevelSet(width)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "LevelSet(width::Float64)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
       "name": "LidDrivenCavity",
       "kind": "type",
       "doc": "Lid-driven cavity [0, Lx] x [0, Ly], the unit square by default: the lid moves at ulid, ramped up smoothly over tramp if tramp > 0. Lengths are in units of the L in Re = |ulid| L / ν, so with Lx = 1 Re is based on the lid length (Ly is then the depth-to-width ratio).",
@@ -1692,6 +1885,20 @@
       ]
     },
     {
+      "name": "PLIC",
+      "kind": "type",
+      "doc": "How the flow carries a volume fraction: with a sharp interface, reconstructed in each cell that it crosses (PLIC, volume_of_fluid.jl), or as a conservative level set, the fraction smoothed across the interface over a width of `width` cells (LevelSet, level_set.jl).",
+      "supertype": "Any",
+      "fields": [],
+      "methods": [
+        {
+          "signature": "PLIC()",
+          "keywords": [],
+          "doc": "How the flow carries a volume fraction: with a sharp interface, reconstructed in each cell that it crosses (PLIC, volume_of_fluid.jl), or as a conservative level set, the fraction smoothed across the interface over a width of `width` cells (LevelSet, level_set.jl)."
+        }
+      ]
+    },
+    {
       "name": "Params",
       "kind": "type",
       "doc": "",
@@ -2043,7 +2250,7 @@
     {
       "name": "RisingBubble",
       "kind": "type",
-      "doc": "The rising bubble of Hysing et al. (2009), as the FEATFLOW benchmark sets it: in the box [0, 1] × [0, 2], no-slip at the bottom and the top and free-slip at the sides, a circular bubble of radius 0.25 centred at (0.5, 0.5) rises under the gravity g = 0.98 through a heavier fluid, both at rest at first. Case 1: densities 1000 and 100, viscosities 10 and 1, surface tension 24.5; case 2: 1000 and 1, 10 and 0.1, 1.96. The fluid around is φ = 1, the bubble φ = -1, the profile across the interface a flat one's, ε wide; the problem's viscosity is the outer fluid's μ/ρ.",
+      "doc": "The rising bubble of Hysing et al. (2009), as the FEATFLOW benchmark sets it: in the box [0, 1] × [0, 2], no-slip at the bottom and the top and free-slip at the sides, a circular bubble of radius 0.25 centred at (0.5, 0.5) rises under the gravity g = 0.98 through a heavier fluid, both at rest at first. Case 1: densities 1000 and 100, viscosities 10 and 1, surface tension 24.5; case 2: 1000 and 1, 10 and 0.1, 1.96. The fluid around is φ = 1, the bubble φ = -1, the profile across the interface a flat one's, ε wide; the problem's viscosity is the outer fluid's μ/ρ. With vof = true the fluids are told apart by the volume fraction c of the fluid around instead (volume_of_fluid.jl), and with level_set = true by its conservative level set ψ (level_set.jl); width and mobility then play no part.",
       "supertype": "Problem",
       "fields": [
         {
@@ -2064,11 +2271,13 @@
       ],
       "methods": [
         {
-          "signature": "RisingBubble(; case, width, mobility, gravity)",
+          "signature": "RisingBubble(; case, width, mobility, gravity, vof, level_set)",
           "keywords": [
             "case",
             "gravity",
+            "level_set",
             "mobility",
+            "vof",
             "width"
           ],
           "doc": ""
@@ -2083,7 +2292,7 @@
     {
       "name": "Scalar",
       "kind": "type",
-      "doc": "In a turbulent flow (turbulence.jl) the scalar diffuses with κ + ν_t/σ_t, ν_t the model's eddy viscosity and σ_t the turbulent Prandtl number (a turbulent Schmidt number for a species): turbulent_prandtl, 0.9 by default, the usual value for heat in air. A phase field obeys the Cahn–Hilliard equation, its diffusivity, zero as a rule, adding to it.",
+      "doc": "In a turbulent flow (turbulence.jl) the scalar diffuses with κ + ν_t/σ_t, ν_t the model's eddy viscosity and σ_t the turbulent Prandtl number (a turbulent Schmidt number for a species): turbulent_prandtl, 0.9 by default, the usual value for heat in air. A phase field obeys the Cahn–Hilliard equation, its diffusivity, zero as a rule, adding to it; a volume fraction, which does not diffuse, is carried by a scheme of its own.",
       "supertype": "Any",
       "fields": [
         {
@@ -2125,11 +2334,16 @@
           "name": "cahn_hilliard",
           "type": "H<:Union{Nothing, CahnHilliard}",
           "note": "CahnHilliard for a phase field, or nothing"
+        },
+        {
+          "name": "volume_tracking",
+          "type": "V<:Union{Nothing, VolumeTracking}",
+          "note": "VolumeTracking for a volume fraction, or nothing"
         }
       ],
       "methods": [
         {
-          "signature": "Scalar(; diffusivity, bcs, source, initial, exact, buoyancy, turbulent_prandtl, cahn_hilliard)",
+          "signature": "Scalar(; diffusivity, bcs, source, initial, exact, buoyancy, turbulent_prandtl, cahn_hilliard, volume_tracking)",
           "keywords": [
             "bcs",
             "buoyancy",
@@ -2138,12 +2352,13 @@
             "exact",
             "initial",
             "source",
-            "turbulent_prandtl"
+            "turbulent_prandtl",
+            "volume_tracking"
           ],
           "doc": ""
         },
         {
-          "signature": "Scalar(diffusivity::Float64, bcs::B, source::S, initial::I, exact::E, buoyancy::G, turbulent_prandtl::Float64, cahn_hilliard::H)",
+          "signature": "Scalar(diffusivity::Float64, bcs::B, source::S, initial::I, exact::E, buoyancy::G, turbulent_prandtl::Float64, cahn_hilliard::H, volume_tracking::V)",
           "keywords": [],
           "doc": ""
         }
@@ -2345,7 +2560,7 @@
     {
       "name": "StaticDrop",
       "kind": "type",
-      "doc": "A circular drop at rest, of radius R and centred in the box [0, L] × [0, L]: φ = 1 inside, -1 outside, the profile across the interface that of a flat one. The walls are no-slip and at rest, or with periodic = true the box is periodic. The fluids' kinematic viscosity is ν; their density 1, or with fluids = TwoFluids(; densities, viscosities) the drop's (φ = 1) and the fluid around it's.",
+      "doc": "A circular drop at rest, of radius R and centred in the box [0, L] × [0, L]: φ = 1 inside, -1 outside, the profile across the interface that of a flat one. The walls are no-slip and at rest, or with periodic = true the box is periodic. The fluids' kinematic viscosity is ν; their density 1, or with fluids = TwoFluids(; densities, viscosities) the drop's (φ = 1) and the fluid around it's. With vof = true the drop is the volume fraction c = 1 instead (volume_of_fluid.jl), and with level_set = true the conservative level set ψ = 1 (level_set.jl); width and mobility then play no part.",
       "supertype": "Problem",
       "fields": [
         {
@@ -2371,15 +2586,17 @@
       ],
       "methods": [
         {
-          "signature": "StaticDrop(; R, L, viscosity, tension, width, mobility, periodic, fluids)",
+          "signature": "StaticDrop(; R, L, viscosity, tension, width, mobility, periodic, fluids, vof, level_set)",
           "keywords": [
             "L",
             "R",
             "fluids",
+            "level_set",
             "mobility",
             "periodic",
             "tension",
             "viscosity",
+            "vof",
             "width"
           ],
           "doc": ""
@@ -2678,6 +2895,101 @@
       "methods": []
     },
     {
+      "name": "VolumeOfFluid",
+      "kind": "function",
+      "doc": "A volume fraction: fluid 1 fills the region where shape(x, y) > 0 at first. The surface tension is σ (zero by default) and, with `fluids`, the fluids have their own densities and viscosities, the density following the smoothed c unless smoothing = false. The sides bcs are Neumann() (by default), which the interface meets at right angles, or Periodic where the flow is.",
+      "supertype": "",
+      "fields": [],
+      "methods": [
+        {
+          "signature": "VolumeOfFluid(; shape, tension, fluids, bcs, smoothing)",
+          "keywords": [
+            "bcs",
+            "fluids",
+            "shape",
+            "smoothing",
+            "tension"
+          ],
+          "doc": "A volume fraction: fluid 1 fills the region where shape(x, y) > 0 at first. The surface tension is σ (zero by default) and, with `fluids`, the fluids have their own densities and viscosities, the density following the smoothed c unless smoothing = false. The sides bcs are Neumann() (by default), which the interface meets at right angles, or Periodic where the flow is."
+        }
+      ]
+    },
+    {
+      "name": "VolumeTracking",
+      "kind": "type",
+      "doc": "A volume fraction's dynamics (volume_of_fluid.jl): the scalar c, the fraction of each cell that fluid 1 fills, tells two immiscible fluids apart, and the flow carries it as `method` says, through which the surface tension σ pushes the flow. The fluids have the problem's density 1 and viscosity, or with `fluids`, a TwoFluids whose first fluid is fluid 1, their own; with smoothing, the default with PLIC, their density follows c smoothed over the cells around each cell.",
+      "supertype": "Any",
+      "fields": [
+        {
+          "name": "tension",
+          "type": "Float64",
+          "note": "σ"
+        },
+        {
+          "name": "fluids",
+          "type": "F<:Union{Nothing, TwoFluids}",
+          "note": "TwoFluids, or nothing"
+        },
+        {
+          "name": "smoothing",
+          "type": "Bool",
+          "note": "whether the fluids' density follows the smoothed c"
+        },
+        {
+          "name": "method",
+          "type": "M<:Union{PLIC, LevelSet}",
+          "note": "PLIC() or LevelSet"
+        }
+      ],
+      "methods": [
+        {
+          "signature": "VolumeTracking(; tension, fluids, method, smoothing)",
+          "keywords": [
+            "fluids",
+            "method",
+            "smoothing",
+            "tension"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "VolumeTracking(tension::Float64, fluids::F, smoothing::Bool, method::M)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "WithBodies",
+      "kind": "type",
+      "doc": "The problem pb with the bodies it has and those given.",
+      "supertype": "Problem",
+      "fields": [
+        {
+          "name": "pb",
+          "type": "P<:Problem",
+          "note": ""
+        },
+        {
+          "name": "bodies",
+          "type": "B<:Tuple",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "WithBodies(pb::P, bodies::B)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "WithBodies(pb::Problem, bs::ImmersedBody...)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
       "name": "WithDensity",
       "kind": "type",
       "doc": "The problem pb in a fluid whose density follows `model`.",
@@ -2783,6 +3095,117 @@
       ]
     },
     {
+      "name": "advect_fraction",
+      "kind": "function",
+      "doc": "Volume-fraction advection alone, for the tests of the scheme: fluid 1 fills {shape > 0} at first in the box [0, Lx] × [0, Ly] of Nx × Ny square cells, between walls through which nothing flows or, with periodic = true (and a velocity periodic too), across periodic sides, and moves with the velocity of the stream function ψ(x, y, t), u = ∂ψ/∂y and v = -∂ψ/∂x, at the faces from ψ's differences between the nodes, which makes it solenoidal to rounding error. Each of the `steps` steps of tend/steps advects c over half the step with the velocity at its start, x then y, and over the other half with the velocity at its end, y then x, as a coupled run does; with method = LevelSet, a conservative level set (mac/level_set.jl), shape being the signed distance. Returns the grid, the scalar sides, the method and the volume fractions at t = 0 and at tend, cell arrays with ghosts.",
+      "supertype": "",
+      "fields": [],
+      "methods": [
+        {
+          "signature": "advect_fraction(shape, ψ; domain, N, Nx, Ny, tend, steps, periodic, method)",
+          "keywords": [
+            "N",
+            "Nx",
+            "Ny",
+            "domain",
+            "method",
+            "periodic",
+            "steps",
+            "tend"
+          ],
+          "doc": "Volume-fraction advection alone, for the tests of the scheme: fluid 1 fills {shape > 0} at first in the box [0, Lx] × [0, Ly] of Nx × Ny square cells, between walls through which nothing flows or, with periodic = true (and a velocity periodic too), across periodic sides, and moves with the velocity of the stream function ψ(x, y, t), u = ∂ψ/∂y and v = -∂ψ/∂x, at the faces from ψ's differences between the nodes, which makes it solenoidal to rounding error. Each of the `steps` steps of tend/steps advects c over half the step with the velocity at its start, x then y, and over the other half with the velocity at its end, y then x, as a coupled run does; with method = LevelSet, a conservative level set (mac/level_set.jl), shape being the signed distance. Returns the grid, the scalar sides, the method and the volume fractions at t = 0 and at tend, cell arrays with ghosts."
+        }
+      ]
+    },
+    {
+      "name": "bodies",
+      "kind": "function",
+      "doc": "",
+      "supertype": "",
+      "fields": [],
+      "methods": [
+        {
+          "signature": "bodies(::Problem)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "bodies(m::IncompressibleCFD.BuoyantManufactured)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "bodies(m::IncompressibleCFD.DensityManufactured)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "bodies(m::IncompressibleCFD.PhaseFieldManufactured)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "bodies(m::IncompressibleCFD.TurbulentManufactured)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "bodies(m::IncompressibleCFD.ViscousManufactured)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "bodies(pb::CylinderInChannel)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "bodies(w::WithBodies)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "bodies(w::WithDensity)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "bodies(w::WithScalars)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "bodies(w::WithSolids)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "bodies(w::WithViscosity)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "body_force",
+      "kind": "function",
+      "doc": "The force of the fluid on the n-th body of the problem, (; x, y), per unit density: minus the forces its forcing points exert on the fluid, times their control volumes.",
+      "supertype": "",
+      "fields": [],
+      "methods": [
+        {
+          "signature": "body_force(st::Fields, pb::Problem)",
+          "keywords": [],
+          "doc": "The force of the fluid on the n-th body of the problem, (; x, y), per unit density: minus the forces its forcing points exert on the fluid, times their control volumes."
+        },
+        {
+          "signature": "body_force(st::Fields, pb::Problem, n::Integer)",
+          "keywords": [],
+          "doc": "The force of the fluid on the n-th body of the problem, (; x, y), per unit density: minus the forces its forcing points exert on the fluid, times their control volumes."
+        }
+      ]
+    },
+    {
       "name": "cell_centres",
       "kind": "function",
       "doc": "The centres of the Nx x Ny cells, and the Nx+1 x Ny+1 faces, along x and along y.",
@@ -2821,6 +3244,74 @@
           "signature": "chemical_potential(st::Fields, pb::Problem, name::Symbol)",
           "keywords": [],
           "doc": "The chemical potential of the phase field `name` at the cells (without ghosts), from the state's φ, whose ghosts must be up to date, as simulate leaves them."
+        }
+      ]
+    },
+    {
+      "name": "interface_curvature",
+      "kind": "function",
+      "doc": "The interface's curvature at the cells inside, NaN where it does not cross them, as above (a level set's in its band).",
+      "supertype": "",
+      "fields": [],
+      "methods": [
+        {
+          "signature": "interface_curvature(C::AbstractMatrix, g::Grid, bcs)",
+          "keywords": [],
+          "doc": "The interface's curvature at the cells inside, NaN where it does not cross them, as above (a level set's in its band)."
+        },
+        {
+          "signature": "interface_curvature(C::AbstractMatrix, g::Grid, bcs, ::PLIC)",
+          "keywords": [],
+          "doc": "The interface's curvature at the cells inside, NaN where it does not cross them, as above (a level set's in its band)."
+        },
+        {
+          "signature": "interface_curvature(C::AbstractMatrix, g::Grid, bcs, m::LevelSet)",
+          "keywords": [],
+          "doc": "The curvature at the cells inside, NaN outside the band, as above."
+        },
+        {
+          "signature": "interface_curvature(st::Fields, pb::Problem)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "interface_curvature(st::Fields, pb::Problem, name::Symbol)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "interface_segments",
+      "kind": "function",
+      "doc": "The segments of the interface of the volume fraction C (cell array with ghosts) on the grid g with the scalar sides bcs, one for each cell that it crosses, as ((x₁, y₁), (x₂, y₂)) in the domain's coordinates; a level set's 0.5-contour with method = LevelSet (mac/level_set.jl); or of the state's volume fraction `name`, by default the problem's.",
+      "supertype": "",
+      "fields": [],
+      "methods": [
+        {
+          "signature": "interface_segments(C::AbstractMatrix, g::Grid, bcs)",
+          "keywords": [],
+          "doc": "The segments of the interface of the volume fraction C (cell array with ghosts) on the grid g with the scalar sides bcs, one for each cell that it crosses, as ((x₁, y₁), (x₂, y₂)) in the domain's coordinates; a level set's 0.5-contour with method = LevelSet (mac/level_set.jl); or of the state's volume fraction `name`, by default the problem's."
+        },
+        {
+          "signature": "interface_segments(C::AbstractMatrix, g::Grid, bcs, ::PLIC)",
+          "keywords": [],
+          "doc": "The segments of the interface of the volume fraction C (cell array with ghosts) on the grid g with the scalar sides bcs, one for each cell that it crosses, as ((x₁, y₁), (x₂, y₂)) in the domain's coordinates; a level set's 0.5-contour with method = LevelSet (mac/level_set.jl); or of the state's volume fraction `name`, by default the problem's."
+        },
+        {
+          "signature": "interface_segments(C::AbstractMatrix, g::Grid, bcs, m::LevelSet)",
+          "keywords": [],
+          "doc": "The 0.5-contour of ψ (cell array with ghosts) by marching squares over the cell centres, the crossings interpolated linearly in d: its segments ((x₁, y₁), (x₂, y₂)) in the domain's coordinates, across periodic sides too."
+        },
+        {
+          "signature": "interface_segments(st::Fields, pb::Problem)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "interface_segments(st::Fields, pb::Problem, name::Symbol)",
+          "keywords": [],
+          "doc": ""
         }
       ]
     },
@@ -3080,6 +3571,11 @@
         },
         {
           "signature": "solids(pb::TurbulentBackwardStep)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "solids(w::WithBodies)",
           "keywords": [],
           "doc": ""
         },

@@ -45,8 +45,12 @@ release notes.
   solid blocks, `SolidBlock`, `WithSolids` and `solids`, those of its k-ω models and
   Spalart–Allmaras, `KOmega`, `KOmegaSST` and `SpalartAllmaras`, those of its phase
   fields, `PhaseField`, `CahnHilliard`, `chemical_potential`, `manufactured_phase_field`,
-  `StaticDrop` and `CapillaryWave`, and those of its two fluids, `TwoFluids`,
-  `RisingBubble` and `RayleighTaylor`: 92 names in all.
+  `StaticDrop` and `CapillaryWave`, those of its two fluids, `TwoFluids`, `RisingBubble`
+  and `RayleighTaylor`, those of its volumes of fluid and level sets, `VolumeOfFluid`,
+  `ConservativeLevelSet`, `VolumeTracking`, `PLIC`, `LevelSet`, `DamBreak`,
+  `advect_fraction`, `interface_segments` and `interface_curvature`, and those of its
+  immersed bodies, `ImmersedBody`, `Cylinder`, `WithBodies`, `CylinderInChannel`, `bodies`
+  and `body_force`: 107 names in all.
 - CI's Julia job installs juliacall and runs the run page's tests in Julia, which ran only
   locally.
 - The site starts without matplotlib, which the model equations page installs when a PDF
