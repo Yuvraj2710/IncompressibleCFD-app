@@ -55,6 +55,8 @@ release notes.
   locally.
 - The site starts without matplotlib, which the model equations page installs when a PDF
   is first asked for: a first visit fetches 8 MB less, a quarter of what it did.
+- The model equations page calls the DGSEM's polynomial degree q rather than k, the letter
+  of the turbulent kinetic energy.
 
 ### Fixed
 

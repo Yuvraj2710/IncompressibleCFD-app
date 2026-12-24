@@ -690,11 +690,11 @@ def test_the_discretization_comes_before_the_grid():
      {"N_x": "MAC2.Nx", "N_y": "MAC2.Ny", "x_i": "IncompressibleCFD.cell_faces"}),
     ("mac4", r"u_{i,j} \approx u(x_i, y_{j-1/2})",
      r"\Vert \mathbf{u}_h - \mathbf{u} \Vert = O(h^4)", {"N": ""}),
-    ("dgsem", r"\mathbf{u}_h \vert_{\Omega_e} \in Q_k(\Omega_e)^2, \quad "
-              r"p_h \vert_{\Omega_e} \in Q_{k-1}(\Omega_e)",
-     r"\Vert \mathbf{u}_h - \mathbf{u} \Vert = O(h^{k+1}), \quad "
-     r"\Vert p_h - p \Vert \approx O(h^k)",
-     {"K_x": "DGSEM.Kx", "K_y": "DGSEM.Ky", "k": "DGSEM.p"}),
+    ("dgsem", r"\mathbf{u}_h \vert_{\Omega_e} \in Q_q(\Omega_e)^2, \quad "
+              r"p_h \vert_{\Omega_e} \in Q_{q-1}(\Omega_e)",
+     r"\Vert \mathbf{u}_h - \mathbf{u} \Vert = O(h^{q+1}), \quad "
+     r"\Vert p_h - p \Vert \approx O(h^q)",
+     {"K_x": "DGSEM.Kx", "K_y": "DGSEM.Ky", "q": "DGSEM.p"}),
 ])
 def test_each_discretization_sets_out_its_unknowns_and_order(name, unknowns, order, references):
     found = section(me.Options(discretization=name), "Discretization")

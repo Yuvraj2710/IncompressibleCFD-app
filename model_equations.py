@@ -1024,22 +1024,22 @@ def _discretization(o: Options) -> Section:
         return Section(
             "Discretization",
             "`DGSEM(Kx, Ky, p)` covers the rectangle with $K_x \\times K_y$ elements: in each, "
-            "the velocity is a polynomial of degree $k$ in each direction, held at the "
+            "the velocity is a polynomial of degree $q$ in each direction, held at the "
             "Legendre–Gauss–Lobatto nodes, and the pressure one degree lower, at Gauss nodes. "
             "Convection is skew-symmetric with a local Lax–Friedrichs flux, the viscous term "
             "takes interior penalties, every boundary condition is imposed weakly, and the "
             "projection leaves the velocity divergence-free to rounding. Fast "
             "diagonalization inverts the pressure and viscous systems." + beyond,
-            (r"\mathbf{u}_h \vert_{\Omega_e} \in Q_k(\Omega_e)^2, \quad "
-             r"p_h \vert_{\Omega_e} \in Q_{k-1}(\Omega_e)",
-             r"\Vert \mathbf{u}_h - \mathbf{u} \Vert = O(h^{k+1}), \quad "
-             r"\Vert p_h - p \Vert \approx O(h^k)"),
+            (r"\mathbf{u}_h \vert_{\Omega_e} \in Q_q(\Omega_e)^2, \quad "
+             r"p_h \vert_{\Omega_e} \in Q_{q-1}(\Omega_e)",
+             r"\Vert \mathbf{u}_h - \mathbf{u} \Vert = O(h^{q+1}), \quad "
+             r"\Vert p_h - p \Vert \approx O(h^q)"),
             (Symbol(r"\mathbf{u}_h, p_h", "discrete velocity and pressure"),
              Symbol(r"\Omega_e", "an element"),
              Symbol("K_x", "number of elements along $x$", "DGSEM.Kx"),
              Symbol("K_y", "number of elements along $y$", "DGSEM.Ky"),
-             Symbol("k", "degree of the velocity's polynomials", "DGSEM.p"),
-             Symbol(r"Q_k(\Omega_e)", "polynomials of degree $k$ in each direction on "
+             Symbol("q", "degree of the velocity's polynomials", "DGSEM.p"),
+             Symbol(r"Q_q(\Omega_e)", "polynomials of degree $q$ in each direction on "
                     "$\\Omega_e$"),
              SYMBOL_H),
             "The DGSEM takes every side and scalars with their buoyancy, on any rectangle; "
