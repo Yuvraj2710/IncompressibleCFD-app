@@ -33,15 +33,17 @@ def setups():
     one scalar at most. A viscosity or density model changes only the mass and momentum
     balance (test_a_model_of_the_fluid_changes_only_the_momentum_balance), and stretched
     cells only add the grid (test_stretched_cells_only_add_the_grid), so the tests check
-    them on model_setups(), a second scalar on second_scalar_setups(), and the package's
-    problems on problem_setups()."""
+    them on model_setups(), a second scalar on second_scalar_setups(), a turbulence model on
+    turbulence_setups(), and the package's problems on problem_setups()."""
     return tuple(me.all_options(problem="cavity", viscosity="constant", density="constant",
                                 second_scalar=False,
                                 discretization="mac2", convection="central", time_scheme="rk3cn",
                                 x_spacing="uniform", y_spacing="uniform"))
 
 
-MODELS = [name for name in me.VISCOSITIES if name != "constant"]
+#: The models of a viscosity that varies with space and time or the strain rate, which
+#: change only the momentum balance: the turbulence models add equations of their own.
+MODELS = [name for name in me.VISCOSITIES if name not in ("constant", *me.TURBULENCE_MODELS)]
 DENSITY_MODELS = [name for name in me.DENSITIES if name != "constant"]
 
 
@@ -56,7 +58,7 @@ def model_setups():
                                me.Options(scalar=True, buoyancy=True, source=True))]
     dense = [replace(me.Options(scalar=True, north="no_slip"), viscosity=viscosity,
                      density=density) for density in DENSITY_MODELS
-             for viscosity in me.VISCOSITIES]
+             for viscosity in ("constant", *MODELS)]
     grids = [me.Options(x_spacing=x, y_spacing=y) for x in me.SPACINGS["x"]
              for y in me.SPACINGS["y"] if (x, y) != ("uniform", "uniform")]
     grids += [me.Options(east="periodic", west="periodic", x_spacing="east"),
@@ -104,6 +106,32 @@ def second_scalar_setups():
     return tuple(me.normalise(options) for options in found)
 
 
+#: Flows of each kind of side that a turbulence model closes: the cavity, with its lid
+#: ramped, a channel from an inflow to an outflow, a cavity with an inflow and no outflow, a
+#: layer over a moving wall under a free-slip one, and a box periodic both ways, which has
+#: no wall.
+TURBULENT_FLOWS = ({}, {"ramp": True}, {"east": "outflow", "north": "no_slip", "west": "inflow"},
+                   {"west": "inflow"},
+                   {"south": "moving", "east": "periodic", "north": "free_slip",
+                    "west": "periodic"},
+                   dict.fromkeys(me.SIDES, "periodic"))
+
+
+@lru_cache(maxsize=None)
+def turbulence_setups():
+    """The k-ε model in each of TURBULENT_FLOWS, with each time scheme, with a TVD limiter on
+    stretched cells, and beyond MAC4 and the DGSEM. julia/write_scripts.py takes them as
+    candidates."""
+    found = [me.Options(viscosity="k_epsilon", **flow) for flow in TURBULENT_FLOWS]
+    found += [me.Options(viscosity="k_epsilon", time_scheme=scheme, **flow)
+              for scheme in me.TIME_SCHEMES for flow in TURBULENT_FLOWS[:3]]
+    found += [me.Options(viscosity="k_epsilon", convection="van_leer", x_spacing="both",
+                         y_spacing="south")]
+    found += [me.Options(viscosity="k_epsilon", discretization=name)
+              for name in ("mac4", "dgsem")]
+    return tuple(dict.fromkeys(me.normalise(options) for options in found))
+
+
 #: Each of the package's problems, in each of its variants.
 PROBLEM_VARIANTS = ({"problem": "step"}, {"problem": "step", "inlet": True},
                     {"problem": "heated_cavity"}, {"problem": "rayleigh_benard"},
@@ -125,9 +153,9 @@ def problem_setups():
 def covering():
     """Every flow setup without a scalar and, with one, its sides all Dirichlet with a
     source and an initial value, all Neumann with buoyancy, mixed, and all Dirichlet with a
-    source and buoyancy, and those of model_setups(), second_scalar_setups() and
-    problem_setups(): every equation, text and symbol of the setups, in a twentieth of them
-    (test_the_covering_setups_have_every_part)."""
+    source and buoyancy, and those of model_setups(), second_scalar_setups(),
+    turbulence_setups() and problem_setups(): every equation, text and symbol of the setups,
+    in a twentieth of them (test_the_covering_setups_have_every_part)."""
     found = {}
     for options in setups():
         if not options.scalar:
@@ -137,7 +165,8 @@ def covering():
                            {f"scalar_{side}": "neumann" for side in me.SIDES} | {"buoyancy": True},
                            mixed, {"source": True, "buoyancy": True}):
                 found[me.normalise(replace(options, scalar=True, **scalar))] = None
-    return tuple(found) + model_setups() + second_scalar_setups() + problem_setups()
+    return (tuple(found) + model_setups() + second_scalar_setups() + turbulence_setups()
+            + problem_setups())
 
 
 def cavities():
@@ -149,7 +178,8 @@ def cavities():
 def sections_by_problem():
     """The distinct sections of the setups of each problem."""
     found: dict = {}
-    for options in setups() + model_setups() + second_scalar_setups() + problem_setups():
+    for options in (setups() + model_setups() + second_scalar_setups() + turbulence_setups()
+                    + problem_setups()):
         found.setdefault(options.problem, {}).update(dict.fromkeys(me.sections(options)))
     return {problem: tuple(sections) for problem, sections in found.items()}
 
@@ -210,14 +240,17 @@ def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
         return 8 * 2 ** not_periodic
     with_scalar = (30 * 25 * scalars(4) + 30 * scalars(2) + 25 * scalars(2) + scalars(0))
     assert len(setups()) == flows + with_scalar == 98574
-    # and each with any of the viscosities, and a density that is constant, prescribed, or,
-    # with a scalar that does not push the flow, a function of it
+    # and each with any of the viscosities but a turbulence model, and a density that is
+    # constant, prescribed, or, with a scalar that does not push the flow, a function of it;
+    # or, without a scalar, with a turbulence model, of constant density
     buoyant = sum(options.buoyancy for options in setups())
     densities = 2 * flows + 3 * (with_scalar - buoyant) + buoyant
     on_uniform_cells = me.all_options(problem="cavity", x_spacing="uniform", y_spacing="uniform",
                                       discretization="mac2", convection="central",
                                       time_scheme="rk3cn", second_scalar=False)
-    assert sum(1 for _ in on_uniform_cells) == len(me.VISCOSITIES) * densities
+    laminar = len(me.VISCOSITIES) - len(me.TURBULENCE_MODELS)
+    assert sum(1 for _ in on_uniform_cells) == (laminar * densities
+                                                + len(me.TURBULENCE_MODELS) * flows)
     # by each discretization
     # and on any of the five spacings along each direction, whatever the rest
     for options in model_setups():
@@ -603,6 +636,165 @@ def test_the_assumptions_follow_the_viscosity():
     assert any("regularized" in text for text in me.assumptions(me.Options(viscosity="bingham")))
     assert me.assumptions(me.Options(viscosity="carreau", scalar=True, buoyancy=True))[0] == \
         "The fluid is incompressible."
+
+
+# ── the turbulence model ─────────────────────────────────────────────────────
+
+KEPSILON = me.Options(viscosity="k_epsilon")
+
+
+def test_a_turbulence_model_closes_a_flow_without_a_scalar_of_constant_density():
+    assert set(me.choices("viscosity", me.Options())) == set(me.VISCOSITIES)
+    assert set(me.choices("viscosity", me.Options(scalar=True))) == (
+        set(me.VISCOSITIES) - set(me.TURBULENCE_MODELS))
+    assert me.choices("density", KEPSILON) == {"constant": "Constant"}
+    # A scalar picked with the model takes the viscosity back to a constant one
+    assert me.normalise(replace(KEPSILON, scalar=True)) == me.Options(scalar=True)
+    assert me.normalise(replace(KEPSILON, density="prescribed")) == KEPSILON
+    assert KEPSILON.turbulent and not me.Options(viscosity="bingham").turbulent
+    assert me.to_query(KEPSILON) == {"viscosity": "k_epsilon"}
+    assert me.from_config(me.to_config(KEPSILON)) == KEPSILON
+    # The viscosity comes after the scalars, on which its choices depend, as in the sidebar
+    names = list(me.OPTION_NAMES)
+    assert names.index("second_scalar_buoyancy") < names.index("viscosity") < names.index(
+        "density")
+
+
+def test_the_eddy_viscosity_joins_the_fluid_s_in_the_stress():
+    balance = section(KEPSILON, "Mass and momentum")
+    assert balance.equations[1].endswith(
+        r"= -\nabla p + \nabla \cdot [2 (\nu + \nu_t)\, \mathbf{S}(\mathbf{u})]")
+    assert balance.equations[2:] == (
+        r"\mathbf{S}(\mathbf{u}) = \frac{1}{2} (\nabla \mathbf{u} + \nabla \mathbf{u}^{\mathrm{T}})",
+        r"\nu = \frac{|U_{\mathrm{lid}}|}{\mathrm{Re}}")
+    found = {symbol.tex: symbol.julia for symbol in balance.symbols}
+    # Re still sets the fluid's own viscosity
+    assert found[r"\nu"] == "IncompressibleCFD.viscosity"
+    assert found[r"\mathrm{Re}"] == "LidDrivenCavity:Re"
+    assert found[r"\nu_t"] == "IncompressibleCFD.eddy_viscosity"
+    assert "`WithViscosity(problem, KEpsilon())`" in balance.after
+    assert r"$\frac{2}{3} k$, which $p$ takes up" in balance.after
+
+
+def test_the_k_epsilon_model_carries_k_and_epsilon_and_sets_the_eddy_viscosity():
+    model = section(KEPSILON, "Turbulence model")
+    assert model.equations == (
+        r"\frac{\partial k}{\partial t} + \nabla \cdot (\mathbf{u}\, k) = \nabla \cdot "
+        r"\left[\left(\nu + \frac{\nu_t}{\sigma_k}\right) \nabla k\right] + P_k - \varepsilon",
+        r"\frac{\partial \varepsilon}{\partial t} + \nabla \cdot (\mathbf{u}\, \varepsilon) = "
+        r"\nabla \cdot \left[\left(\nu + \frac{\nu_t}{\sigma_\varepsilon}\right) \nabla "
+        r"\varepsilon\right] + \frac{\varepsilon}{k} \left(C_1 P_k - C_2 \varepsilon\right)",
+        r"\nu_t = C_\mu \frac{k^2}{\varepsilon}, \quad P_k = \nu_t \dot{\gamma}^2, \quad "
+        r"\dot{\gamma} = \sqrt{2\, \mathbf{S} : \mathbf{S}}")
+    found = {symbol.tex: symbol.julia for symbol in model.symbols}
+    assert {r"C_\mu": "KEpsilon:Cμ", "C_1": "KEpsilon:C1", "C_2": "KEpsilon:C2",
+            r"\sigma_k": "KEpsilon:σk", r"\sigma_\varepsilon": "KEpsilon:σε"}.items() <= found.items()
+    # KEpsilon's defaults
+    for value in ("$C_\\mu = 0.09$", "$C_1 = 1.44$", "$C_2 = 1.92$", "$\\sigma_k = 1$",
+                  "$\\sigma_\\varepsilon = 1.3$"):
+        assert value in model.after
+    titles = [found.title for found in me.sections(KEPSILON)]
+    assert titles == ["Mass and momentum", "Turbulence model", "Wall functions",
+                      "Initial condition", "Boundary conditions", "Turbulence boundary conditions",
+                      "Lid speed", "Discretization", "Convection", "Time stepping",
+                      "Stepping k and ε"]
+
+
+def test_the_wall_functions_come_with_a_no_slip_wall():
+    walls = section(KEPSILON, "Wall functions")
+    assert walls.equations[0] == (r"\tau_w = \frac{\varkappa\, u_* (u_p - u_w)}{\ln(E y^*)}, "
+                                  r"\quad u_* = C_\mu^{1/4} \sqrt{k_p}, \quad "
+                                  r"y^* = \frac{u_* y_p}{\nu}")
+    assert r"\varepsilon_p = \frac{C_\mu^{3/4} k_p^{3/2}}{\varkappa y_p}" in walls.equations[1]
+    found = {symbol.tex: symbol.julia for symbol in walls.symbols}
+    assert found[r"\varkappa"] == "KEpsilon:κ" and found["E"] == "KEpsilon:E"
+    assert found[r"\tau_w"] == "IncompressibleCFD.wall_shear_stress"
+    assert "11.53 with the defaults $\\varkappa = 0.41$ and $E = 9.8$" in walls.after
+    # A moving wall is a no-slip wall too; a box periodic both ways, or between free-slip
+    # walls, has none
+    for options, walled in ((replace(KEPSILON, north="free_slip"), True),
+                            (me.Options(viscosity="k_epsilon", south="moving", east="periodic",
+                                        north="free_slip"), True),
+                            (me.normalise(me.Options(viscosity="k_epsilon", south="periodic",
+                                                     east="periodic")), False),
+                            (me.normalise(me.Options(viscosity="k_epsilon", south="free_slip",
+                                                     north="free_slip", east="periodic")), False)):
+        titles = [found.title for found in me.sections(options)]
+        assert ("Wall functions" in titles) == walled, options
+        assert any("log law" in text for text in me.assumptions(options)) == walled
+        stepping = section(options, "Stepping k and ε").after
+        assert ("log law's production" in stepping) == walled
+
+
+def test_k_and_epsilon_start_as_kepsilon_has_them():
+    initial = section(KEPSILON, "Initial condition")
+    assert initial.equations[1:] == (
+        r"k(x, y, 0) = k_0, \quad \varepsilon(x, y, 0) = \varepsilon_0",
+        r"k_0 = \frac{3}{2} (0.05\, U)^2, \quad "
+        r"\varepsilon_0 = \frac{C_\mu^{3/4} k_0^{3/2}}{0.07\, \ell}")
+    found = {symbol.tex: symbol.julia for symbol in initial.symbols}
+    assert found[r"k_0, \varepsilon_0"] == "KEpsilon:initial"
+    assert found["U"] == "IncompressibleCFD.velocity_scale"
+    assert "5% of the velocity scale $U$" in initial.text
+
+
+@pytest.mark.parametrize("side, condition, expected", [
+    ("south", "no_slip", r"\frac{\partial k}{\partial y} = 0, \quad "
+                         r"\frac{\partial \varepsilon}{\partial y} = 0 \qquad \mathrm{at}\ y = 0"),
+    ("north", "free_slip", r"\frac{\partial k}{\partial y} = 0, \quad "
+                           r"\frac{\partial \varepsilon}{\partial y} = 0 \qquad "
+                           r"\mathrm{at}\ y = L_y"),
+    ("east", "outflow", r"\frac{\partial k}{\partial x} = 0, \quad "
+                        r"\frac{\partial \varepsilon}{\partial x} = 0 \qquad \mathrm{at}\ x = L_x"),
+    ("west", "inflow", r"k = k_{\mathrm{W}}(y, t), \quad \varepsilon = \varepsilon_{\mathrm{W}}(y, t)"
+                       r" \qquad \mathrm{at}\ x = 0"),
+    ("east", "periodic", r"k(0, y, t) = k(L_x, y, t), \quad "
+                         r"\varepsilon(0, y, t) = \varepsilon(L_x, y, t)"),
+])
+def test_k_and_epsilon_take_a_condition_on_each_side(side, condition, expected):
+    options = me.normalise(replace(KEPSILON, **{side: condition}))
+    conditions = section(options, "Turbulence boundary conditions")
+    assert expected in conditions.equations
+    assert len(conditions.equations) == len(section(options, "Boundary conditions").equations)
+    inflow = {symbol.tex: symbol.julia for symbol in conditions.symbols}
+    assert inflow == ({r"k_{\mathrm{W}}, \varepsilon_{\mathrm{W}}": "KEpsilon:bcs"}
+                      if condition == "inflow" else {})
+    assert ("`Dirichlet((s, t) -> k)`" in conditions.text) == (condition == "inflow")
+
+
+def test_mac2_steps_k_and_epsilon_after_the_flow_in_substeps():
+    stepping = section(KEPSILON, "Stepping k and ε")
+    assert stepping.equations[2] == (r"\Delta t_{\mathrm{s}} = \frac{\Delta t}{N_{\mathrm{s}}}, "
+                                     r"\quad N_{\mathrm{s}} = \left\lceil \frac{\Delta t\, "
+                                     r"\Lambda}{0.4} \right\rceil")
+    assert "`KEpsilon(scheme = …)`, `VanLeer()` by default" in stepping.text
+    # Only MAC2 takes a turbulence model, and its time scheme the model's note
+    for name in ("mac4", "dgsem"):
+        options = replace(KEPSILON, discretization=name)
+        assert "Stepping k and ε" not in [found.title for found in me.sections(options)]
+        reason = {"mac4": "MAC4", "dgsem": "The DGSEM"}[name]
+        assert me.unsupported(options) == [f"{reason} takes no turbulence model, which MAC2 "
+                                           "alone takes."]
+
+
+def test_the_explicit_schemes_take_dt_with_a_turbulence_model():
+    for scheme in me.TIME_SCHEMES:
+        after = section(replace(KEPSILON, time_scheme=scheme), "Time stepping").after
+        assert ("`dt` gives the step" in after) == (scheme != "rk3cn")
+        assert ("1.2 times the largest viscosity" in after) == (scheme == "rk3cn")
+        assert "`dt` gives the step" not in section(me.Options(time_scheme=scheme),
+                                                    "Time stepping").after
+
+
+def test_the_summary_and_assumptions_name_the_turbulence():
+    assert me.summary(KEPSILON).endswith(
+        " The flow is turbulent, closed by the k-ε model with wall functions.")
+    found = me.assumptions(KEPSILON)
+    assert found[0] == "The fluid is incompressible and Newtonian, with a constant density and " \
+                       "viscosity."
+    assert found[1] == "The mean flow is two-dimensional, and no body force acts on it."
+    assert any("Boussinesq's hypothesis" in text for text in found)
+    assert any("Reynolds-averaged" in text for text in found)
 
 
 # ── the grid ─────────────────────────────────────────────────────────────────

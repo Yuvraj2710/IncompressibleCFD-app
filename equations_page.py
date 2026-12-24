@@ -74,10 +74,12 @@ HELP = {
     "ramp": "Speed the lid up smoothly over the time tramp, rather than start it at full speed.",
     "viscosity": "A constant viscosity, or one that varies: prescribed in space and time, or "
                  "with the strain rate, as in a power-law fluid, a Bingham plastic or a Carreau "
-                 "fluid.",
+                 "fluid; or, in a flow without a scalar, the k-ε model of turbulence, whose eddy "
+                 "viscosity joins the fluid's.",
     "density": "A constant density, or one that varies: prescribed in space and time, or a "
                "function of the scalar, which carries it. The density stays constant where "
-               "the scalar's buoyancy pushes the flow, as the Boussinesq approximation has it.",
+               "the scalar's buoyancy pushes the flow, as the Boussinesq approximation has it, "
+               "and in a turbulent flow.",
     "discretization": "How the package discretizes the equations in space. MAC4 and the "
                       "DGSEM take fewer setups than MAC2: the page says when one is beyond "
                       "them.",

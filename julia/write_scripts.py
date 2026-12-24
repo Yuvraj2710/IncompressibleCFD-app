@@ -27,8 +27,9 @@ TEND = 0.05
 def candidates() -> list[me.Options]:
     """Setups whose scripts hold every line of the page's scripts: every flow, with and
     without a scalar of each kind, a second scalar, and each model, spacing and
-    discretization that takes it; and each of the package's problems on each
-    discretization that takes it, and on stretched cells."""
+    discretization that takes it; the k-ε model in flows of each kind of side and with each
+    time scheme; and each of the package's problems on each discretization that takes it,
+    and on stretched cells."""
     flows = list(me.all_options(problem="cavity", scalar=False, viscosity="constant",
                                 density="constant", x_spacing="uniform", y_spacing="uniform"))
     neumann = {f"scalar_{side}": "neumann" for side in me.SIDES}
@@ -62,6 +63,16 @@ def candidates() -> list[me.Options]:
     found += [me.Options(discretization=name, **changes) for name in me.DISCRETIZATIONS
               for changes in ({}, {"scalar": True, "buoyancy": True},
                               {"east": "periodic", "west": "periodic", "north": "free_slip"})]
+    # The k-ε model, as tests/test_model_equations.py's turbulence_setups() has it
+    turbulent = [{}, {"ramp": True}, {"east": "outflow", "north": "no_slip", "west": "inflow"},
+                 {"west": "inflow"},
+                 {"south": "moving", "east": "periodic", "north": "free_slip", "west": "periodic"},
+                 dict.fromkeys(me.SIDES, "periodic")]
+    found += [me.Options(viscosity="k_epsilon", **flow) for flow in turbulent]
+    found += [me.Options(viscosity="k_epsilon", time_scheme=scheme, **flow)
+              for scheme in me.TIME_SCHEMES for flow in turbulent[:3]]
+    found += [me.Options(viscosity="k_epsilon", convection="van_leer", x_spacing="both",
+                         y_spacing="south")]
     # The package's problems, as tests/test_model_equations.py's problem_setups() has them
     problems = [{"problem": "step"}, {"problem": "step", "inlet": True},
                 {"problem": "heated_cavity"}, {"problem": "rayleigh_benard"},

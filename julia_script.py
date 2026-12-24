@@ -31,6 +31,22 @@ _VISCOSITY_MODELS = {
     "bingham": "Bingham(viscosity = 1e-3, yield_stress = 1e-2, regularization = 400)",
     "carreau": "Carreau(zero_shear = 0.01, infinite_shear = 1e-3, time = 1.0, index = 0.5)",
 }
+#: The step the explicit schemes take with a turbulence model, whose viscosity has no bounds
+#: known beforehand and so gives them no default step: within the limits of each on the
+#: cavity's 64 cells while the eddy viscosity stays below about six times the fluid's.
+_TURBULENT_DT = "2e-4"
+#: With an inflow, the k-ε model takes the values of k and ε the inflow brings, and the
+#: flow's conditions on the other sides.
+_INFLOW_TURBULENCE = [
+    "# An inflow brings k and ε, here of a turbulence intensity of 5% and an eddy viscosity 10",
+    "# times the fluid's; the other sides take the flow's conditions",
+    "k_in = 1.5 * 0.05^2",
+    "ε_in = 0.09 * k_in^2 / (10 * IncompressibleCFD.viscosity(pb))",
+    "condition(bc, value) = bc isa Inflow ? Dirichlet(value) : bc isa Periodic ? Periodic() : "
+    "Neumann()",
+    "sides(value) = map(bc -> condition(bc, value), IncompressibleCFD.boundary_conditions(pb))",
+    "pb = WithViscosity(pb, KEpsilon(bcs = (k = sides(k_in), ε = sides(ε_in))))",
+]
 _DENSITY_MODELS = {
     "prescribed": "PrescribedDensity((x, y, t) -> 1.0; bounds = (1.0, 1.0))",
     # The values of the scalars at a point, by name: here the one scalar, c
@@ -157,7 +173,12 @@ def _problem(o: me.Options) -> list[str]:
                               [_BUOYANCY] if o.second_scalar_buoyancy else [])]
         lines.append("pb = WithScalars(pb, (; c, T))" if o.second_scalar
                      else "pb = WithScalars(pb, (; c))")
-    if o.viscosity != "constant":
+    if o.turbulent:
+        lines += ["", "# The k-ε model of turbulence, with wall functions: its eddy viscosity joins "
+                  "the fluid's,", "# which Re still sets"]
+        lines += (_INFLOW_TURBULENCE if any(o.condition(side) == "inflow" for side in me.SIDES)
+                  else ["pb = WithViscosity(pb, KEpsilon())"])
+    elif o.viscosity != "constant":
         lines += ["", "# The viscosity, which Re no longer sets",
                   f"pb = WithViscosity(pb, {_VISCOSITY_MODELS[o.viscosity]})"]
     if o.density != "constant":
@@ -281,6 +302,9 @@ def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -
     state, or up to the time tend, and report the run."""
     o = me.normalise(options)
     scheme = _SCHEMES[o.time_scheme]
+    # A turbulence model gives the explicit schemes no default step
+    explicit = o.turbulent and o.time_scheme != "rk3cn"
+    dt = f"dt = {_TURBULENT_DT}, " if explicit else ""
     lines = [
         "# " + line for line in _wrap(me.summary(o).replace("$", ""), 90)
     ] + [
@@ -294,9 +318,12 @@ def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -
             "This setup is beyond the discretization: " + " ".join(me.unsupported(o)), 90)
           if me.unsupported(o)],
         f"disc = {_discretization(o, cells)}",
+        *(["# A turbulence model's viscosity has no bounds known beforehand, so the explicit "
+           "schemes", "# need dt: one within their limits over the range of ν + ν_t"]
+          if explicit else []),
         *(["# To a steady state, or up to a time with tend = … in place of tol",
-           f"s = simulate(pb, disc, {scheme}; tol = {TOLERANCE})"] if tend is None else
-          [f"s = simulate(pb, disc, {scheme}; tend = {tend})"]),
+           f"s = simulate(pb, disc, {scheme}; {dt}tol = {TOLERANCE})"] if tend is None else
+          [f"s = simulate(pb, disc, {scheme}; {dt}tend = {tend})"]),
         'println("steps: ", s.iters, ", time: ", s.t, ", max |div u|: ", s.divmax)',
     ]
     return "\n".join(lines) + "\n"

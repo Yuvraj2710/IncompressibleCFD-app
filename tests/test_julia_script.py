@@ -44,7 +44,10 @@ def test_every_setup_has_a_script_that_builds_it_and_runs_it():
         code = js.script(options)
         assert code.startswith("# ") and code.endswith("\n")
         assert "using IncompressibleCFD\n" in code
-        assert f"s = simulate(pb, disc, {js._SCHEMES[options.time_scheme]}; tol = 1e-6)" in code
+        # A turbulence model gives the explicit schemes no default step
+        dt = "dt = 2e-4, " if options.turbulent and options.time_scheme != "rk3cn" else ""
+        assert (f"s = simulate(pb, disc, {js._SCHEMES[options.time_scheme]}; {dt}tol = 1e-6)"
+                in code)
         assert ("struct Setup <: Problem" in code) == (options.problem == "cavity"
                                                        and not options.cavity_walls)
         scalars = "(; c, T)" if options.second_scalar else "(; c)"
@@ -178,6 +181,25 @@ def test_a_second_scalar_takes_conditions_a_diffusivity_and_a_buoyancy_of_its_ow
 ])
 def test_each_viscosity_model_wraps_the_problem(model, constructor):
     assert f"pb = WithViscosity(pb, {constructor}" in js.script(me.Options(viscosity=model))
+
+
+def test_the_k_epsilon_model_wraps_the_problem_with_an_inflow_s_k_and_epsilon():
+    assert "\npb = WithViscosity(pb, KEpsilon())\n" in js.script(me.Options(viscosity="k_epsilon"))
+    code = js.script(me.Options(viscosity="k_epsilon", east="outflow", north="no_slip",
+                                west="inflow"))
+    assert ("k_in = 1.5 * 0.05^2\n"
+            "ε_in = 0.09 * k_in^2 / (10 * IncompressibleCFD.viscosity(pb))\n") in code
+    assert "pb = WithViscosity(pb, KEpsilon(bcs = (k = sides(k_in), ε = sides(ε_in))))" in code
+    assert code.index("pb = Setup(") < code.index("k_in = ")
+
+
+def test_the_explicit_schemes_take_dt_with_a_turbulence_model():
+    for scheme, constructor in js._SCHEMES.items():
+        options = me.Options(viscosity="k_epsilon", time_scheme=scheme)
+        dt = "" if scheme == "rk3cn" else "dt = 2e-4, "
+        assert f"s = simulate(pb, disc, {constructor}; {dt}tol = 1e-6)" in js.script(options)
+        assert f"s = simulate(pb, disc, {constructor}; {dt}tend = 0.05)" in js.script(
+            options, cells=16, tend=0.05)
 
 
 @pytest.mark.parametrize("model, constructor", [

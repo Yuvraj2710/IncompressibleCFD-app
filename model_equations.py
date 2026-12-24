@@ -49,14 +49,18 @@ SCALAR_CONDITIONS = {
     "neumann": "Neumann: its normal derivative",
     "periodic": "Periodic",
 }
-#: How the viscosity varies: not at all, prescribed, or with the strain rate.
+#: How the viscosity varies: not at all, prescribed, or with the strain rate; or the eddy
+#: viscosity of a turbulence model joins it, from the fields of turbulence the flow carries.
 VISCOSITIES = {
     "constant": "Constant",
     "prescribed": "Prescribed in space and time",
     "power_law": "Power law",
     "bingham": "Bingham plastic",
     "carreau": "Carreau fluid",
+    "k_epsilon": "k-ε turbulence model with wall functions",
 }
+#: The viscosities that are turbulence models, which close the Reynolds-averaged equations.
+TURBULENCE_MODELS = ("k_epsilon",)
 #: How the density varies: not at all, prescribed, or with the scalar, which carries it.
 DENSITIES = {
     "constant": "Constant",
@@ -112,7 +116,9 @@ class Options:
     In the cavity, a moving north wall is the lid, which slides at the lid speed; a moving
     wall on another side slides at a speed of its own. The flow may carry a scalar c, with
     a condition of its own on each side, which may push the flow by its buoyancy; and a
-    second scalar T beside it, with conditions and a buoyancy of its own."""
+    second scalar T beside it, with conditions and a buoyancy of its own. The fluid's
+    viscosity and density come after the scalars, on which their choices depend: a flow
+    without a scalar may be turbulent, closed by the k-ε model."""
 
     problem: str = "cavity"
     inlet: bool = False
@@ -122,7 +128,6 @@ class Options:
     north: str = "moving"
     west: str = "no_slip"
     ramp: bool = False
-    viscosity: str = "constant"
     scalar: bool = False
     scalar_south: str = "dirichlet"
     scalar_east: str = "dirichlet"
@@ -137,6 +142,7 @@ class Options:
     second_scalar_north: str = "dirichlet"
     second_scalar_west: str = "dirichlet"
     second_scalar_buoyancy: bool = False
+    viscosity: str = "constant"
     density: str = "constant"
     discretization: str = "mac2"
     convection: str = "central"
@@ -147,6 +153,11 @@ class Options:
     @property
     def lid(self) -> bool:
         return self.problem == "cavity" and self.north == "moving"
+
+    @property
+    def turbulent(self) -> bool:
+        """Whether a turbulence model closes the flow's Reynolds-averaged equations."""
+        return self.viscosity in TURBULENCE_MODELS
 
     @property
     def temperature(self) -> bool:
@@ -232,9 +243,10 @@ def choices(name: str, options: Options) -> Optional[dict]:
     has it, and uniform cells, on whose grid lines its edges lie. In the cavity, a
     periodic side pairs with the side across from it: north is periodic exactly when
     south is, and west exactly when east is. A scalar is periodic on the sides where the
-    flow is, and only there. A second scalar goes beside the first. The density may follow
-    the first scalar where there is one, and stays constant where a scalar's buoyancy
-    pushes the flow.
+    flow is, and only there. A second scalar goes beside the first. A turbulence model
+    closes a flow without a scalar: the page leaves out the eddy viscosity's part in a
+    scalar's diffusion. The density may follow the first scalar where there is one, and
+    stays constant where a scalar's buoyancy pushes the flow and in a turbulent flow.
     """
     if name == "problem":
         return PROBLEMS
@@ -253,7 +265,7 @@ def choices(name: str, options: Options) -> Optional[dict]:
     if name == "ramp":
         return BOOLEAN if options.lid else None
     if name == "viscosity":
-        return VISCOSITIES
+        return _without(VISCOSITIES, *TURBULENCE_MODELS) if options.scalar else VISCOSITIES
     if name == "scalar":
         return BOOLEAN
     if name.startswith("scalar_") and name.removeprefix("scalar_") in SIDES:
@@ -273,8 +285,9 @@ def choices(name: str, options: Options) -> Optional[dict]:
     if name == "second_scalar_buoyancy":
         return BOOLEAN if options.scalar and options.second_scalar else None
     if name == "density":
-        # The Boussinesq approximation keeps the density constant but in the weight
-        if options.buoyancy or options.second_scalar_buoyancy:
+        # The Boussinesq approximation keeps the density constant but in the weight, and a
+        # turbulence model takes a constant density
+        if options.buoyancy or options.second_scalar_buoyancy or options.turbulent:
             return {"constant": DENSITIES["constant"]}
         return DENSITIES if options.scalar else _without(DENSITIES, "scalar")
     if name == "discretization":
@@ -623,6 +636,27 @@ _VISCOSITY = {
 SYMBOL_STRAIN = Symbol(r"\mathbf{S}(\mathbf{u})", "rate of strain")
 SYMBOL_STRAIN_RATE = Symbol(r"\dot{\gamma}", "strain rate; in a simple shear "
                             "$\\mathbf{u} = (\\dot{\\gamma} y, 0)$, $\\dot{\\gamma}$ itself")
+_STRAIN = (r"\mathbf{S}(\mathbf{u}) = \frac{1}{2} "
+           r"(\nabla \mathbf{u} + \nabla \mathbf{u}^{\mathrm{T}})")
+SYMBOL_CAVITY_RE = Symbol(r"\mathrm{Re}", "Reynolds number, $\\vert U_{\\mathrm{lid}} \\vert\\,L "
+                          "/ \\nu$", "LidDrivenCavity:Re")
+
+# The k-ε model (Launder & Spalding 1974), as the package's KEpsilon has it
+SYMBOL_EDDY_VISCOSITY = Symbol(r"\nu_t", "eddy viscosity of the turbulence model",
+                               "IncompressibleCFD.eddy_viscosity")
+SYMBOL_K = Symbol("k", "turbulent kinetic energy, per unit mass")
+SYMBOL_EPSILON = Symbol(r"\varepsilon", "rate at which the turbulent kinetic energy dissipates")
+SYMBOL_PRODUCTION = Symbol("P_k", "production of $k$ by the shear of the mean flow")
+SYMBOL_C_MU = Symbol(r"C_\mu", "constant of the eddy viscosity", "KEpsilon:Cμ")
+_K_EPSILON_CONSTANTS = (
+    SYMBOL_C_MU,
+    Symbol("C_1", "constant of the production of $\\varepsilon$", "KEpsilon:C1"),
+    Symbol("C_2", "constant of the destruction of $\\varepsilon$", "KEpsilon:C2"),
+    Symbol(r"\sigma_k", "turbulent Prandtl number of $k$", "KEpsilon:σk"),
+    Symbol(r"\sigma_\varepsilon", "turbulent Prandtl number of $\\varepsilon$", "KEpsilon:σε"),
+)
+SYMBOL_VELOCITY_SCALE = Symbol("U", "velocity scale of the problem",
+                               "IncompressibleCFD.velocity_scale")
 
 
 #: For each density model: its equation, its symbol, and what sets it.
@@ -663,14 +697,24 @@ def _mass_and_momentum(o: Options) -> Section:
     if o.viscosity == "constant":
         viscous = r"\nu \nabla^2 \mathbf{u}"
         equations = [r"\nu = \frac{|U_{\mathrm{lid}}|}{\mathrm{Re}}"]
-        viscosity_symbols = (
-            SYMBOL_NU,
-            Symbol(r"\mathrm{Re}", "Reynolds number, $\\vert U_{\\mathrm{lid}} \\vert\\,L / \\nu$",
-                   "LidDrivenCavity:Re"),
-            SYMBOL_U_LID)
+        viscosity_symbols = (SYMBOL_NU, SYMBOL_CAVITY_RE, SYMBOL_U_LID)
         before = ("The equations are nondimensional: lengths are in units of the $L$ in "
                   "$\\mathrm{Re}$, so with $L_x = 1$ the Reynolds number is based on the width "
                   "of the cavity. $U_{\\mathrm{lid}}$ sets $\\nu$ even where no wall moves.")
+    elif o.turbulent:
+        text += (" The flow is turbulent: $\\mathbf{u}$ and $p$ are its Reynolds averages, and "
+                 "the eddy viscosity $\\nu_t$ of a turbulence model joins the fluid's viscosity "
+                 "in the stress $2 (\\nu + \\nu_t) \\mathbf{S}$, as Boussinesq's hypothesis has "
+                 "it.")
+        viscous = r"\nabla \cdot [2 (\nu + \nu_t)\, \mathbf{S}(\mathbf{u})]"
+        equations = [_STRAIN, r"\nu = \frac{|U_{\mathrm{lid}}|}{\mathrm{Re}}"]
+        viscosity_symbols = (SYMBOL_NU, SYMBOL_EDDY_VISCOSITY, SYMBOL_STRAIN, SYMBOL_CAVITY_RE,
+                             SYMBOL_U_LID)
+        before = ("The equations are nondimensional: lengths are in units of the $L$ in "
+                  "$\\mathrm{Re}$, which sets the fluid's own viscosity $\\nu$. "
+                  "`WithViscosity(problem, KEpsilon())` gives the problem the k-ε model, "
+                  "[eq:Turbulence model]. Its eddy viscosity models the Reynolds stress but "
+                  "for the stress's isotropic part, $\\frac{2}{3} k$, which $p$ takes up.")
     else:
         model, model_symbols, sets = _VISCOSITY[o.viscosity]
         by_flow = o.viscosity != "prescribed"
@@ -678,10 +722,8 @@ def _mass_and_momentum(o: Options) -> Section:
                  + ("$2 \\nu \\mathbf{S}$, $\\nu$ varying with the strain rate $\\dot{\\gamma}$."
                     if by_flow else "$2 \\nu \\mathbf{S}$, $\\nu$ varying in space and time."))
         viscous = r"\nabla \cdot [2 \nu\, \mathbf{S}(\mathbf{u})]"
-        equations = [r"\mathbf{S}(\mathbf{u}) = \frac{1}{2} "
-                     r"(\nabla \mathbf{u} + \nabla \mathbf{u}^{\mathrm{T}})"
-                     + (r", \quad \dot{\gamma} = \sqrt{2\, \mathbf{S} : \mathbf{S}}"
-                        if by_flow else ""), model]
+        equations = [_STRAIN + (r", \quad \dot{\gamma} = \sqrt{2\, \mathbf{S} : \mathbf{S}}"
+                                if by_flow else ""), model]
         viscosity_symbols = (Symbol(r"\nu", "kinematic viscosity", "WithViscosity.model"),
                              SYMBOL_STRAIN, *((SYMBOL_STRAIN_RATE,) if by_flow else ()),
                              *model_symbols)
@@ -781,6 +823,18 @@ def _initial_condition(o: Options) -> Section:
     elif o.scalar:
         text += " The scalar starts at zero, as `Scalar` has it without an `initial` value."
         equations.append(r"c(x, y, 0) = 0")
+    if o.turbulent:
+        text += (" $k$ and $\\varepsilon$ start uniform, at a turbulence intensity of 5% of the "
+                 "velocity scale $U$ and a length of 7% of the rectangle's smaller side $\\ell$, "
+                 "as `KEpsilon` has them without `initial` values.")
+        equations += [r"k(x, y, 0) = k_0, \quad \varepsilon(x, y, 0) = \varepsilon_0",
+                      r"k_0 = \frac{3}{2} (0.05\, U)^2, \quad "
+                      r"\varepsilon_0 = \frac{C_\mu^{3/4} k_0^{3/2}}{0.07\, \ell}"]
+        symbols += [Symbol(r"k_0, \varepsilon_0", "initial values of $k$ and $\\varepsilon$",
+                           "KEpsilon:initial"),
+                    SYMBOL_VELOCITY_SCALE,
+                    Symbol(r"\ell", "the rectangle's smaller side, $\\min(L_x, L_y)$"),
+                    SYMBOL_C_MU]
     return Section("Initial condition", text, tuple(equations), tuple(symbols))
 
 
@@ -895,6 +949,152 @@ def _lid_speed(o: Options) -> Section:
     )
 
 
+# ── turbulence ───────────────────────────────────────────────────────────────
+
+def _walls(o: Options) -> list[str]:
+    """The sides that are no-slip walls, at rest or moving along themselves, where the k-ε
+    model takes its wall functions."""
+    return [side for side in SIDES if o.condition(side) in ("no_slip", "moving")]
+
+
+def _turbulence_model(o: Options) -> Section:
+    return Section(
+        "Turbulence model",
+        "The standard k-ε model of Launder & Spalding (1974) closes the Reynolds-averaged "
+        "equations: the turbulent kinetic energy $k$ and its rate of dissipation $\\varepsilon$ "
+        "ride on the mean flow and diffuse, the shear of the mean flow produces them, and they "
+        "set the eddy viscosity $\\nu_t$.",
+        (r"\frac{\partial k}{\partial t} + \nabla \cdot (\mathbf{u}\, k) = \nabla \cdot "
+         r"\left[\left(\nu + \frac{\nu_t}{\sigma_k}\right) \nabla k\right] + P_k - \varepsilon",
+         r"\frac{\partial \varepsilon}{\partial t} + \nabla \cdot (\mathbf{u}\, \varepsilon) = "
+         r"\nabla \cdot \left[\left(\nu + \frac{\nu_t}{\sigma_\varepsilon}\right) \nabla "
+         r"\varepsilon\right] + \frac{\varepsilon}{k} \left(C_1 P_k - C_2 \varepsilon\right)",
+         r"\nu_t = C_\mu \frac{k^2}{\varepsilon}, \quad P_k = \nu_t \dot{\gamma}^2, \quad "
+         r"\dot{\gamma} = \sqrt{2\, \mathbf{S} : \mathbf{S}}"),
+        (SYMBOL_K, SYMBOL_EPSILON, SYMBOL_EDDY_VISCOSITY, SYMBOL_PRODUCTION, SYMBOL_STRAIN_RATE,
+         *_K_EPSILON_CONSTANTS),
+        "`KEpsilon(Cμ = …, C1 = …, C2 = …, σk = …, σε = …)` sets the constants, by default "
+        "Launder & Spalding's: $C_\\mu = 0.09$, $C_1 = 1.44$, $C_2 = 1.92$, $\\sigma_k = 1$ and "
+        "$\\sigma_\\varepsilon = 1.3$. The model is for turbulence at high Reynolds numbers, "
+        "fully developed.")
+
+
+def _wall_functions(o: Options) -> Section:
+    return Section(
+        "Wall functions",
+        "A grid that resolves the flow away from the walls is too coarse for the thin viscous "
+        "sublayer at a no-slip wall. The cells next to one take instead the log law, "
+        "$u^+ = \\ln(E y^+) / \\varkappa$, the velocity $u^+$ and the distance from the wall "
+        "$y^+$ being in wall units: from their $k$, it sets the wall's shear stress $\\tau_w$, "
+        "and their production of $k$ and their $\\varepsilon$.",
+        (r"\tau_w = \frac{\varkappa\, u_* (u_p - u_w)}{\ln(E y^*)}, \quad "
+         r"u_* = C_\mu^{1/4} \sqrt{k_p}, \quad y^* = \frac{u_* y_p}{\nu}",
+         r"P_{k,p} = \frac{\tau_w u_*}{\varkappa y_p}, \quad "
+         r"\varepsilon_p = \frac{C_\mu^{3/4} k_p^{3/2}}{\varkappa y_p}",
+         r"y_{\mathrm{lam}} = \frac{\ln(E y_{\mathrm{lam}})}{\varkappa}"),
+        (Symbol(r"\tau_w", "shear stress on the wall, divided by the density",
+                "IncompressibleCFD.wall_shear_stress"),
+         Symbol("u_*", "friction velocity of the log law"),
+         Symbol("u_p", "velocity along the wall at the centres of the cells next to it"),
+         Symbol("u_w", "velocity of the wall along itself"),
+         Symbol("k_p", "$k$ next to the wall"),
+         Symbol("y_p", "distance from the wall of the centres of the cells next to it, half "
+                "their width"),
+         Symbol("y^*", "$y_p$ in the wall units of $u_*$"),
+         Symbol(r"P_{k,p}, \varepsilon_p", "production of $k$, and $\\varepsilon$, in the cells "
+                "next to the wall"),
+         Symbol(r"y_{\mathrm{lam}}", "$y^*$ where the log law meets the viscous sublayer's "
+                "$u^+ = y^+$"),
+         Symbol(r"\varkappa", "von Kármán's constant", "KEpsilon:κ"),
+         Symbol("E", "constant of the log law", "KEpsilon:E"),
+         SYMBOL_C_MU),
+        "Where $y^* \\leq y_{\\mathrm{lam}}$, 11.53 with the defaults $\\varkappa = 0.41$ and "
+        "$E = 9.8$, the shear stress is the viscous one, $\\nu (u_p - u_w) / y_p$. The wall "
+        "functions need the centres of the cells next to a wall in the log layer, from about "
+        "$y^+ = 30$ out. `KEpsilon(wall_functions = true)`, the default, takes them, and "
+        "`wall_shear_stress` gives $\\tau_w$ along a wall after a run.")
+
+
+def _turbulence_side_equation(o: Options, side: str) -> tuple[str, tuple[Symbol, ...]]:
+    """The condition of k and ε on one side, with the symbols it brings."""
+    across, at, letter = _SIDE[side]
+    along = _along(side)
+    where = rf" \qquad \mathrm{{at}}\ {across} = {at}"
+    condition = o.condition(side)
+    if condition == "periodic":
+        ends = ("(x, 0, t)", "(x, L_y, t)") if across == "y" else ("(0, y, t)", "(L_x, y, t)")
+        return (rf"k{ends[0]} = k{ends[1]}, \quad "
+                rf"\varepsilon{ends[0]} = \varepsilon{ends[1]}", ())
+    if condition == "inflow":
+        k, epsilon = rf"k_{{\mathrm{{{letter}}}}}", rf"\varepsilon_{{\mathrm{{{letter}}}}}"
+        return (rf"k = {k}({along}, t), \quad \varepsilon = {epsilon}({along}, t){where}",
+                (Symbol(f"{k}, {epsilon}", f"values of $k$ and $\\varepsilon$ that the {side} "
+                        "inflow brings", "KEpsilon:bcs"),))
+    return (rf"\frac{{\partial k}}{{\partial {across}}} = 0, \quad "
+            rf"\frac{{\partial \varepsilon}}{{\partial {across}}} = 0{where}", ())
+
+
+def _turbulence_boundary_conditions(o: Options) -> Section:
+    equations, symbols = [], []
+    for side in SIDES:
+        if o.condition(side) == "periodic" and side in ("north", "west"):
+            continue
+        equation, brought = _turbulence_side_equation(o, side)
+        equations.append(equation)
+        symbols += brought
+    text = ("Each side takes a condition for $k$ and $\\varepsilon$ too, by default the flow's: "
+            "periodic where the flow is, and no flux through a no-slip wall, a free-slip wall or "
+            "an outflow. `KEpsilon(bcs = (k = sides, ε = sides))` gives conditions of one's own, "
+            "each side's `Dirichlet`, `Neumann` or `Periodic`, as a scalar's.")
+    if any(o.condition(side) == "inflow" for side in SIDES):
+        text += (" An inflow needs the values of $k$ and $\\varepsilon$ it brings, as in "
+                 "`Dirichlet((s, t) -> k)`, $s$ being the coordinate along the side.")
+    after = ("At a no-slip wall the wall functions set $\\varepsilon$ in the cells next to it, "
+             "[eq:Wall functions], whatever its condition." if _walls(o) else "")
+    return Section("Turbulence boundary conditions", text, tuple(equations), tuple(symbols),
+                   after)
+
+
+def _turbulence_stepping(o: Options) -> Section:
+    """How MAC2 steps k and ε, after each step of the flow."""
+    after = ("The turbulence lags the flow by a step and is first order in time: the model is "
+             "for steady flows. A run to a steady state waits for $k$ and $\\varepsilon$ to "
+             "settle too, until $U \\max |\\Delta k| / (\\Delta t \\max k)$, and the same of "
+             "$\\varepsilon$, falls below `tol`.")
+    if _walls(o):
+        after = ("With wall functions the cells next to a no-slip wall then take the log law's "
+                 "production and $\\varepsilon$, [eq:Wall functions], a cell next to two walls "
+                 "the larger of each. " + after)
+    return Section(
+        "Stepping k and ε",
+        "After each step of the flow, $k$ and $\\varepsilon$ take a step of their own with the "
+        "new velocity, in $N_{\\mathrm{s}}$ equal substeps, as many as their convection and "
+        "diffusion need to stay stable. Convection, by `KEpsilon(scheme = …)`, `VanLeer()` by "
+        "default, diffusion and production are explicit, and destruction implicit at the rate "
+        "$\\varepsilon / k$ of the substep's start, which keeps both positive.",
+        (r"k' = \frac{k + \Delta t_{\mathrm{s}} \left(-\nabla \cdot (\mathbf{u}\, k) + D_k + "
+         r"P_k\right)}{1 + \Delta t_{\mathrm{s}}\, \varepsilon / k}",
+         r"\varepsilon' = \frac{\varepsilon + \Delta t_{\mathrm{s}} \left(-\nabla \cdot "
+         r"(\mathbf{u}\, \varepsilon) + D_\varepsilon + C_1 \frac{\varepsilon}{k} P_k\right)}"
+         r"{1 + \Delta t_{\mathrm{s}}\, C_2\, \varepsilon / k}",
+         r"\Delta t_{\mathrm{s}} = \frac{\Delta t}{N_{\mathrm{s}}}, \quad "
+         r"N_{\mathrm{s}} = \left\lceil \frac{\Delta t\, \Lambda}{0.4} \right\rceil",
+         r"\Lambda = \max \left[\frac{|u|}{\Delta x} + \frac{|v|}{\Delta y} + 2 D "
+         r"\left(\frac{1}{\Delta x^2} + \frac{1}{\Delta y^2}\right)\right], \quad "
+         r"D = \nu + \frac{\nu_t}{\min(\sigma_k, \sigma_\varepsilon)}"),
+        (Symbol(r"k', \varepsilon'", "$k$ and $\\varepsilon$ after a substep"),
+         Symbol(r"D_k, D_\varepsilon", "diffusion of $k$ and of $\\varepsilon$, as in their "
+                "equations"),
+         Symbol(r"\Delta t_{\mathrm{s}}", "length of a substep"),
+         Symbol(r"N_{\mathrm{s}}", "number of substeps in a step of the flow"),
+         SYMBOL_DT,
+         Symbol(r"\Lambda", "largest rate of convection and diffusion over the cells"),
+         Symbol("D", "larger diffusivity of $k$ and $\\varepsilon$, $\\nu_t$ being the largest "
+                "of the cell's and its four neighbours'"),
+         SYMBOL_CONTROL_VOLUME),
+        after)
+
+
 #: The map of each clustering, for the direction x or y: toward both sides, toward the low
 #: side and toward the high side.
 _CLUSTERED = {
@@ -990,7 +1190,9 @@ def unsupported(options: Options) -> list[str]:
     if o.discretization != "mac2":
         if o.problem == "step" and o.inlet:
             reasons.append(f"{name} takes no solid blocks, which MAC2 alone takes.")
-        if o.viscosity != "constant":
+        if o.turbulent:
+            reasons.append(f"{name} takes no turbulence model, which MAC2 alone takes.")
+        elif o.viscosity != "constant":
             reasons.append(f"{name} refuses a variable viscosity.")
         if o.density != "constant":
             reasons.append(f"{name} refuses a variable density.")
@@ -1015,6 +1217,9 @@ SYMBOL_FACES = (Symbol("x_i", "positions of the cell faces along $x$",
                        "IncompressibleCFD.cell_faces"))
 SYMBOL_CELLS = (Symbol("N_x", "number of cells along $x$, even", "MAC2.Nx"),
                 Symbol("N_y", "number of cells along $y$, even", "MAC2.Ny"))
+SYMBOL_CONTROL_VOLUME = Symbol(r"\Delta x, \Delta y", "widths of the control volume")
+SYMBOL_DT = Symbol(r"\Delta t", "time step: the time scheme's default, unless `dt` gives it",
+                   "simulate:dt")
 
 
 def _discretization(o: Options) -> Section:
@@ -1064,8 +1269,9 @@ def _discretization(o: Options) -> Section:
         after = ("The pressure converges at second order too, but at first order within a few "
                  "cells of a corner where an inflow meets another side. "
                  "MAC2 takes every side, scalars with their buoyancy, a variable viscosity "
-                 "and density, and stretched cells. With `psolver = :cg` conjugate gradients "
-                 "solve for the pressure instead, between walls and inflows only.")
+                 "and density, turbulence models and stretched cells. With `psolver = :cg` "
+                 "conjugate gradients solve for the pressure instead, between walls and "
+                 "inflows only.")
         cells = SYMBOL_CELLS
     return Section(
         "Discretization", text + beyond,
@@ -1096,7 +1302,7 @@ def _convection(o: Options) -> Section:
     symbols = [
         Symbol(r"\theta", "convected quantity: $u$ or $v$ on its control volume, or a "
                "scalar on its cell"),
-        Symbol(r"\Delta x, \Delta y", "widths of the control volume"),
+        SYMBOL_CONTROL_VOLUME,
         Symbol("J_e, J_w, J_n, J_s", "fluxes through its east, west, north and south sides"),
         Symbol(r"\bar{u}_f", "velocity normal to side $f$, the mean of the faces either side"),
         Symbol(r"\hat{\theta}_f", r"value of $\theta$ on side $f$, from the convection scheme",
@@ -1196,7 +1402,7 @@ def _time_stepping(o: Options) -> Section:
         rf"p^{{{after_step}}} = p^{{{before}}} + \phi{correction}",
     ]
     symbols = [
-        Symbol(r"\Delta t", "time step: the default below, unless `dt` gives it", "simulate:dt"),
+        SYMBOL_DT,
         Symbol(r"\mathbf{u}^n, p^n", "velocity and pressure after $n$ steps"),
         Symbol(r"\mathbf{u}^*", "predicted velocity, not yet divergence-free"),
         Symbol(r"\phi", "pressure increment of the projection"),
@@ -1216,7 +1422,7 @@ def _time_stepping(o: Options) -> Section:
                               "RK3's three substeps, from $\\mathbf{u}^0 = \\mathbf{u}^n$ to "
                               "$\\mathbf{u}^3 = \\mathbf{u}^{n+1}$"))
     equations.append(_DEFAULT_STEP[scheme])
-    symbols += [Symbol("U", "velocity scale of the problem", "IncompressibleCFD.velocity_scale"),
+    symbols += [SYMBOL_VELOCITY_SCALE,
                 Symbol(r"h_c, h_\nu", "lengths of the cells that limit convection and "
                        "diffusion: $2/h_c = 1/\\Delta x + 1/\\Delta y$ and "
                        "$2/h_\\nu^2 = 1/\\Delta x^2 + 1/\\Delta y^2$")]
@@ -1244,6 +1450,10 @@ def _time_stepping(o: Options) -> Section:
         after += (" With a variable viscosity, RK3CN takes $\\nu_0 \\nabla^2 \\mathbf{u}$ "
                   "implicitly, $\\nu_0$ being 1.2 times the largest viscosity at the "
                   "substep's start, and the rest of the stress explicitly.")
+    if scheme != "rk3cn" and o.turbulent:
+        after += (" A turbulence model's viscosity has no bounds known beforehand, so the "
+                  "explicit schemes have no default step with one: `dt` gives the step, within "
+                  "the limit above over the range of $\\nu + \\nu_t$.")
     if o.density != "constant" and scheme != "euler":
         after += (" With a variable density the pressure term is split as Dodd & Ferrante "
                   "(2014) split it, which keeps the scheme second order in time.")
@@ -1407,9 +1617,15 @@ def _buoyant_sections(o: Options) -> list[Section]:
 def _cavity_sections(o: Options) -> list[Section]:
     """The cavity's balances and conditions, as the visitor sets its sides and scalars."""
     found = [_mass_and_momentum(o)]
+    if o.turbulent:
+        found.append(_turbulence_model(o))
+        if _walls(o):
+            found.append(_wall_functions(o))
     if o.scalar:
         found.append(_scalar_transport(o))
     found += [_initial_condition(o), _boundary_conditions(o)]
+    if o.turbulent:
+        found.append(_turbulence_boundary_conditions(o))
     if o.scalar:
         found.append(_scalar_boundary_conditions(o))
     if o.lid:
@@ -1426,6 +1642,8 @@ def sections(options: Options) -> list[Section]:
     if o.discretization == "mac2":
         found.append(_convection(o))
     found.append(_time_stepping(o))
+    if o.turbulent and o.discretization == "mac2":
+        found.append(_turbulence_stepping(o))
     if (o.x_spacing, o.y_spacing) != ("uniform", "uniform"):
         found.append(_grid(o))
     return _referred(found)
@@ -1643,6 +1861,7 @@ _VISCOSITY_SUMMARY = {
     "power_law": " The fluid follows a power law.",
     "bingham": " The fluid is a Bingham plastic.",
     "carreau": " The fluid is a Carreau fluid.",
+    "k_epsilon": " The flow is turbulent, closed by the k-ε model with wall functions.",
 }
 
 
@@ -1669,13 +1888,15 @@ def _scalar_summary(o: Options) -> str:
 
 
 def _fluid(o: Options) -> str:
-    """The fluid as the assumptions name it: Newtonian where its viscosity is constant, and
-    with what of its density and viscosity stays constant. A buoyant scalar varies its
-    density in the weight, and a density model throughout."""
+    """The fluid as the assumptions name it: Newtonian where its viscosity is constant, as
+    it is in a turbulent flow, whose eddy viscosity is the turbulence's, and with what of
+    its density and viscosity stays constant. A buoyant scalar varies its density in the
+    weight, and a density model throughout."""
     buoyant = o.buoyancy or o.second_scalar_buoyancy
+    newtonian = o.viscosity == "constant" or o.turbulent
     constant = (["density"] * (o.density == "constant" and not buoyant)
-                + ["viscosity"] * (o.viscosity == "constant"))
-    return ("The fluid is incompressible" + (" and Newtonian" if o.viscosity == "constant" else "")
+                + ["viscosity"] * newtonian)
+    return ("The fluid is incompressible" + (" and Newtonian" if newtonian else "")
             + (", with a constant " + " and ".join(constant) if constant else "") + ".")
 
 
@@ -1695,7 +1916,16 @@ _VISCOSITY_ASSUMPTIONS = {
                 "as a very viscous one."],
     "carreau": ["The fluid is generalized Newtonian: its viscosity follows the strain rate "
                 "at once, without memory or elasticity."],
+    "k_epsilon": ["The equations are Reynolds-averaged: $\\mathbf{u}$ and $p$ are mean values, "
+                  "and the turbulence acts on them through the Reynolds stress alone.",
+                  "The Reynolds stress follows the mean rate of strain through an eddy "
+                  "viscosity, the same in every direction: Boussinesq's hypothesis.",
+                  "The turbulence is fully developed, at high Reynolds numbers, as the "
+                  "standard k-ε model takes it."],
 }
+#: What the wall functions take for granted, where a turbulent flow has a no-slip wall.
+_WALL_ASSUMPTION = ("Next to a no-slip wall the mean flow follows the log law, and the "
+                    "turbulence is in equilibrium: its production balances its dissipation.")
 
 
 def _problem_assumptions(o: Options) -> list[str]:
@@ -1728,8 +1958,9 @@ def assumptions(options: Options) -> list[str]:
     buoyant = [name for name in _scalars(o) if _buoyant(o, name)]
     pushing = ("the scalars" if len(buoyant) == 2 else f"${buoyant[0]}$" if _two(o) and buoyant
                else "the scalar")
+    flow = "The mean flow" if o.turbulent else "The flow"
     found = [_fluid(o),
-             "The flow is two-dimensional, and no body force acts on it." if not buoyant else
+             f"{flow} is two-dimensional, and no body force acts on it." if not buoyant else
              "The flow is two-dimensional, and no body force acts on it but the buoyancy of "
              f"{pushing}.",
              "The equations are nondimensional, and $p$ is the pressure divided by the density."
@@ -1739,6 +1970,8 @@ def assumptions(options: Options) -> list[str]:
     found += _VISCOSITY_ASSUMPTIONS.get(o.viscosity, []) + [
         assumption.replace("the scalar", "$c$") if _two(o) else assumption
         for assumption in _DENSITY_ASSUMPTIONS.get(o.density, [])]
+    if o.turbulent and _walls(o):
+        found.append(_WALL_ASSUMPTION)
     if "outflow" not in conditions:
         found.append("No side fixes the pressure, which is determined only up to a constant.")
         if "inflow" in conditions:
@@ -1775,7 +2008,9 @@ def assumptions(options: Options) -> list[str]:
 _TEX_SPECIAL = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "#": r"\#", "_": r"\_",
                 "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}",
                 "$": r"\$", "β": r"\ensuremath{\beta}",
-                "γ": r"\ensuremath{\gamma}"}
+                "γ": r"\ensuremath{\gamma}", "ε": r"\ensuremath{\varepsilon}",
+                "κ": r"\ensuremath{\kappa}", "μ": r"\ensuremath{\mu}", "σ": r"\ensuremath{\sigma}",
+                "á": r"\'{a}"}
 
 
 def _tex_escape(text: str) -> str:

@@ -36,6 +36,11 @@ release notes.
   with an inlet channel ahead of it or without, the differentially heated cavity and
   Rayleigh–Bénard convection, in a box or periodic, with the equations, symbols and Julia
   scripts of their types; CI runs their scripts.
+- The model equations page takes a turbulent flow in the cavity, without a scalar, closed
+  by the package's k-ε model with wall functions: its eddy viscosity in the stress, the
+  equations of k and ε, the log law in the cells next to a no-slip wall, the conditions
+  and initial values of k and ε, and how MAC2 steps them, with their symbols and Julia
+  scripts; CI runs them.
 
 ### Changed
 
