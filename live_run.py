@@ -165,10 +165,10 @@ function app_walls(st::IncompressibleCFD.Fields, pb)
     isempty(walls) || model === nothing || model isa IncompressibleCFD.TurbulenceModel ||
         return (; gradients, stress = nothing, why = "viscosity")
     # wall_shear_stress reads the k of a k-ε model's fields, which only its wall functions
-    # use: a state without them gets zeros
+    # use: a state without them gets zeros for them, and keeps all else it holds
     zero = zeros(g.Nx + 2, g.Ny + 2)
-    walled = IncompressibleCFD.Fields(st.U, st.V, st.P, st.C, g,
-                                      st.T === nothing ? (k = zero, ε = zero) : st.T)
+    kept(name) = name === :T ? (k = zero, ε = zero) : getfield(st, name)
+    walled = st.T === nothing ? IncompressibleCFD.Fields(map(kept, fieldnames(typeof(st)))...) : st
     stress = map(walls) do side
         solid, τ = app_solid_beside(g, side), wall_shear_stress(walled, pb, side)
         (; side = String(side), s = along(side)[2:end-1],

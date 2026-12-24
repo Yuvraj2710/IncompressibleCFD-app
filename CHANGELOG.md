@@ -59,6 +59,9 @@ release notes.
   an older commit, on which a script that used a name added since failed.
 - The meaning of the convected value on side f, in the symbol table, names θ, which read
   "heta" on the page, in the LaTeX and in the PDF.
+- Runs work with the package's newest master, whose state now also holds its immersed
+  bodies' forces: the run page rebuilt the state from the fields it knew, and every run
+  failed.
 
 ## [0.1.0] - 2026-12-21
 
