@@ -500,12 +500,24 @@ def test_a_second_scalar_shows_its_options_under_a_heading_of_its_own():
     assert "Second scalar" not in [heading.value for heading in at.sidebar.subheader]
 
 
-@pytest.mark.parametrize("model", ["prescribed", "power_law", "bingham", "carreau"])
+@pytest.mark.parametrize("model", ["prescribed", "power_law", "bingham", "carreau", "k_epsilon"])
 def test_each_viscosity_model_renders_its_equations(model):
     at = choose(equations_page(), "viscosity", model)
     assert not at.exception
     assert equations(at) == expected_equations(me.Options(viscosity=model))
     assert at.query_params["viscosity"] == model
+
+
+def test_a_turbulence_model_goes_with_a_scalar_and_keeps_the_density_constant():
+    at = choose(equations_page(), "viscosity", "k_epsilon")
+    density = at.sidebar.selectbox(key="option_density")
+    assert density.value == "constant" and density.disabled
+    at.sidebar.toggle(key="option_scalar").set_value(True).run()
+    viscosity = at.sidebar.selectbox(key="option_viscosity")
+    assert not at.exception
+    assert viscosity.value == "constant"
+    assert me.VISCOSITIES["k_epsilon"] not in viscosity.options
+    assert equations(at) == expected_equations(me.Options(scalar=True))
 
 
 def test_the_density_follows_the_scalar_where_it_does_not_push():
