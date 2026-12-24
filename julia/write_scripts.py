@@ -29,7 +29,8 @@ def candidates() -> list[me.Options]:
     without a scalar of each kind, a second scalar, and each model, spacing and
     discretization that takes it; the k-ε model in flows of each kind of side and with each
     time scheme; and each of the package's problems on each discretization that takes it,
-    and on stretched cells."""
+    and on stretched cells, and the turbulent ones with each time scheme they take and the
+    step with the VanLeer limiter, as the package's example convects it."""
     flows = list(me.all_options(problem="cavity", scalar=False, viscosity="constant",
                                 density="constant", x_spacing="uniform", y_spacing="uniform"))
     neumann = {f"scalar_{side}": "neumann" for side in me.SIDES}
@@ -76,10 +77,14 @@ def candidates() -> list[me.Options]:
     # The package's problems, as tests/test_model_equations.py's problem_setups() has them
     problems = [{"problem": "step"}, {"problem": "step", "inlet": True},
                 {"problem": "heated_cavity"}, {"problem": "rayleigh_benard"},
-                {"problem": "rayleigh_benard", "periodic": True}]
+                {"problem": "rayleigh_benard", "periodic": True},
+                {"problem": "turbulent_channel"}, {"problem": "turbulent_step"}]
     found += [me.Options(discretization=name, **problem) for problem in problems
               for name in me.DISCRETIZATIONS]
     found += [me.Options(x_spacing="both", y_spacing="mapped", **problem) for problem in problems]
+    found += [me.Options(problem=problem, time_scheme=scheme) for problem in me.TURBULENT_PROBLEMS
+              for scheme in me.TIME_SCHEMES]
+    found += [me.Options(problem="turbulent_step", convection="van_leer")]
     # simulate refuses a setup beyond its discretization
     return [me.normalise(options) for options in found if not me.unsupported(options)]
 

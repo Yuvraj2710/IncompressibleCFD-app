@@ -62,7 +62,8 @@ LABELS = {
 }
 HELP = {
     "problem": "The cavity, whose sides, scalars and fluid you pick, or one of the package's own "
-               "problems, whose type sets all of them: only the discretization is yours to pick.",
+               "problems, whose type sets all of them, the turbulence model of a turbulent one "
+               "too: only the discretization is yours to pick.",
     "inlet": "An inlet channel ahead of the step, its floor a solid block, as Erturk (2008) has "
              "it, rather than the inflow at the step, as Gartling (1990) has it.",
     "periodic": "A layer periodic along x, rather than a box with insulated walls on its east "

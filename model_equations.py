@@ -30,10 +30,15 @@ PROBLEMS = {
     "step": "Backward-facing step",
     "heated_cavity": "Differentially heated cavity",
     "rayleigh_benard": "Rayleigh–Bénard convection",
+    "turbulent_channel": "Turbulent channel",
+    "turbulent_step": "Turbulent backward-facing step",
 }
 #: The package's problems that buoyancy drives, whose type carries a temperature T.
 BUOYANT_PROBLEMS = ("heated_cavity", "rayleigh_benard")
-#: The sides of the backward-facing step, as BackwardFacingStep sets them.
+#: The package's turbulent problems, whose type carries a turbulence model.
+TURBULENT_PROBLEMS = ("turbulent_channel", "turbulent_step")
+#: The sides of the backward-facing step, as BackwardFacingStep and TurbulentBackwardStep set
+#: them.
 _STEP_SIDES = {"south": "no_slip", "east": "outflow", "north": "no_slip", "west": "inflow"}
 CONDITIONS = {
     "no_slip": "No-slip wall at rest",
@@ -110,8 +115,9 @@ class Options:
 
     The problem is the cavity, whose sides the visitor sets, or one of the package's own
     problems, whose type sets the rest but the discretization: the backward-facing step,
-    with an inlet channel ahead of it or without, the differentially heated cavity, and
-    Rayleigh–Bénard convection, in a box or periodic along x.
+    with an inlet channel ahead of it or without, the differentially heated cavity,
+    Rayleigh–Bénard convection, in a box or periodic along x, and the turbulent channel and
+    backward-facing step, which the k-ε model closes.
 
     In the cavity, a moving north wall is the lid, which slides at the lid speed; a moving
     wall on another side slides at a speed of its own. The flow may carry a scalar c, with
@@ -156,8 +162,15 @@ class Options:
 
     @property
     def turbulent(self) -> bool:
-        """Whether a turbulence model closes the flow's Reynolds-averaged equations."""
-        return self.viscosity in TURBULENCE_MODELS
+        """Whether a turbulence model closes the flow's Reynolds-averaged equations: the
+        visitor's in the cavity, the type's in a turbulent problem of the package."""
+        return self.viscosity in TURBULENCE_MODELS or self.problem in TURBULENT_PROBLEMS
+
+    @property
+    def blocks(self) -> bool:
+        """Whether a solid block lies in the flow: below the step's inlet channel, or below
+        the channel ahead of the turbulent step."""
+        return (self.problem == "step" and self.inlet) or self.problem == "turbulent_step"
 
     @property
     def temperature(self) -> bool:
@@ -170,8 +183,10 @@ class Options:
         problem of the package."""
         if self.problem == "cavity":
             return getattr(self, side)
-        if self.problem == "step":
+        if self.problem in ("step", "turbulent_step"):
             return _STEP_SIDES[side]
+        if self.problem == "turbulent_channel" and side in ("east", "west"):
+            return "periodic"
         if self.problem == "rayleigh_benard" and self.periodic and side in ("east", "west"):
             return "periodic"
         return "no_slip"
@@ -238,15 +253,17 @@ def choices(name: str, options: Options) -> Optional[dict]:
     """The choices for one option, given the options before it, or None where it does not apply.
 
     A problem of the package sets all but its discretization itself: the step may have an
-    inlet channel, and Rayleigh–Bénard convection may be periodic. The block below the
-    inlet channel takes the explicit time schemes only, RK3 first, as the package's README
-    has it, and uniform cells, on whose grid lines its edges lie. In the cavity, a
-    periodic side pairs with the side across from it: north is periodic exactly when
-    south is, and west exactly when east is. A scalar is periodic on the sides where the
-    flow is, and only there. A second scalar goes beside the first. A turbulence model
-    closes a flow without a scalar: the page leaves out the eddy viscosity's part in a
-    scalar's diffusion. The density may follow the first scalar where there is one, and
-    stays constant where a scalar's buoyancy pushes the flow and in a turbulent flow.
+    inlet channel, Rayleigh–Bénard convection may be periodic, and the turbulent problems
+    take the k-ε model, the only turbulence model the page sets out. A solid block, below
+    the step's inlet channel or ahead of the turbulent step, takes the explicit time schemes
+    only, RK3 first, as the package's README has it, and uniform cells, on whose grid lines
+    its edges lie. In the cavity, a periodic side pairs with the side across from it: north
+    is periodic exactly when south is, and west exactly when east is. A scalar is periodic
+    on the sides where the flow is, and only there. A second scalar goes beside the first. A
+    turbulence model closes a flow without a scalar: the page leaves out the eddy
+    viscosity's part in a scalar's diffusion. The density may follow the first scalar where
+    there is one, and stays constant where a scalar's buoyancy pushes the flow and in a
+    turbulent flow.
     """
     if name == "problem":
         return PROBLEMS
@@ -254,6 +271,8 @@ def choices(name: str, options: Options) -> Optional[dict]:
         return BOOLEAN if options.problem == "step" else None
     if name == "periodic":
         return BOOLEAN if options.problem == "rayleigh_benard" else None
+    if name == "viscosity" and options.problem in TURBULENT_PROBLEMS:
+        return {model: VISCOSITIES[model] for model in TURBULENCE_MODELS}
     if options.problem != "cavity" and name in OPTION_NAMES and name not in _NUMERICAL:
         return None
     if name in ("south", "east"):
@@ -293,13 +312,13 @@ def choices(name: str, options: Options) -> Optional[dict]:
     if name == "discretization":
         return DISCRETIZATIONS
     if name == "time_scheme":
-        if options.problem == "step" and options.inlet:
+        if options.blocks:
             return {"rk3": TIME_SCHEMES["rk3"], **_without(TIME_SCHEMES, "rk3", "rk3cn")}
         return TIME_SCHEMES
     if name == "convection":
         return CONVECTIONS
     if name in ("x_spacing", "y_spacing"):
-        if options.problem == "step" and options.inlet:
+        if options.blocks:
             return {"uniform": SPACINGS[name[0]]["uniform"]}
         return SPACINGS[name[0]]
     if name in ("source", "initial", "buoyancy"):
@@ -824,18 +843,27 @@ def _initial_condition(o: Options) -> Section:
         text += " The scalar starts at zero, as `Scalar` has it without an `initial` value."
         equations.append(r"c(x, y, 0) = 0")
     if o.turbulent:
-        text += (" $k$ and $\\varepsilon$ start uniform, at a turbulence intensity of 5% of the "
-                 "velocity scale $U$ and a length of 7% of the rectangle's smaller side $\\ell$, "
-                 "as `KEpsilon` has them without `initial` values.")
-        equations += [r"k(x, y, 0) = k_0, \quad \varepsilon(x, y, 0) = \varepsilon_0",
-                      r"k_0 = \frac{3}{2} (0.05\, U)^2, \quad "
-                      r"\varepsilon_0 = \frac{C_\mu^{3/4} k_0^{3/2}}{0.07\, \ell}"]
-        symbols += [Symbol(r"k_0, \varepsilon_0", "initial values of $k$ and $\\varepsilon$",
-                           "KEpsilon:initial"),
-                    SYMBOL_VELOCITY_SCALE,
-                    Symbol(r"\ell", "the rectangle's smaller side, $\\min(L_x, L_y)$"),
-                    SYMBOL_C_MU]
+        start_text, start, start_symbols = _turbulence_start(r"\min(L_x, L_y)")
+        text += start_text
+        equations += start
+        symbols += start_symbols
     return Section("Initial condition", text, tuple(equations), tuple(symbols))
+
+
+def _turbulence_start(smaller: str) -> tuple[str, list[str], list[Symbol]]:
+    """The text, equations and symbols of k and ε as they start without `initial` values,
+    smaller being the rectangle's smaller side."""
+    return ((" $k$ and $\\varepsilon$ start uniform, at a turbulence intensity of 5% of the "
+             "velocity scale $U$ and a length of 7% of the rectangle's smaller side $\\ell$, as "
+             "`KEpsilon` has them without `initial` values."),
+            [r"k(x, y, 0) = k_0, \quad \varepsilon(x, y, 0) = \varepsilon_0",
+             r"k_0 = \frac{3}{2} (0.05\, U)^2, \quad "
+             r"\varepsilon_0 = \frac{C_\mu^{3/4} k_0^{3/2}}{0.07\, \ell}"],
+            [Symbol(r"k_0, \varepsilon_0", "initial values of $k$ and $\\varepsilon$",
+                    "KEpsilon:initial"),
+             SYMBOL_VELOCITY_SCALE,
+             Symbol(r"\ell", f"the rectangle's smaller side, ${smaller}$"),
+             SYMBOL_C_MU])
 
 
 def _boundary_conditions(o: Options) -> Section:
@@ -1015,16 +1043,28 @@ def _wall_functions(o: Options) -> Section:
         "`wall_shear_stress` gives $\\tau_w$ along a wall after a run.")
 
 
+#: Where the east and north sides of each turbulent problem lie, which are the cavity's L_x
+#: and L_y.
+_FAR_SIDES = {"turbulent_channel": {"east": "L", "north": "2"},
+              "turbulent_step": {"east": r"L_{\mathrm{u}} + L_{\mathrm{d}}", "north": "9"}}
+
+
 def _turbulence_side_equation(o: Options, side: str) -> tuple[str, tuple[Symbol, ...]]:
     """The condition of k and ε on one side, with the symbols it brings."""
     across, at, letter = _SIDE[side]
+    far = _FAR_SIDES.get(o.problem, {"east": "L_x", "north": "L_y"})
+    at = far.get(side, at)
     along = _along(side)
     where = rf" \qquad \mathrm{{at}}\ {across} = {at}"
     condition = o.condition(side)
     if condition == "periodic":
-        ends = ("(x, 0, t)", "(x, L_y, t)") if across == "y" else ("(0, y, t)", "(L_x, y, t)")
+        ends = (("(x, 0, t)", f"(x, {far['north']}, t)") if across == "y" else
+                ("(0, y, t)", f"({far['east']}, y, t)"))
         return (rf"k{ends[0]} = k{ends[1]}, \quad "
                 rf"\varepsilon{ends[0]} = \varepsilon{ends[1]}", ())
+    if condition == "inflow" and o.problem == "turbulent_step":
+        return (r"k = k_{\mathrm{in}}, \quad \varepsilon = \varepsilon_{\mathrm{in}}" + where,
+                (SYMBOL_INFLOW_TURBULENCE,))
     if condition == "inflow":
         k, epsilon = rf"k_{{\mathrm{{{letter}}}}}", rf"\varepsilon_{{\mathrm{{{letter}}}}}"
         return (rf"k = {k}({along}, t), \quad \varepsilon = {epsilon}({along}, t){where}",
@@ -1042,14 +1082,22 @@ def _turbulence_boundary_conditions(o: Options) -> Section:
         equation, brought = _turbulence_side_equation(o, side)
         equations.append(equation)
         symbols += brought
-    text = ("Each side takes a condition for $k$ and $\\varepsilon$ too, by default the flow's: "
-            "periodic where the flow is, and no flux through a no-slip wall, a free-slip wall or "
-            "an outflow. `KEpsilon(bcs = (k = sides, ε = sides))` gives conditions of one's own, "
-            "each side's `Dirichlet`, `Neumann` or `Periodic`, as a scalar's.")
-    if any(o.condition(side) == "inflow" for side in SIDES):
+    if o.problem == "turbulent_step":
+        text = ("`TurbulentBackwardStep` gives $k$ and $\\varepsilon$ a condition on each side "
+                "too: the inflow's values on the west side, `Dirichlet`, and no flux through the "
+                "others, `Neumann`, unless its model has conditions of its own, "
+                "`KEpsilon(bcs = (k = sides, ε = sides))`.")
+    else:
+        text = ("Each side takes a condition for $k$ and $\\varepsilon$ too, by default the "
+                "flow's: periodic where the flow is, and no flux through a no-slip wall, a "
+                "free-slip wall or an outflow. `KEpsilon(bcs = (k = sides, ε = sides))` gives "
+                "conditions of one's own, each side's `Dirichlet`, `Neumann` or `Periodic`, as a "
+                "scalar's.")
+    if o.problem == "cavity" and any(o.condition(side) == "inflow" for side in SIDES):
         text += (" An inflow needs the values of $k$ and $\\varepsilon$ it brings, as in "
                  "`Dirichlet((s, t) -> k)`, $s$ being the coordinate along the side.")
-    after = ("At a no-slip wall the wall functions set $\\varepsilon$ in the cells next to it, "
+    walls = "At a no-slip wall, the block's sides among them," if o.blocks else "At a no-slip wall"
+    after = (f"{walls} the wall functions set $\\varepsilon$ in the cells next to it, "
              "[eq:Wall functions], whatever its condition." if _walls(o) else "")
     return Section("Turbulence boundary conditions", text, tuple(equations), tuple(symbols),
                    after)
@@ -1119,6 +1167,12 @@ def _length(o: Options, d: str) -> tuple[str, list[Symbol]]:
         return "H\\, ", [SYMBOL_HEIGHT]
     if o.problem == "rayleigh_benard" and d == "x":
         return "L\\, ", [SYMBOL_LAYER]
+    if o.problem == "turbulent_channel":
+        return ("L\\, ", [SYMBOL_CHANNEL_L]) if d == "x" else ("2\\, ", [])
+    if o.problem == "turbulent_step":
+        # The block takes uniform cells only, without this section
+        return ((r"(L_{\mathrm{u}} + L_{\mathrm{d}})\, ", [SYMBOL_UPSTREAM, SYMBOL_DOWNSTREAM])
+                if d == "x" else ("9\\, ", []))
     return "", []
 
 
@@ -1188,7 +1242,7 @@ def unsupported(options: Options) -> list[str]:
         if o.scalar or o.temperature:
             reasons.append(f"{name} carries no scalar.")
     if o.discretization != "mac2":
-        if o.problem == "step" and o.inlet:
+        if o.blocks:
             reasons.append(f"{name} takes no solid blocks, which MAC2 alone takes.")
         if o.turbulent:
             reasons.append(f"{name} takes no turbulence model, which MAC2 alone takes.")
@@ -1350,6 +1404,10 @@ def _convection(o: Options) -> Section:
     if o.scalar:
         after += (" The scalar is convected by the same scheme, which "
                   "`MAC2(...; scalar_scheme)` can change.")
+    if o.problem == "turbulent_step" and scheme == "central":
+        after += (" Behind the turbulent step central differences leave wiggles in the "
+                  "channel's core that never settle: the package's example convects the "
+                  "velocity with `VanLeer()`.")
     return Section("Convection", text, equations, tuple(symbols), after)
 
 
@@ -1478,7 +1536,8 @@ SYMBOL_PERTURBATION = Symbol("a", "amplitude of the perturbation the temperature
                              "RayleighBenard:perturbation")
 #: The package's type of each problem.
 PROBLEM_TYPES = {"step": "BackwardFacingStep", "heated_cavity": "DifferentiallyHeatedCavity",
-                 "rayleigh_benard": "RayleighBenard"}
+                 "rayleigh_benard": "RayleighBenard", "turbulent_channel": "TurbulentChannel",
+                 "turbulent_step": "TurbulentBackwardStep"}
 _NO_SLIP = r"u = 0, \quad v = 0 \qquad \mathrm{at}\ "
 _FLOWS = ("Its mass and momentum balance as the Navier–Stokes equations, with the convective "
           "term in divergence form, as the package discretizes it. `simulate` solves them, to a "
@@ -1614,6 +1673,129 @@ def _buoyant_sections(o: Options) -> list[Section]:
     return [momentum, transport, initial, conditions, temperature_conditions]
 
 
+SYMBOL_RE_TAU = Symbol(r"\mathrm{Re}_\tau", "friction Reynolds number, $u_\\tau \\delta / \\nu$, "
+                       "of the friction velocity $u_\\tau$ and the channel's half height "
+                       "$\\delta$", "TurbulentChannel:Re_τ")
+SYMBOL_FORCE = Symbol(r"\mathbf{f}", "body force that drives the flow, in place of a pressure "
+                      "drop along it", "IncompressibleCFD.forcing")
+SYMBOL_CHANNEL_L = Symbol("L", "length of the channel, the period along $x$",
+                          "TurbulentChannel:L")
+SYMBOL_TURBULENT_STEP_RE = Symbol(r"\mathrm{Re}", "Reynolds number, $u_{\\mathrm{in}} H / \\nu$, "
+                                  "of the inflow's velocity $u_{\\mathrm{in}} = 1$ and the "
+                                  "step's height $H = 1$", "TurbulentBackwardStep:Re")
+SYMBOL_UPSTREAM = Symbol(r"L_{\mathrm{u}}", "length of the channel ahead of the step",
+                         "TurbulentBackwardStep:upstream")
+SYMBOL_DOWNSTREAM = Symbol(r"L_{\mathrm{d}}", "length of the channel behind the step",
+                           "TurbulentBackwardStep:downstream")
+SYMBOL_STEP_SOLID = Symbol("B", "solid block below the channel ahead of the step, whose east "
+                           "side is the step", "IncompressibleCFD.solids")
+SYMBOL_INFLOW_TURBULENCE = Symbol(r"k_{\mathrm{in}}, \varepsilon_{\mathrm{in}}", "values of $k$ "
+                                  "and $\\varepsilon$ that the inflow brings")
+SYMBOL_TU = Symbol(r"\mathrm{Tu}", "turbulence intensity of the inflow",
+                   "TurbulentBackwardStep:Tu")
+SYMBOL_RATIO = Symbol(r"r_\nu", "ratio of the inflow's eddy viscosity to the fluid's viscosity",
+                      "TurbulentBackwardStep:ratio")
+#: The turbulent flows' viscous term and the text that brings it in.
+_TURBULENT_STRESS = r"\nabla \cdot [2 (\nu + \nu_t)\, \mathbf{S}(\mathbf{u})]"
+_TURBULENT = (" The flow is turbulent: $\\mathbf{u}$ and $p$ are its Reynolds averages, and the "
+              "eddy viscosity $\\nu_t$ of a turbulence model joins the fluid's viscosity in the "
+              "stress $2 (\\nu + \\nu_t) \\mathbf{S}$, as Boussinesq's hypothesis has it.")
+_TYPE_MODEL = (" Its `model = KEpsilon()` is the k-ε model, [eq:Turbulence model], whose eddy "
+               "viscosity models the Reynolds stress but for its isotropic part, "
+               "$\\frac{2}{3} k$, which $p$ takes up.")
+
+
+def _turbulent_sections(o: Options) -> list[Section]:
+    """The turbulent channel, in wall units, or Driver & Seegmiller's backward-facing step,
+    closed by the k-ε model with wall functions."""
+    head = (SYMBOL_U, SYMBOL_P, SYMBOL_T, SYMBOL_NU, SYMBOL_EDDY_VISCOSITY, SYMBOL_STRAIN)
+    start_text, start, start_symbols = _turbulence_start(r"\min(L, 2)")
+    if o.problem == "turbulent_channel":
+        momentum = Section(
+            "Mass and momentum",
+            "An incompressible fluid flows between two parallel walls, through the rectangle "
+            "$(0, L) \\times (0, 2)$, driven along $x$ by a pressure gradient, which the body "
+            "force $\\mathbf{f}$ stands for. " + _FLOWS + _TURBULENT,
+            (r"\nabla \cdot \mathbf{u} = 0", _MOMENTUM + _TURBULENT_STRESS + r" + \mathbf{f}",
+             _STRAIN, r"\nu = \frac{1}{\mathrm{Re}_\tau}, \quad \mathbf{f} = (1, 0)"),
+            (*head, SYMBOL_RE_TAU, SYMBOL_FORCE, SYMBOL_CHANNEL_L),
+            "The equations are nondimensional, in the channel's half height $\\delta$ and the "
+            "friction velocity $u_\\tau$: once the flow is steady, the force balances the shear "
+            "stress on the walls, $\\tau_w = u_\\tau^2 = 1$. `TurbulentChannel()` is at "
+            "$\\mathrm{Re}_\\tau = 1000$, as Lee & Moser's (2015) DNS is." + _TYPE_MODEL)
+        initial = Section(
+            "Initial condition",
+            "The flow starts from the 1/7 power law across the channel, at the bulk velocity $U$ "
+            "of the log law, the problem's velocity scale, as `TurbulentChannel` has it."
+            + start_text,
+            (r"\mathbf{u}(x, y, 0) = \left(\frac{8}{7}\, U (1 - |1 - y|)^{1/7}, 0\right)",
+             r"U = \frac{\ln \mathrm{Re}_\tau}{0.41} + 5.2 - \frac{1}{0.41}", *start),
+            tuple(start_symbols))
+        conditions = Section(
+            "Boundary conditions",
+            "The walls at $y = 0$ and $y = 2$ are at rest, and the flow repeats along $x$ with "
+            "the period $L$, as `TurbulentChannel` has it: the force $\\mathbf{f}$ drives it in "
+            "place of a drop in pressure along it, which a periodic pressure cannot have.",
+            (_NO_SLIP + "y = 0",
+             r"\mathbf{u}(0, y, t) = \mathbf{u}(L, y, t), \quad p(0, y, t) = p(L, y, t)",
+             _NO_SLIP + "y = 2"),
+            (),
+            "No side fixes the pressure, so it is determined only up to a constant, which the "
+            "solver leaves out of its pressure equation.")
+    else:
+        momentum = Section(
+            "Mass and momentum",
+            "An incompressible fluid flows through a channel over a backward-facing step: the "
+            "rectangle $(0, L_{\\mathrm{u}} + L_{\\mathrm{d}}) \\times (0, 9)$, less the step, "
+            "a block of height 1 below the channel's first length $L_{\\mathrm{u}}$. " + _FLOWS
+            + _TURBULENT,
+            (r"\nabla \cdot \mathbf{u} = 0", _MOMENTUM + _TURBULENT_STRESS, _STRAIN,
+             r"\nu = \frac{1}{\mathrm{Re}}"),
+            (*head, SYMBOL_TURBULENT_STEP_RE, SYMBOL_UPSTREAM, SYMBOL_DOWNSTREAM),
+            "The equations are nondimensional: the step's height $H$ is the unit of length, and "
+            "the inflow's velocity that of velocity. `TurbulentBackwardStep()` is Driver & "
+            "Seegmiller's (1985) step as NASA's Turbulence Modeling Resource poses it, at "
+            "$\\mathrm{Re} = 34300$, with $L_{\\mathrm{u}} = 100$ and $L_{\\mathrm{d}} = 50$: "
+            "the boundary layers that grow along the length ahead of the step make the Reynolds "
+            "number of the centreline velocity 4 step heights ahead of it about the "
+            "experiment's 36,000." + _TYPE_MODEL)
+        initial = Section(
+            "Initial condition",
+            "The flow starts at the inflow's velocity above the step's top and at rest below "
+            "it, and $k$ and $\\varepsilon$ at the inflow's values, as `TurbulentBackwardStep` "
+            "has them: from the inflow's turbulence intensity $\\mathrm{Tu}$ and the ratio "
+            "$r_\\nu$ of its eddy viscosity to the fluid's viscosity.",
+            (r"\mathbf{u}(x, y, 0) = (1, 0) \quad \mathrm{for}\ y > 1, \qquad "
+             r"\mathbf{u}(x, y, 0) = \mathbf{0} \quad \mathrm{for}\ y < 1",
+             r"k(x, y, 0) = k_{\mathrm{in}}, \quad "
+             r"\varepsilon(x, y, 0) = \varepsilon_{\mathrm{in}}",
+             r"k_{\mathrm{in}} = \frac{3}{2} \mathrm{Tu}^2, \quad "
+             r"\varepsilon_{\mathrm{in}} = \frac{C_\mu k_{\mathrm{in}}^2}{r_\nu \nu}"),
+            (SYMBOL_INFLOW_TURBULENCE, SYMBOL_TU, SYMBOL_RATIO, SYMBOL_C_MU, SYMBOL_NU))
+        conditions = Section(
+            "Boundary conditions",
+            "The flow enters through the west side above the step's top at the uniform velocity "
+            "1, an `Inflow`, and leaves through an outflow on the east side. The channel's walls "
+            "are at rest from the inflow on, so that its boundary layers grow along the length "
+            "$L_{\\mathrm{u}}$ ahead of the step. The step is the east side of the block $B$ "
+            "below that length, a `SolidBlock` whose sides are walls, as `solids(problem)` gives "
+            "it. MAC2 takes it with the explicit time schemes only, as RK3CN solves for its "
+            "viscous term, which the block's sides would change, and on uniform cells, on whose "
+            "grid lines its edges lie.",
+            (_NO_SLIP + "y = 0",
+             r"\frac{\partial u}{\partial x} = 0, \quad \frac{\partial v}{\partial x} = 0, "
+             r"\quad p = 0 \qquad \mathrm{at}\ x = L_{\mathrm{u}} + L_{\mathrm{d}}",
+             _NO_SLIP + "y = 9",
+             r"u = 1, \quad v = 0 \qquad \mathrm{at}\ x = 0,\ 1 < y < 9",
+             _NO_SLIP.replace(r"\mathrm{at}", r"\mathrm{on}") + r"\partial B, \quad "
+             r"B = (0, L_{\mathrm{u}}) \times (0, 1)"),
+            (SYMBOL_STEP_SOLID,),
+            "An outflow holds $p = 0$, which fixes the constant the pressure is otherwise free to "
+            "take.")
+    return [momentum, _turbulence_model(o), _wall_functions(o), initial, conditions,
+            _turbulence_boundary_conditions(o)]
+
+
 def _cavity_sections(o: Options) -> list[Section]:
     """The cavity's balances and conditions, as the visitor sets its sides and scalars."""
     found = [_mass_and_momentum(o)]
@@ -1637,7 +1819,9 @@ def sections(options: Options) -> list[Section]:
     """The equations of a setup, from the balances to the conditions on the sides."""
     o = normalise(options)
     found = (_cavity_sections(o) if o.problem == "cavity" else
-             _step_sections(o) if o.problem == "step" else _buoyant_sections(o))
+             _step_sections(o) if o.problem == "step" else
+             _turbulent_sections(o) if o.problem in TURBULENT_PROBLEMS else
+             _buoyant_sections(o))
     found.append(_discretization(o))
     if o.discretization == "mac2":
         found.append(_convection(o))
@@ -1774,6 +1958,15 @@ def _problem_summary(o: Options) -> str:
                 "through an outflow on the east side."
                 + (" An inlet channel ahead of the step, its floor a solid block, carries the "
                    "inflow to the step, as Erturk (2008) has it." if o.inlet else ""))
+    if o.problem == "turbulent_channel":
+        return ("A turbulent channel, as Lee & Moser's (2015) DNS has it: the fully developed "
+                "flow between two walls at rest, periodic along $x$ and driven by a pressure "
+                "gradient, closed by the k-ε model with wall functions.")
+    if o.problem == "turbulent_step":
+        return ("Driver & Seegmiller's (1985) backward-facing step, as NASA's Turbulence "
+                "Modeling Resource poses it: a turbulent inflow through the west side grows "
+                "boundary layers along the channel's walls, passes a step and leaves through an "
+                "outflow on the east side, closed by the k-ε model with wall functions.")
     if o.problem == "heated_cavity":
         return ("A differentially heated cavity, as de Vahl Davis (1983) has it: its west wall "
                 "is hot and its east wall cold, its south and north walls are insulated, and the "
@@ -1930,6 +2123,21 @@ _WALL_ASSUMPTION = ("Next to a no-slip wall the mean flow follows the log law, a
 
 def _problem_assumptions(o: Options) -> list[str]:
     """What the equations of one of the package's problems take for granted."""
+    if o.problem in TURBULENT_PROBLEMS:
+        channel = o.problem == "turbulent_channel"
+        return (["The fluid is incompressible and Newtonian, with a constant density and "
+                 "viscosity.",
+                 "The mean flow is two-dimensional, and no body force acts on it"
+                 + (" but the force that stands for the pressure gradient." if channel else "."),
+                 "The equations are nondimensional, and $p$ is the pressure divided by the "
+                 "density."]
+                + _VISCOSITY_ASSUMPTIONS["k_epsilon"] + [_WALL_ASSUMPTION]
+                + (["No side fixes the pressure, which is determined only up to a constant.",
+                    "The flow repeats along $x$ with the period $L$."] if channel else
+                   ["The inflow is uniform, with turbulence of a given intensity and eddy "
+                    "viscosity.",
+                    "The outflow lies far enough downstream to leave the flow ahead of it "
+                    "undisturbed."]))
     if o.problem == "step":
         return ["The fluid is incompressible and Newtonian, with a constant density and "
                 "viscosity.",
@@ -2010,7 +2218,7 @@ _TEX_SPECIAL = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "#": r"\#", "
                 "$": r"\$", "β": r"\ensuremath{\beta}",
                 "γ": r"\ensuremath{\gamma}", "ε": r"\ensuremath{\varepsilon}",
                 "κ": r"\ensuremath{\kappa}", "μ": r"\ensuremath{\mu}", "σ": r"\ensuremath{\sigma}",
-                "á": r"\'{a}"}
+                "τ": r"\ensuremath{\tau}", "á": r"\'{a}"}
 
 
 def _tex_escape(text: str) -> str:
