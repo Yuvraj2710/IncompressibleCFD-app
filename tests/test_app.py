@@ -453,6 +453,7 @@ def test_the_buoyancy_adds_its_force_to_the_momentum_balance():
 
 @pytest.mark.parametrize("problem, own", [
     ("step", {"inlet"}), ("heated_cavity", set()), ("rayleigh_benard", {"periodic"}),
+    ("turbulent_channel", {"viscosity"}), ("turbulent_step", {"viscosity"}),
 ])
 def test_a_problem_of_the_package_leaves_only_the_discretization_to_pick(problem, own):
     at = choose(equations_page(), "problem", problem)
@@ -461,7 +462,11 @@ def test_a_problem_of_the_package_leaves_only_the_discretization_to_pick(problem
                                  "x_spacing", "y_spacing"}
     assert equations(at) == expected_equations(me.Options(problem=problem))
     assert at.query_params["problem"] == problem
-    if own:
+    if own == {"viscosity"}:
+        # The type's turbulence model, the only one the page sets out for it
+        viscosity = at.sidebar.selectbox(key="option_viscosity")
+        assert viscosity.value == "k_epsilon" and viscosity.disabled
+    elif own:
         (name,) = own
         at.sidebar.toggle(key=f"option_{name}").set_value(True).run()
         assert equations(at) == expected_equations(me.Options(problem=problem, **{name: True}))

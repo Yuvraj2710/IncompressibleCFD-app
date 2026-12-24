@@ -45,7 +45,9 @@ def test_every_setup_has_a_script_that_builds_it_and_runs_it():
         assert code.startswith("# ") and code.endswith("\n")
         assert "using IncompressibleCFD\n" in code
         # A turbulence model gives the explicit schemes no default step
-        dt = "dt = 2e-4, " if options.turbulent and options.time_scheme != "rk3cn" else ""
+        explicit = options.turbulent and options.time_scheme != "rk3cn"
+        dt = (f"dt = {js._TURBULENT_DT[options.problem][options.time_scheme]}, " if explicit
+              else "")
         assert (f"s = simulate(pb, disc, {js._SCHEMES[options.time_scheme]}; {dt}tol = 1e-6)"
                 in code)
         assert ("struct Setup <: Problem" in code) == (options.problem == "cavity"
@@ -138,6 +140,11 @@ def test_the_scalar_takes_its_conditions_and_its_options():
     ({"problem": "rayleigh_benard", "periodic": True},
      "RayleighBenard(Ra = 1e4, Pr = 0.71, L = 1.0, periodic = true, perturbation = 0.01)",
      "MAC2(64, 64)"),
+    ({"problem": "turbulent_channel"},
+     "TurbulentChannel(Re_τ = 1000.0, L = 1.0, model = KEpsilon())", "MAC2(4, 32)"),
+    ({"problem": "turbulent_step"},
+     "TurbulentBackwardStep(Re = 34300.0, upstream = 100.0, downstream = 50.0, Tu = 0.01,\n"
+     "                           ratio = 10.0, model = KEpsilon())", "MAC2(1200, 72)"),
 ])
 def test_each_problem_s_script_builds_its_type_at_its_defaults(variant, problem, disc):
     options = me.normalise(me.Options(**variant))
@@ -145,9 +152,11 @@ def test_each_problem_s_script_builds_its_type_at_its_defaults(variant, problem,
     assert f"\npb = {problem}\n" in code
     assert f"\ndisc = {disc}\n" in code
     assert "struct Setup" not in code and "WithScalars" not in code
-    # The step's block takes RK3, as the package's README runs it
-    scheme = "RK3()" if options.inlet else "RK3CN()"
-    assert f"s = simulate(pb, disc, {scheme}; tol = 1e-6)" in code
+    # A block takes RK3, as the package's README runs it, and with a turbulence model a step
+    # of its own
+    scheme = "RK3()" if options.blocks else "RK3CN()"
+    dt = "dt = 0.02, " if options.problem == "turbulent_step" else ""
+    assert f"s = simulate(pb, disc, {scheme}; {dt}tol = 1e-6)" in code
 
 
 def test_the_step_takes_a_quarter_as_many_cells_across_its_channel_and_at_least_4():
@@ -155,6 +164,21 @@ def test_the_step_takes_a_quarter_as_many_cells_across_its_channel_and_at_least_
     assert "disc = MAC2(120, 4)" in js.script(step, cells=16, tend=0.05)
     assert "disc = MAC2(120, 4)" in js.script(step, cells=8)
     assert "disc = DGSEM(30, 1, 4)" in js.script(replace(step, discretization="dgsem"), cells=16)
+
+
+def test_the_turbulent_problems_take_cells_of_their_own():
+    channel = me.Options(problem="turbulent_channel")
+    # 4 along the channel, where the flow does not change, and half as many across it
+    assert "disc = MAC2(4, 8)" in js.script(channel, cells=16, tend=0.05)
+    assert "disc = MAC2(4, 4)" in js.script(channel, cells=8)
+    assert "disc = DGSEM(1, 1, 4)" in js.script(replace(channel, discretization="dgsem"),
+                                                cells=16)
+    # An eighth as many, an even number and at least 2, along each unit of length of the
+    # step, whose block's edges then lie on grid lines
+    step = me.Options(problem="turbulent_step")
+    assert "disc = MAC2(300, 18)" in js.script(step, cells=16, tend=0.05)
+    assert "disc = MAC2(300, 18)" in js.script(step, cells=8)
+    assert "disc = MAC2(600, 36)" in js.script(step, cells=32)
 
 
 def test_a_second_scalar_takes_conditions_a_diffusivity_and_a_buoyancy_of_its_own():
@@ -193,10 +217,18 @@ def test_the_k_epsilon_model_wraps_the_problem_with_an_inflow_s_k_and_epsilon():
     assert code.index("pb = Setup(") < code.index("k_in = ")
 
 
-def test_the_explicit_schemes_take_dt_with_a_turbulence_model():
+@pytest.mark.parametrize("problem, steps", [
+    ("cavity", {"euler": "2e-4", "ab2": "2e-4", "rk3": "2e-4"}),
+    ("turbulent_channel", {"euler": "2e-5", "ab2": "1e-5", "rk3": "1e-3"}),
+    ("turbulent_step", {"euler": "2e-4", "ab2": "1e-4", "rk3": "0.02"}),
+])
+def test_the_explicit_schemes_take_dt_with_a_turbulence_model(problem, steps):
     for scheme, constructor in js._SCHEMES.items():
-        options = me.Options(viscosity="k_epsilon", time_scheme=scheme)
-        dt = "" if scheme == "rk3cn" else "dt = 2e-4, "
+        options = me.normalise(me.Options(problem=problem, viscosity="k_epsilon",
+                                          time_scheme=scheme))
+        if options.time_scheme != scheme:
+            continue        # the turbulent step's block takes no RK3CN
+        dt = f"dt = {steps[scheme]}, " if scheme in steps else ""
         assert f"s = simulate(pb, disc, {constructor}; {dt}tol = 1e-6)" in js.script(options)
         assert f"s = simulate(pb, disc, {constructor}; {dt}tend = 0.05)" in js.script(
             options, cells=16, tend=0.05)

@@ -135,7 +135,8 @@ def turbulence_setups():
 #: Each of the package's problems, in each of its variants.
 PROBLEM_VARIANTS = ({"problem": "step"}, {"problem": "step", "inlet": True},
                     {"problem": "heated_cavity"}, {"problem": "rayleigh_benard"},
-                    {"problem": "rayleigh_benard", "periodic": True})
+                    {"problem": "rayleigh_benard", "periodic": True},
+                    {"problem": "turbulent_channel"}, {"problem": "turbulent_step"})
 
 
 @lru_cache(maxsize=None)
@@ -804,8 +805,8 @@ def test_stretched_cells_only_add_the_grid():
         if (options.x_spacing, options.y_spacing, options.discretization) != (
                 "uniform", "uniform", "mac2"):
             continue
-        if options.problem == "step" and options.inlet:
-            continue                        # its block takes uniform cells only
+        if options.blocks:
+            continue                        # a block takes uniform cells only
         uniform = me.sections(options)
         for x, y in (("west", "uniform"), ("uniform", "mapped"), ("both", "north")):
             stretched = me.sections(replace(options, x_spacing=x, y_spacing=y))
@@ -1404,8 +1405,9 @@ def test_a_problem_of_the_package_sets_all_but_its_discretization():
     for variant in PROBLEM_VARIANTS:
         options = me.Options(**variant)
         shown = {name for name in me.OPTION_NAMES if me.choices(name, options) is not None}
-        own = {"inlet"} if options.problem == "step" else (
-            {"periodic"} if options.problem == "rayleigh_benard" else set())
+        own = ({"inlet"} if options.problem == "step" else
+               {"periodic"} if options.problem == "rayleigh_benard" else
+               {"viscosity"} if options.problem in me.TURBULENT_PROBLEMS else set())
         assert shown == {"problem", *own, "discretization", "convection", "time_scheme",
                          "x_spacing", "y_spacing"}
     # What the cavity's sidebar had goes back to its defaults, and comes back with the cavity
@@ -1445,13 +1447,15 @@ def test_each_problem_takes_the_sides_of_its_type():
     assert not layer.cavity_walls
 
 
-def test_no_problem_is_within_mac4_and_the_step_s_block_is_within_mac2_alone():
+def test_no_problem_is_within_mac4_and_blocks_and_turbulence_are_within_mac2_alone():
     for variant in PROBLEM_VARIANTS:
         assert me.unsupported(me.Options(discretization="mac4", **variant))
         assert not me.unsupported(me.Options(**variant))
         dgsem = me.unsupported(me.Options(discretization="dgsem", **variant))
         assert dgsem == (["The DGSEM takes no solid blocks, which MAC2 alone takes."]
-                         if variant.get("inlet") else [])
+                         * me.Options(**variant).blocks
+                         + ["The DGSEM takes no turbulence model, which MAC2 alone takes."]
+                         * (variant["problem"] in me.TURBULENT_PROBLEMS))
     assert me.unsupported(me.Options(problem="heated_cavity", discretization="mac4")) == [
         "MAC4 carries no scalar."]
     assert me.unsupported(me.Options(problem="step", discretization="mac4")) == [
@@ -1499,6 +1503,88 @@ def test_the_step_s_inlet_channel_ends_in_the_block_below_it():
                                         r"\quad B = (0, L_{\mathrm{in}}) \times "
                                         r"\left(0, \frac{1}{2}\right)")
     assert "Erturk (2008)" in conditions.text
+
+
+def test_the_turbulent_problems_take_the_k_epsilon_model():
+    for problem in me.TURBULENT_PROBLEMS:
+        options = me.Options(problem=problem)
+        assert me.choices("viscosity", options) == {"k_epsilon": me.VISCOSITIES["k_epsilon"]}
+        assert options.turbulent and me.normalise(options).viscosity == "k_epsilon"
+        assert me.choices("density", options) is None
+        titles = [found.title for found in me.sections(options)]
+        assert titles[:6] == ["Mass and momentum", "Turbulence model", "Wall functions",
+                              "Initial condition", "Boundary conditions",
+                              "Turbulence boundary conditions"]
+        assert titles[-1] == "Stepping k and ε"
+        momentum = section(options, "Mass and momentum").equations
+        assert r"\nabla \cdot [2 (\nu + \nu_t)\, \mathbf{S}(\mathbf{u})]" in momentum[1]
+        assert "model = KEpsilon()" in section(options, "Mass and momentum").after
+    assert me.choices("viscosity", me.Options(problem="step")) is None
+
+
+def test_a_force_drives_the_turbulent_channel_between_two_walls():
+    options = me.Options(problem="turbulent_channel")
+    assert [options.condition(side) for side in me.SIDES] == ["no_slip", "periodic", "no_slip",
+                                                             "periodic"]
+    momentum = section(options, "Mass and momentum").equations
+    assert momentum[1].endswith(r"\mathbf{S}(\mathbf{u})] + \mathbf{f}")
+    assert momentum[3] == r"\nu = \frac{1}{\mathrm{Re}_\tau}, \quad \mathbf{f} = (1, 0)"
+    references = {symbol.tex: symbol.julia for symbol in me.symbols(options)}
+    assert references[r"\mathrm{Re}_\tau"] == "TurbulentChannel:Re_τ"
+    assert references["L"] == "TurbulentChannel:L"
+    assert references[r"\mathbf{f}"] == "IncompressibleCFD.forcing"
+    initial = section(options, "Initial condition").equations
+    assert initial[:2] == (
+        r"\mathbf{u}(x, y, 0) = \left(\frac{8}{7}\, U (1 - |1 - y|)^{1/7}, 0\right)",
+        r"U = \frac{\ln \mathrm{Re}_\tau}{0.41} + 5.2 - \frac{1}{0.41}")
+    assert section(options, "Boundary conditions").equations == (
+        r"u = 0, \quad v = 0 \qquad \mathrm{at}\ y = 0",
+        r"\mathbf{u}(0, y, t) = \mathbf{u}(L, y, t), \quad p(0, y, t) = p(L, y, t)",
+        r"u = 0, \quad v = 0 \qquad \mathrm{at}\ y = 2")
+    assert section(options, "Turbulence boundary conditions").equations == (
+        r"\frac{\partial k}{\partial y} = 0, \quad \frac{\partial \varepsilon}{\partial y} = 0 "
+        r"\qquad \mathrm{at}\ y = 0",
+        r"k(0, y, t) = k(L, y, t), \quad \varepsilon(0, y, t) = \varepsilon(L, y, t)",
+        r"\frac{\partial k}{\partial y} = 0, \quad \frac{\partial \varepsilon}{\partial y} = 0 "
+        r"\qquad \mathrm{at}\ y = 2")
+    # RK3CN with it, on stretched cells too
+    assert list(me.choices("time_scheme", options)) == list(me.TIME_SCHEMES)
+    assert me.choices("y_spacing", options) == me.SPACINGS["y"]
+
+
+def test_the_turbulent_step_s_inflow_brings_turbulence_past_a_block():
+    options = me.Options(problem="turbulent_step")
+    assert [options.condition(side) for side in me.SIDES] == ["no_slip", "outflow", "no_slip",
+                                                             "inflow"]
+    references = {symbol.tex: symbol.julia for symbol in me.symbols(me.normalise(options))}
+    assert references[r"\mathrm{Re}"] == "TurbulentBackwardStep:Re"
+    assert references[r"L_{\mathrm{u}}"] == "TurbulentBackwardStep:upstream"
+    assert references[r"L_{\mathrm{d}}"] == "TurbulentBackwardStep:downstream"
+    assert references["B"] == "IncompressibleCFD.solids"
+    assert references[r"\mathrm{Tu}"] == "TurbulentBackwardStep:Tu"
+    assert references[r"r_\nu"] == "TurbulentBackwardStep:ratio"
+    initial = section(options, "Initial condition").equations
+    assert initial[-1] == (r"k_{\mathrm{in}} = \frac{3}{2} \mathrm{Tu}^2, \quad "
+                           r"\varepsilon_{\mathrm{in}} = \frac{C_\mu k_{\mathrm{in}}^2}{r_\nu \nu}")
+    conditions = section(options, "Boundary conditions").equations
+    assert conditions[1].endswith(r"p = 0 \qquad \mathrm{at}\ x = L_{\mathrm{u}} + L_{\mathrm{d}}")
+    assert r"u = 1, \quad v = 0 \qquad \mathrm{at}\ x = 0,\ 1 < y < 9" in conditions
+    assert conditions[-1] == (r"u = 0, \quad v = 0 \qquad \mathrm{on}\ \partial B, \quad "
+                              r"B = (0, L_{\mathrm{u}}) \times (0, 1)")
+    turbulence = section(options, "Turbulence boundary conditions")
+    assert turbulence.equations[-1] == (r"k = k_{\mathrm{in}}, \quad "
+                                        r"\varepsilon = \varepsilon_{\mathrm{in}} \qquad "
+                                        r"\mathrm{at}\ x = 0")
+    assert "`TurbulentBackwardStep` gives" in turbulence.text
+    assert "the block's sides among them" in turbulence.after
+    # The block takes the explicit schemes, RK3 first, on uniform cells
+    assert list(me.choices("time_scheme", options)) == ["rk3", "euler", "ab2"]
+    assert me.choices("x_spacing", options) == {"uniform": "Uniform"}
+    assert me.normalise(options).time_scheme == "rk3"
+    # The package's example convects the velocity with VanLeer
+    assert "`VanLeer()`" in section(options, "Convection").after
+    assert "`VanLeer()`" not in section(replace(options, convection="van_leer"),
+                                        "Convection").after
 
 
 @pytest.mark.parametrize("variant, kind", [
@@ -1556,6 +1642,7 @@ def test_rayleigh_benard_starts_from_a_perturbed_conduction_profile(periodic, wa
     ({"problem": "step"}, r"x_i = L\, s_x", r"y_i = s_y"),
     ({"problem": "heated_cavity"}, r"x_i = s_x", r"y_i = H\, s_y"),
     ({"problem": "rayleigh_benard"}, r"x_i = L\, s_x", r"y_i = s_y"),
+    ({"problem": "turbulent_channel"}, r"x_i = L\, s_x", r"y_i = 2\, s_y"),
 ])
 def test_the_grid_of_a_problem_spans_its_own_rectangle(variant, x, y):
     grid = section(me.Options(x_spacing="both", y_spacing="mapped", **variant), "Grid")
@@ -1579,6 +1666,17 @@ def test_the_summary_and_assumptions_name_the_problem():
     assert ("The density varies with the temperature, linearly and only in the weight: the "
             "Boussinesq approximation." in me.assumptions(me.Options(problem="heated_cavity")))
     assert not any("buoyancy" in text for text in me.assumptions(me.Options(problem="step")))
+    assert me.summary(me.Options(problem="turbulent_step")) == (
+        "Driver & Seegmiller's (1985) backward-facing step, as NASA's Turbulence Modeling "
+        "Resource poses it: a turbulent inflow through the west side grows boundary layers "
+        "along the channel's walls, passes a step and leaves through an outflow on the east "
+        "side, closed by the k-ε model with wall functions. RK3 steps it in time.")
+    channel = me.assumptions(me.Options(problem="turbulent_channel"))
+    assert "The flow repeats along $x$ with the period $L$." in channel
+    assert any(text.startswith("Next to a no-slip wall the mean flow follows the log law")
+               for text in channel)
+    assert ("The outflow lies far enough downstream to leave the flow ahead of it undisturbed."
+            in me.assumptions(me.Options(problem="turbulent_step")))
 
 
 # ── numbers and the symbol table ─────────────────────────────────────────────

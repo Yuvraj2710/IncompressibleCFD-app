@@ -24,8 +24,10 @@ DifferentiallyHeatedCavity:Ra
 Dirichlet.value
 IncompressibleCFD.cell_faces
 IncompressibleCFD.eddy_viscosity
+IncompressibleCFD.forcing
 IncompressibleCFD.lid_speed
 IncompressibleCFD.limiter
+IncompressibleCFD.solids
 IncompressibleCFD.velocity_scale
 IncompressibleCFD.viscosity
 IncompressibleCFD.wall_shear_stress
@@ -65,6 +67,13 @@ Scalar:diffusivity
 Scalar:initial
 Scalar:source
 ScalarDensity.f
+TurbulentBackwardStep:Re
+TurbulentBackwardStep:Tu
+TurbulentBackwardStep:downstream
+TurbulentBackwardStep:ratio
+TurbulentBackwardStep:upstream
+TurbulentChannel:L
+TurbulentChannel:Re_τ
 WithDensity.model
 WithScalars.scalars
 WithViscosity.model

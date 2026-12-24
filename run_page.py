@@ -372,7 +372,10 @@ cells = left.select_slider(
     "Cells along each direction", CELLS, value=16, key="run_cells",
     help="MAC2 and MAC4 take as many cells; the DGSEM an eighth as many elements, of degree 4. "
          "The backward-facing step takes a quarter as many, at least 4, across its channel, and "
-         "as many along each unit of its length.")
+         "as many along each unit of its length; the turbulent channel half as many across it, "
+         "and 4 along it, where the flow does not change; and the turbulent step an eighth as "
+         "many, rounded down to an even number and at least 2, along each unit of its length, "
+         "the step's height, across and along.")
 steady = right.radio("Run", ["To a steady state", "Up to a time"], horizontal=True,
                      key="run_until") == "To a steady state"
 tend = None if steady else right.number_input("Up to the time", min_value=0.01, value=1.0,

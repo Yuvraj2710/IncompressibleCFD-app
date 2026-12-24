@@ -33,8 +33,15 @@ _VISCOSITY_MODELS = {
 }
 #: The step the explicit schemes take with a turbulence model, whose viscosity has no bounds
 #: known beforehand and so gives them no default step: within the limits of each on the
-#: cavity's 64 cells while the eddy viscosity stays below about six times the fluid's.
-_TURBULENT_DT = "2e-4"
+#: problem's grid of 64 cells, over the range of ν + ν_t it reaches. In the cavity, one step is
+#: within them all while the eddy viscosity stays below about six times the fluid's; in the
+#: package's turbulent problems, whose ν is small, Euler's and AB2's limits 2ν/U² and ν/U² of
+#: the smallest ν + ν_t bind.
+_TURBULENT_DT = {
+    "cavity": {"euler": "2e-4", "ab2": "2e-4", "rk3": "2e-4"},
+    "turbulent_channel": {"euler": "2e-5", "ab2": "1e-5", "rk3": "1e-3"},
+    "turbulent_step": {"euler": "2e-4", "ab2": "1e-4", "rk3": "0.02"},
+}
 #: With an inflow, the k-ε model takes the values of k and ε the inflow brings, and the
 #: flow's conditions on the other sides.
 _INFLOW_TURBULENCE = [
@@ -115,6 +122,20 @@ def _package_problem(o: me.Options) -> list[str]:
                 "channel ahead",
                 "# of it, or 0.0 for none",
                 f"pb = BackwardFacingStep(Re = 800.0, L = 30.0, inlet = {_INLET if o.inlet else 0.0})"]
+    if o.problem == "turbulent_channel":
+        return ["# The channel: Re_τ and its length L, between walls at y = 0 and y = 2, and the "
+                "k-ε model",
+                "# of turbulence, with wall functions",
+                "pb = TurbulentChannel(Re_τ = 1000.0, L = 1.0, model = KEpsilon())"]
+    if o.problem == "turbulent_step":
+        return ["# The step: Re, the lengths of the channel ahead of it and behind it, the "
+                "inflow's",
+                "# turbulence intensity Tu and the ratio of its eddy viscosity to the fluid's, "
+                "and the k-ε",
+                "# model of turbulence, with wall functions",
+                "pb = TurbulentBackwardStep(Re = 34300.0, upstream = 100.0, downstream = 50.0, "
+                "Tu = 0.01,",
+                "                           ratio = 10.0, model = KEpsilon())"]
     if o.problem == "heated_cavity":
         return ["# The cavity: Ra, Pr and its height H, in units of its width",
                 "pb = DifferentiallyHeatedCavity(Ra = 1e5, Pr = 0.71, H = 1.0)"]
@@ -130,8 +151,17 @@ _INLET = 10.0
 
 
 def _cells(o: me.Options, cells: int) -> tuple[int, int]:
-    """The cells along x and y: cells along each, or along the step's channel a quarter as
-    many across it, at least 4, and as many along each unit of its length."""
+    """The cells along x and y: cells along each; along the step's channel a quarter as many
+    across it, at least 4, and as many along each unit of its length; along the turbulent
+    channel 4, where the flow does not change, and half as many across it; and along each
+    unit of length of the turbulent step, the step's height, an eighth as many, rounded down
+    to an even number and at least 2, across and along, so that the block's edges lie on
+    grid lines."""
+    if o.problem == "turbulent_channel":
+        return 4, 2 * max(cells // 4, 1)
+    if o.problem == "turbulent_step":
+        per_unit = 2 * max(cells // 16, 1)
+        return 150 * per_unit, 9 * per_unit
     if o.problem != "step":
         return cells, cells
     across = max(cells // 4, 4)
@@ -196,7 +226,7 @@ def _discretization(o: me.Options, cells: int) -> str:
     nx, ny = _cells(o, cells)
     if o.discretization == "dgsem":
         elements = max(ny // 8, 1)
-        return f"DGSEM({elements * nx // ny}, {elements}, 4)"
+        return f"DGSEM({max(elements * nx // ny, 1)}, {elements}, 4)"
     spacings = [f"{d} = {_spacing(o, d)}" for d in ("x", "y")
                 if getattr(o, f"{d}_spacing") != "uniform"]
     if o.convection != "central":
@@ -304,7 +334,7 @@ def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -
     scheme = _SCHEMES[o.time_scheme]
     # A turbulence model gives the explicit schemes no default step
     explicit = o.turbulent and o.time_scheme != "rk3cn"
-    dt = f"dt = {_TURBULENT_DT}, " if explicit else ""
+    dt = f"dt = {_TURBULENT_DT[o.problem][o.time_scheme]}, " if explicit else ""
     lines = [
         "# " + line for line in _wrap(me.summary(o).replace("$", ""), 90)
     ] + [

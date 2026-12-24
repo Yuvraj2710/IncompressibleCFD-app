@@ -41,6 +41,9 @@ release notes.
   equations of k and ε, the log law in the cells next to a no-slip wall, the conditions
   and initial values of k and ε, and how MAC2 steps them, with their symbols and Julia
   scripts; CI runs them.
+- The model equations page takes the package's turbulent channel and backward-facing step,
+  `TurbulentChannel` and `TurbulentBackwardStep`, which the k-ε model with wall functions
+  closes, with their equations, symbols and Julia scripts; CI runs their scripts.
 
 ### Changed
 
