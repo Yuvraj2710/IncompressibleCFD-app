@@ -32,15 +32,33 @@ _VISCOSITY_MODELS = {
     "carreau": "Carreau(zero_shear = 0.01, infinite_shear = 1e-3, time = 1.0, index = 0.5)",
 }
 #: The step the explicit schemes take with a turbulence model, whose viscosity has no bounds
-#: known beforehand and so gives them no default step: within the limits of each on the
-#: problem's grid of 64 cells, over the range of ν + ν_t it reaches. In the cavity, one step is
-#: within them all while the eddy viscosity stays below about six times the fluid's; in the
-#: package's turbulent problems, whose ν is small, Euler's and AB2's limits 2ν/U² and ν/U² of
-#: the smallest ν + ν_t bind.
+#: known beforehand and so gives them no default step: within the limits of each, as the page
+#: sets them out, on the problem's grid of 64 cells over the range of ν + ν_t its flow reaches
+#: in a run to its steady state, by the spacing of the narrowest cells: uniform or mapped,
+#: clustered toward both sides, or toward one. In the package's turbulent problems, whose ν is
+#: small, Euler's and AB2's limits 2ν/U² and ν/U² of the smallest ν + ν_t bind.
+#: - In the cavity, on cells uniform, mapped or clustered toward both sides, ν + ν_t reaches
+#:   at most 1.28ν, so that 2e-4 is within AB2's h_ν²/(8ν) even on the narrowest of these,
+#:   4.9e-3 wide: 2.4e-4. On cells clustered toward one side it reaches 2.1ν, in a corner
+#:   where both directions cluster, on cells 2.4e-3 wide: there Euler's h_ν²/(4ν), AB2's
+#:   h_ν²/(8ν) and RK3's 2.51 h_ν²/(8ν) are 6.6e-5, 3.3e-5 and 8.3e-5.
+#: - In the channel ν + ν_t is smallest at the walls in the first steps: 8.2ν on mapped cells,
+#:   3.8ν on cells clustered toward both walls and 2.4ν toward one, where Euler's limit is
+#:   4.3e-5, 2.0e-5 and 1.2e-5, and AB2's 2.1e-5, 9.8e-6 and 6.2e-6. RK3's √3 h_c/(2U) is
+#:   1.7e-3 on cells clustered toward both walls, and toward one, where x clusters too, its
+#:   2.51 h_ν²/(8ν) of the largest ν + ν_t, 118ν, is 4.9e-4. Its 4 cells along x, clustered
+#:   or not, leave these steps within the limits: the cells across it decide.
+#: - The step's uniform cells see ν + ν_t from 4.5ν to 1600ν, where Euler's limit is 2.6e-4,
+#:   AB2's 1.3e-4 and RK3's 0.11.
 _TURBULENT_DT = {
-    "cavity": {"euler": "2e-4", "ab2": "2e-4", "rk3": "2e-4"},
-    "turbulent_channel": {"euler": "2e-5", "ab2": "1e-5", "rk3": "1e-3"},
-    "turbulent_step": {"euler": "2e-4", "ab2": "1e-4", "rk3": "0.02"},
+    "cavity": {"uniform": {"euler": "2e-4", "ab2": "2e-4", "rk3": "2e-4"},
+               "both": {"euler": "2e-4", "ab2": "2e-4", "rk3": "2e-4"},
+               "one side": {"euler": "6e-5", "ab2": "3e-5", "rk3": "8e-5"}},
+    "turbulent_channel": {"uniform": {"euler": "2e-5", "ab2": "1e-5", "rk3": "1e-3"},
+                          "both": {"euler": "1.5e-5", "ab2": "7.5e-6", "rk3": "1e-3"},
+                          "one side": {"euler": "1e-5", "ab2": "5e-6", "rk3": "4e-4"}},
+    # The block keeps the step's cells uniform
+    "turbulent_step": {"uniform": {"euler": "2e-4", "ab2": "1e-4", "rk3": "0.02"}},
 }
 #: When the flow of each problem with a turbulence model is steady, as RK3 finds it on the
 #: problem's grid of 64 cells. Where reaching it takes more steps of dt than simulate's
@@ -112,6 +130,16 @@ def _spacing(o: me.Options, direction: str) -> str:
         # Cells 0.85 times as wide as uniform ones at the ends, 1.15 times in the middle
         return "MappedSpacing(ξ -> ξ - 0.15 * sin(2π * ξ) / 2π)"
     return f"ClusteredSpacing(2.0; toward = :{spacing})"
+
+
+def _turbulent_dt(o: me.Options) -> str:
+    """The step of an explicit scheme with a turbulence model."""
+    # The channel's narrowest cells are those across it, at its walls
+    spacings = {o.y_spacing} if o.problem == "turbulent_channel" else {o.x_spacing, o.y_spacing}
+    # A spacing clustered toward one side has that side's name
+    narrowest = ("one side" if spacings & set(me.SIDES) else
+                 "both" if "both" in spacings else "uniform")
+    return _TURBULENT_DT[o.problem][narrowest][o.time_scheme]
 
 
 def _cavity(o: me.Options) -> str:
@@ -348,7 +376,7 @@ def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -
     scheme = _SCHEMES[o.time_scheme]
     # A turbulence model gives the explicit schemes no default step
     explicit = o.turbulent and o.time_scheme != "rk3cn"
-    step = _TURBULENT_DT[o.problem][o.time_scheme] if explicit else ""
+    step = _turbulent_dt(o) if explicit else ""
     dt = f"dt = {step}, " if explicit else ""
     maxit = _maxit(o, step) if explicit and tend is None else None
     lines = [
