@@ -55,6 +55,12 @@ release notes.
   functions and Spalart–Allmaras's, which read the distance to the nearest wall, and how
   MAC2 steps them, with their symbols and Julia scripts; CI runs their scripts. An inflow
   leaves SST out, its flow from an inflow to an outflow never settling.
+- The model equations page takes turbulent natural convection: the differentially heated
+  cavity closed by a model that resolves the viscous sublayer is Betts & Bokhari's tall
+  cavity, as the package's example sets it up, where the turbulence carries heat, with
+  κ + ν_t/σ_t, and the stratification produces or destroys k, with the matching term in ε's
+  or ω's equation; and the cavity's floor and ceiling may conduct heat,
+  `DifferentiallyHeatedCavity(ends = :conducting)`. CI runs its scripts.
 
 ### Changed
 

@@ -452,7 +452,8 @@ def test_the_buoyancy_adds_its_force_to_the_momentum_balance():
 
 
 @pytest.mark.parametrize("problem, own", [
-    ("step", {"inlet"}), ("heated_cavity", set()), ("rayleigh_benard", {"periodic"}),
+    ("step", {"inlet"}), ("heated_cavity", {"ends", "viscosity"}),
+    ("rayleigh_benard", {"periodic"}),
     ("turbulent_channel", {"viscosity"}), ("turbulent_step", {"viscosity"}),
 ])
 def test_a_problem_of_the_package_leaves_only_the_discretization_to_pick(problem, own):
@@ -474,6 +475,14 @@ def test_a_problem_of_the_package_leaves_only_the_discretization_to_pick(problem
             assert equations(at) == expected_equations(me.Options(problem=problem,
                                                                   viscosity="chien"))
             assert at.query_params["viscosity"] == "chien"
+    elif problem == "heated_cavity":
+        # Conducting ends, and a model that makes it Betts & Bokhari's tall cavity
+        choose(at, "ends", "conducting")
+        choose(at, "viscosity", "chien")
+        assert not at.exception
+        assert equations(at) == expected_equations(me.normalise(me.Options(
+            problem=problem, ends="conducting", viscosity="chien")))
+        assert at.query_params["ends"] == "conducting"
     elif own:
         (name,) = own
         at.sidebar.toggle(key=f"option_{name}").set_value(True).run()
@@ -794,7 +803,9 @@ def test_an_example_sets_up_the_sidebar(name):
     assert not at.exception
     options = me.EXAMPLES[name]
     assert equations(at) == expected_equations(options)
-    for side in me.SIDES:
+    assert at.sidebar.selectbox(key="option_problem").value == options.problem
+    # A problem of the package sets its sides, which the sidebar leaves out
+    for side in me.SIDES if options.problem == "cavity" else ():
         assert at.sidebar.selectbox(key=f"option_{side}").value == options.condition(side)
     # The menu clears, so it names no setup the visitor goes on to change
     assert at.sidebar.selectbox(key="example").value is None

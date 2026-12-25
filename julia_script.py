@@ -71,9 +71,11 @@ _TURBULENT_DT = {
 }
 #: When the flow of each problem with a turbulence model is steady, as RK3 finds it on the
 #: problem's grid of 64 cells. Where reaching it takes more steps of dt than simulate's
-#: 400 000, a run to it allows half as many again as it needs.
+#: 400 000, a run to it allows half as many again as it needs. In the tall cavity, on its
+#: 32 × 256 cells, the slowest model, Launder & Sharma's, settles by t ≈ 553 with insulated
+#: ends, and by t ≈ 571 with conducting ones, as the package's example has it.
 _STEADY_BY = {"cavity": 22, "turbulent_channel": 140, "turbulent_step": 250,
-              "inflow cavity": 40}
+              "inflow cavity": 40, "heated_cavity": 600}
 #: Where a model's flow is steady later than _STEADY_BY has it: the k-ω models' channel.
 _MODEL_STEADY_BY = {("turbulent_channel", "k_omega"): 155, ("turbulent_channel", "sst"): 145}
 
@@ -207,7 +209,8 @@ def _first_y_plus(cells: int) -> float:
 def _spacing(o: me.Options, direction: str) -> str:
     spacing = getattr(o, f"{direction}_spacing")
     if spacing == "both":
-        strength = _RESOLVING if direction == "y" and _resolves_sublayer(o) else 1.5
+        strength = (_RESOLVING if direction == "y" and _resolves_sublayer(o) else
+                    2.0 if o.turbulent_convection else 1.5)
         return f"ClusteredSpacing({strength})"
     if spacing == "mapped":
         # Cells 0.85 times as wide as uniform ones at the ends, 1.15 times in the middle
@@ -225,10 +228,14 @@ def _spacing(o: me.Options, direction: str) -> str:
 #: reaches in some 2 600, the flow being the same all along x.
 _RESOLVING_DT = {"euler": "5e-6", "ab2": "2.5e-6", "rk3": "2.5e-5", "rk3cn": "0.05"}
 _SST_RK3_DT = "2e-5"
+#: RK3CN's step in the turbulent tall cavity, the package's example's.
+_CONVECTION_DT = "0.02"
 
 
 def _turbulent_dt(o: me.Options) -> str:
     """The step a script takes with a turbulence model, or none for RK3CN's default."""
+    if o.turbulent_convection:
+        return _CONVECTION_DT
     if _resolves_sublayer(o):
         if o.viscosity == "sst" and o.time_scheme == "rk3":
             return _SST_RK3_DT
@@ -270,9 +277,17 @@ def _package_problem(o: me.Options) -> list[str]:
                 "pb = TurbulentBackwardStep(Re = 34300.0, upstream = 100.0, downstream = 50.0, "
                 "Tu = 0.01,",
                 "                           ratio = 10.0, model = KEpsilon())"]
+    ends = ", ends = :conducting" if o.ends == "conducting" else ""
+    if o.turbulent_convection:
+        return ["# " + line for line in _wrap(
+                    "Betts & Bokhari's tall cavity, as the package's example has it: Ra, Pr and "
+                    "its height H, in units of its width, and " + _MODEL_COMMENTS[o.viscosity],
+                    98)] + [
+                f"pb = DifferentiallyHeatedCavity(Ra = 0.86e6, Pr = 0.71, H = 2180 / 76.2{ends})",
+                f"pb = WithViscosity(pb, {me.TURBULENCE_TYPES[o.viscosity]}())"]
     if o.problem == "heated_cavity":
         return ["# The cavity: Ra, Pr and its height H, in units of its width",
-                "pb = DifferentiallyHeatedCavity(Ra = 1e5, Pr = 0.71, H = 1.0)"]
+                f"pb = DifferentiallyHeatedCavity(Ra = 1e5, Pr = 0.71, H = 1.0{ends})"]
     return ["# The layer: Ra, Pr, its length L, in units of its height, whether it is periodic "
             "along x,",
             "# and the amplitude of the perturbation the temperature starts with",
@@ -293,6 +308,10 @@ def _cells(o: me.Options, cells: int) -> tuple[int, int]:
     across and along, so that the block's edges lie on grid lines."""
     if o.problem == "turbulent_channel":
         return 4, cells if _resolves_sublayer(o) else 2 * max(cells // 4, 1)
+    if o.turbulent_convection:
+        # The tall cavity's, as the package's example has them: eight times as many along
+        # its height as across it, half as many across it as cells
+        return 2 * max(cells // 4, 1), 8 * max(cells // 2, 2)
     if o.problem == "turbulent_step":
         per_unit = 2 * max(cells // 16, 1)
         return 150 * per_unit, 9 * per_unit
@@ -505,7 +524,10 @@ def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -
           if explicit else []),
         *(["# RK3CN's default step, which the narrowest cells set, would take some 430 000 steps",
            "# to the steady state: this is the step of the package's example of the channel"]
-          if step and not explicit else []),
+          if step and not explicit and not o.turbulent_convection else []),
+        *(["# RK3CN takes the step of the package's example of the tall cavity: its default "
+           "follows", "# the cells at the walls"]
+          if o.turbulent_convection else []),
         *_run(o, scheme, step, tend),
         'println("steps: ", s.iters, ", time: ", s.t, ", max |div u|: ", s.divmax)',
     ]

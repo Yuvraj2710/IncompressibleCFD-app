@@ -46,10 +46,11 @@ def test_every_setup_has_a_script_that_builds_it_and_runs_it():
         assert "using IncompressibleCFD\n" in code
         # A turbulence model gives the explicit schemes no default step
         explicit = options.turbulent and options.time_scheme != "rk3cn"
-        # and RK3CN on the cells that resolve the channel's viscous sublayer the package's
-        # example's
+        # and RK3CN on the cells that resolve the channel's viscous sublayer, or in the tall
+        # cavity, the package's example's
         step = js._turbulent_dt(options) if options.turbulent else ""
-        assert bool(step) == (explicit or js._resolves_sublayer(options))
+        assert bool(step) == (explicit or js._resolves_sublayer(options)
+                              or options.turbulent_convection)
         dt = f"dt = {step}, " if step else ""
         # A model's turbulence decaying away, up to a time; otherwise the
         # steps a run to the steady state needs where simulate's 400 000 fall short
@@ -564,3 +565,23 @@ def test_the_channel_s_cells_that_resolve_its_sublayer_take_steps_of_their_own(m
             # RK3CN's says whose step it is
             assert ("the step of the package's example of the channel\n" in code) == (
                 scheme == "rk3cn")
+
+
+@pytest.mark.parametrize("model, ends", [("launder_sharma", "conducting"),
+                                         ("spalart_allmaras", "insulated")])
+def test_the_turbulent_tall_cavity_takes_the_package_s_example_s_cells_and_step(model, ends):
+    code = js.script(me.Options(problem="heated_cavity", viscosity=model, ends=ends))
+    conducting = ", ends = :conducting" if ends == "conducting" else ""
+    assert ("pb = DifferentiallyHeatedCavity(Ra = 0.86e6, Pr = 0.71, H = 2180 / 76.2"
+            f"{conducting})\npb = WithViscosity(pb, {me.TURBULENCE_TYPES[model]}())\n") in code
+    assert ("disc = MAC2(32, 256; x = ClusteredSpacing(2.0),\n"
+            "            y = ClusteredSpacing(2.0))\n") in code
+    assert "s = simulate(pb, disc, RK3CN(); dt = 0.02, tol = 1e-6)\n" in code
+    # and 8 × 64 cells on CI's 16
+    assert "disc = MAC2(8, 64;" in js.script(me.Options(problem="heated_cavity", viscosity=model),
+                                             cells=16)
+    # Laminar, the cavity keeps de Vahl Davis's
+    laminar = js.script(me.Options(problem="heated_cavity", ends="conducting"))
+    assert ("pb = DifferentiallyHeatedCavity(Ra = 1e5, Pr = 0.71, H = 1.0, "
+            "ends = :conducting)\n") in laminar
+

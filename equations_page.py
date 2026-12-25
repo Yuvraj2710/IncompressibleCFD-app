@@ -18,7 +18,7 @@ import model_equations as me
 
 # The sidebar under its headings. The choices for an option depend only on those above it.
 SIDEBAR = (
-    ("Problem", ("problem", "inlet", "periodic")),
+    ("Problem", ("problem", "inlet", "periodic", "ends")),
     ("Boundary conditions", ("south", "east", "north", "west")),
     ("Lid", ("ramp",)),
     ("Scalar", ("scalar", "scalar_south", "scalar_east", "scalar_north", "scalar_west",
@@ -33,6 +33,7 @@ LABELS = {
     "problem": "Problem",
     "inlet": "Inlet channel ahead of the step",
     "periodic": "Periodic along x",
+    "ends": "Floor and ceiling",
     "south": "South side, y = 0",
     "east": "East side, x = Lx",
     "north": "North side, y = Ly",
@@ -68,6 +69,9 @@ HELP = {
              "it, rather than the inflow at the step, as Gartling (1990) has it.",
     "periodic": "A layer periodic along x, rather than a box with insulated walls on its east "
                 "and west sides.",
+    "ends": "Insulated floor and ceiling, as de Vahl Davis (1983) has them, or conducting ones, "
+            "at a temperature linear between the hot wall and the cold one, as nearly as "
+            "Betts & Bokhari's (2000) partially conducting ones are.",
     "north": "A moving north wall is the cavity's lid. Periodic sides come in opposite pairs: "
              "the north side is periodic when the south side is, and only then.",
     "west": "Periodic sides come in opposite pairs: the west side is periodic when the east "
@@ -78,7 +82,9 @@ HELP = {
                  "fluid; or, in a flow without a scalar, a model of turbulence, whose eddy "
                  "viscosity joins the fluid's: the k-ε model with wall functions, or a model that "
                  "resolves the viscous sublayer: Launder & Sharma's or Chien's low-Reynolds-number "
-                 "k-ε model, Wilcox's k-ω, Menter's SST or Spalart–Allmaras.",
+                 "k-ε model, Wilcox's k-ω, Menter's SST or Spalart–Allmaras. A model that "
+                 "resolves the viscous sublayer makes the differentially heated cavity Betts & "
+                 "Bokhari's turbulent tall cavity.",
     "density": "A constant density, or one that varies: prescribed in space and time, or a "
                "function of the scalar, which carries it. The density stays constant where "
                "the scalar's buoyancy pushes the flow, as the Boussinesq approximation has it, "

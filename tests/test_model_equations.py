@@ -146,7 +146,10 @@ PROBLEM_VARIANTS = ({"problem": "step"}, {"problem": "step", "inlet": True},
                     {"problem": "rayleigh_benard", "periodic": True},
                     {"problem": "turbulent_channel"}, {"problem": "turbulent_step"},
                     *({"problem": "turbulent_channel", "viscosity": model}
-                      for model in me.RESOLVING_MODELS))
+                      for model in me.RESOLVING_MODELS),
+                    {"problem": "heated_cavity", "ends": "conducting"},
+                    *({"problem": "heated_cavity", "viscosity": model, "ends": ends}
+                      for model in me.RESOLVING_MODELS for ends in me.ENDS))
 
 
 @lru_cache(maxsize=None)
@@ -1586,6 +1589,7 @@ def test_a_problem_of_the_package_sets_all_but_its_discretization():
         shown = {name for name in me.OPTION_NAMES if me.choices(name, options) is not None}
         own = ({"inlet"} if options.problem == "step" else
                {"periodic"} if options.problem == "rayleigh_benard" else
+               {"ends", "viscosity"} if options.problem == "heated_cavity" else
                {"viscosity"} if options.problem in me.TURBULENT_PROBLEMS else set())
         assert shown == {"problem", *own, "discretization", "convection", "time_scheme",
                          "x_spacing", "y_spacing"}
@@ -1634,7 +1638,7 @@ def test_no_problem_is_within_mac4_and_blocks_and_turbulence_are_within_mac2_alo
         assert dgsem == (["The DGSEM takes no solid blocks, which MAC2 alone takes."]
                          * me.Options(**variant).blocks
                          + ["The DGSEM takes no turbulence model, which MAC2 alone takes."]
-                         * (variant["problem"] in me.TURBULENT_PROBLEMS)
+                         * me.Options(**variant).turbulent
                          # A model that resolves the channel's sublayer clusters its cells
                          + ["The DGSEM has uniform elements only."]
                          * (variant.get("viscosity") in me.RESOLVING_MODELS))
@@ -1885,6 +1889,69 @@ def test_the_turbulent_step_s_inflow_brings_turbulence_past_a_block():
     assert "`VanLeer()`" in section(options, "Convection").after
     assert "`VanLeer()`" not in section(replace(options, convection="van_leer"),
                                         "Convection").after
+
+def test_the_heated_cavity_takes_a_model_that_resolves_the_sublayer_and_conducting_ends():
+    heated = me.Options(problem="heated_cavity")
+    assert list(me.choices("viscosity", heated)) == ["constant", *me.RESOLVING_MODELS]
+    assert me.choices("ends", heated) == me.ENDS
+    assert me.choices("ends", me.Options()) is None
+    assert me.normalise(me.Options(ends="conducting")).ends == "insulated"
+    # Betts & Bokhari's tall cavity, on cells clustered toward all four walls, with the step of
+    # the package's example
+    for model in me.RESOLVING_MODELS:
+        options = me.normalise(me.Options(problem="heated_cavity", viscosity=model,
+                                          time_scheme="ab2", x_spacing="uniform"))
+        assert options.turbulent_convection and options.turbulent
+        assert (options.time_scheme, options.x_spacing, options.y_spacing) == (
+            "rk3cn", "both", "both")
+    assert not me.normalise(heated).turbulent_convection
+
+
+@pytest.mark.parametrize("model", me.RESOLVING_MODELS)
+def test_the_turbulence_carries_heat_and_the_stratification_produces_it(model):
+    options = me.normalise(me.Options(problem="heated_cavity", viscosity=model))
+    transport = section(options, "Temperature transport")
+    assert transport.equations[0] == (
+        r"\frac{\partial T}{\partial t} + \nabla \cdot (\mathbf{u}\, T) = \nabla \cdot "
+        r"\left[\left(\kappa + \frac{\nu_t}{\sigma_t}\right) \nabla T\right]")
+    references = {symbol.tex: symbol.julia for symbol in me.symbols(options)}
+    assert references[r"\sigma_t"] == "Scalar:turbulent_prandtl"
+    assert references[r"\mathrm{Ra}"] == "DifferentiallyHeatedCavity:Ra"
+    titles = [found.title for found in me.sections(options)]
+    assert titles[:2] == ["Mass and momentum", "Turbulence model"]
+    assert "Turbulence boundary conditions" in titles
+    momentum = section(options, "Mass and momentum")
+    assert momentum.equations[1].endswith(r"\nabla \cdot [2 (\nu + \nu_t)\, "
+                                          r"\mathbf{S}(\mathbf{u})] + T\, \mathbf{e}_y")
+    assert "`DifferentiallyHeatedCavity(Ra = 0.86e6, Pr = 0.71, H = 2180 / 76.2)`" in (
+        momentum.after)
+    # Spalart–Allmaras has no buoyancy term
+    assert ("Buoyant production" in titles) == (model != "spalart_allmaras")
+    if model == "spalart_allmaras":
+        return
+    production = section(options, "Buoyant production")
+    assert production.equations[0] == (r"G = \nu_t B, \quad B = -\frac{1}{\sigma_t} "
+                                       r"\frac{\partial T}{\partial y}")
+    term = (r"\frac{\omega}{k} \left[(\alpha + 1)\, C_3 - 1\right] G"
+            if model in me.K_OMEGA_MODELS else r"C_1 C_3 \frac{\tilde{\varepsilon}}{k} G")
+    assert production.equations[1] == (rf"P_{{\mathrm{{b}}}} = {term}, \quad C_3 = \tanh "
+                                       r"\frac{|v|}{|u|}")
+    # The sides of the cavity are at x = 1 and y = H
+    walls = section(options, "Turbulence boundary conditions").equations
+    assert walls[1].endswith(r"\mathrm{at}\ x = 1") and walls[2].endswith(r"\mathrm{at}\ y = H")
+
+
+@pytest.mark.parametrize("model", ["constant", "k_omega"])
+def test_conducting_ends_hold_the_floor_and_the_ceiling_linear_between_the_walls(model):
+    options = me.normalise(me.Options(problem="heated_cavity", viscosity=model,
+                                      ends="conducting"))
+    conditions = section(options, "Temperature boundary conditions")
+    assert conditions.equations[0] == r"T = \frac{1}{2} - x \qquad \mathrm{at}\ y = 0"
+    assert conditions.equations[2] == r"T = \frac{1}{2} - x \qquad \mathrm{at}\ y = H"
+    assert "`ends = :conducting`" in conditions.text
+    assert "south and north walls conduct heat" in me.summary(options)
+    insulated = section(replace(options, ends="insulated"), "Temperature boundary conditions")
+    assert insulated.equations[0] == r"\frac{\partial T}{\partial y} = 0 \qquad \mathrm{at}\ y = 0"
 
 
 @pytest.mark.parametrize("variant, kind", [
