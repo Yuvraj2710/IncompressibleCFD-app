@@ -46,7 +46,7 @@ def test_every_setup_has_a_script_that_builds_it_and_runs_it():
         assert "using IncompressibleCFD\n" in code
         # A turbulence model gives the explicit schemes no default step
         explicit = options.turbulent and options.time_scheme != "rk3cn"
-        step = js._TURBULENT_DT[options.problem][options.time_scheme] if explicit else ""
+        step = js._turbulent_dt(options) if explicit else ""
         dt = f"dt = {step}, " if explicit else ""
         # and the steps it needs where simulate's 400 000 fall short
         maxit = js._maxit(options, step) if explicit else None
@@ -243,6 +243,33 @@ def test_the_explicit_schemes_take_dt_with_a_turbulence_model(problem, steps, ma
             bool(maxit))
         assert f"s = simulate(pb, disc, {constructor}; {dt}tend = 0.05)" in js.script(
             options, cells=16, tend=0.05)
+
+
+@pytest.mark.parametrize("problem, x, y, steps", [
+    ("cavity", "both", "mapped", {"euler": "2e-4", "ab2": "2e-4", "rk3": "2e-4"}),
+    # Within the limits of the narrowest cells, at the cavity's corner, which take more steps
+    # to the steady state than simulate's 400 000
+    *(("cavity", x, y, {"euler": "6e-5, maxit = 550_000", "ab2": "3e-5, maxit = 1_100_000",
+                        "rk3": "8e-5, maxit = 420_000"}) for x, y in (
+        ("east", "uniform"), ("uniform", "south"), ("west", "north"), ("both", "north"))),
+    # The channel's cells across it decide, at its walls
+    *(("turbulent_channel", x, "mapped", {"euler": "2e-5, maxit = 11_000_000",
+                                          "ab2": "1e-5, maxit = 21_000_000", "rk3": "1e-3"})
+      for x in ("both", "east")),
+    *(("turbulent_channel", x, "both", {"euler": "1.5e-5, maxit = 14_000_000",
+                                        "ab2": "7.5e-6, maxit = 28_000_000", "rk3": "1e-3"})
+      for x in ("uniform", "west")),
+    *(("turbulent_channel", x, y, {"euler": "1e-5, maxit = 21_000_000",
+                                   "ab2": "5e-6, maxit = 42_000_000",
+                                   "rk3": "4e-4, maxit = 530_000"})
+      for x, y in (("uniform", "south"), ("east", "north"))),
+])
+def test_the_explicit_schemes_take_smaller_steps_on_clustered_cells(problem, x, y, steps):
+    for scheme, step in steps.items():
+        options = me.Options(problem=problem, viscosity="k_epsilon", time_scheme=scheme,
+                             x_spacing=x, y_spacing=y)
+        assert me.normalise(options) == options
+        assert f"; dt = {step}, tol = 1e-6)" in js.script(options)
 
 
 @pytest.mark.parametrize("model, constructor", [
