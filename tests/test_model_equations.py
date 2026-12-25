@@ -107,11 +107,9 @@ def second_scalar_setups():
 
 
 #: Flows of each kind of side that a turbulence model closes: the cavity, with its lid
-#: ramped, a channel from an inflow to an outflow, a cavity with an inflow and no outflow, a
-#: layer over a moving wall under a free-slip one, and a box periodic both ways, which has
-#: no wall.
-TURBULENT_FLOWS = ({}, {"ramp": True}, {"east": "outflow", "north": "no_slip", "west": "inflow"},
-                   {"west": "inflow"},
+#: ramped, the cavity with an outflow, a layer over a moving wall under a free-slip one, and
+#: a box periodic both ways, which has no wall. An inflow takes no k-ε model.
+TURBULENT_FLOWS = ({}, {"ramp": True}, {"east": "outflow"},
                    {"south": "moving", "east": "periodic", "north": "free_slip",
                     "west": "periodic"},
                    dict.fromkeys(me.SIDES, "periodic"))
@@ -243,15 +241,16 @@ def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
     assert len(setups()) == flows + with_scalar == 98574
     # and each with any of the viscosities but a turbulence model, and a density that is
     # constant, prescribed, or, with a scalar that does not push the flow, a function of it;
-    # or, without a scalar, with a turbulence model, of constant density
+    # or, without a scalar or an inflow, with a turbulence model, of constant density: 20
+    # south-north pairs that are not periodic, and 16 east-west ones
     buoyant = sum(options.buoyancy for options in setups())
     densities = 2 * flows + 3 * (with_scalar - buoyant) + buoyant
     on_uniform_cells = me.all_options(problem="cavity", x_spacing="uniform", y_spacing="uniform",
                                       discretization="mac2", convection="central",
                                       time_scheme="rk3cn", second_scalar=False)
     laminar = len(me.VISCOSITIES) - len(me.TURBULENCE_MODELS)
-    assert sum(1 for _ in on_uniform_cells) == (laminar * densities
-                                                + len(me.TURBULENCE_MODELS) * flows)
+    turbulent = len(me.TURBULENCE_MODELS) * (20 + 1) * (16 + 1)
+    assert sum(1 for _ in on_uniform_cells) == laminar * densities + turbulent
     # by each discretization
     # and on any of the five spacings along each direction, whatever the rest
     for options in model_setups():
@@ -747,8 +746,6 @@ def test_k_and_epsilon_start_as_kepsilon_has_them():
                            r"\mathrm{at}\ y = L_y"),
     ("east", "outflow", r"\frac{\partial k}{\partial x} = 0, \quad "
                         r"\frac{\partial \varepsilon}{\partial x} = 0 \qquad \mathrm{at}\ x = L_x"),
-    ("west", "inflow", r"k = k_{\mathrm{W}}(y, t), \quad \varepsilon = \varepsilon_{\mathrm{W}}(y, t)"
-                       r" \qquad \mathrm{at}\ x = 0"),
     ("east", "periodic", r"k(0, y, t) = k(L_x, y, t), \quad "
                          r"\varepsilon(0, y, t) = \varepsilon(L_x, y, t)"),
 ])
@@ -757,10 +754,14 @@ def test_k_and_epsilon_take_a_condition_on_each_side(side, condition, expected):
     conditions = section(options, "Turbulence boundary conditions")
     assert expected in conditions.equations
     assert len(conditions.equations) == len(section(options, "Boundary conditions").equations)
-    inflow = {symbol.tex: symbol.julia for symbol in conditions.symbols}
-    assert inflow == ({r"k_{\mathrm{W}}, \varepsilon_{\mathrm{W}}": "KEpsilon:bcs"}
-                      if condition == "inflow" else {})
-    assert ("`Dirichlet((s, t) -> k)`" in conditions.text) == (condition == "inflow")
+    assert not conditions.symbols
+    assert "`Dirichlet((s, t) -> k)`" not in conditions.text
+
+
+def test_an_inflow_leaves_the_k_epsilon_model_out():
+    assert "k_epsilon" in me.choices("viscosity", me.Options(east="outflow"))
+    assert "k_epsilon" not in me.choices("viscosity", me.Options(west="inflow"))
+    assert me.normalise(me.Options(viscosity="k_epsilon", west="inflow")).viscosity == "constant"
 
 
 def test_mac2_steps_k_and_epsilon_after_the_flow_in_substeps():
