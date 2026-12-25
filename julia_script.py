@@ -50,6 +50,11 @@ _VISCOSITY_MODELS = {
 #:   or not, leave these steps within the limits: the cells across it decide.
 #: - The step's uniform cells see ν + ν_t from 4.5ν to 1600ν, where Euler's limit is 2.6e-4,
 #:   AB2's 1.3e-4 and RK3's 0.11.
+#: - In the cavity with an inflow, which only a low-Reynolds-number model takes, ν + ν_t
+#:   reaches 8.0ν, early in the run: the steps keep within the limits of 10ν, which on the
+#:   cells 4.9e-3 wide of those clustered toward both sides are 6.0e-5, 3.0e-5 and 7.5e-5,
+#:   and on the cells 2.4e-3 wide of those clustered toward one, 1.4e-5, 7.0e-6 and 1.7e-5.
+#:   On mapped cells, at least 1.3e-2 wide, AB2's is 2.2e-4.
 _TURBULENT_DT = {
     "cavity": {"uniform": {"euler": "2e-4", "ab2": "2e-4", "rk3": "2e-4"},
                "both": {"euler": "2e-4", "ab2": "2e-4", "rk3": "2e-4"},
@@ -59,11 +64,52 @@ _TURBULENT_DT = {
                           "one side": {"euler": "1e-5", "ab2": "5e-6", "rk3": "4e-4"}},
     # The block keeps the step's cells uniform
     "turbulent_step": {"uniform": {"euler": "2e-4", "ab2": "1e-4", "rk3": "0.02"}},
+    "inflow cavity": {"uniform": {"euler": "2e-4", "ab2": "2e-4", "rk3": "2e-4"},
+                      "both": {"euler": "5e-5", "ab2": "2.5e-5", "rk3": "6e-5"},
+                      "one side": {"euler": "1.2e-5", "ab2": "6e-6", "rk3": "1.5e-5"}},
 }
 #: When the flow of each problem with a turbulence model is steady, as RK3 finds it on the
 #: problem's grid of 64 cells. Where reaching it takes more steps of dt than simulate's
 #: 400 000, a run to it allows half as many again as it needs.
-_STEADY_BY = {"cavity": 22, "turbulent_channel": 140, "turbulent_step": 250}
+_STEADY_BY = {"cavity": 22, "turbulent_channel": 140, "turbulent_step": 250,
+              "inflow cavity": 40}
+
+
+def _flow(o: me.Options) -> str:
+    """The key of the setup's flow in _TURBULENT_DT and _STEADY_BY: its problem's, or the
+    cavity's with an inflow, which a low-Reynolds-number model alone takes."""
+    if o.problem == "cavity" and any(o.condition(side) == "inflow" for side in me.SIDES):
+        return "inflow cavity"
+    return o.problem
+#: How a script's comments name each turbulence model.
+_MODEL_COMMENTS = {
+    "k_epsilon": "the k-ε model of turbulence, with wall functions",
+    "launder_sharma": "Launder & Sharma's low-Reynolds-number k-ε model, which resolves the "
+                      "viscous sublayer",
+    "chien": "Chien's low-Reynolds-number k-ε model, which resolves the viscous sublayer",
+}
+
+
+def _inflow_turbulence(o: me.Options) -> list[str]:
+    """With an inflow, a low-Reynolds-number model takes the values of k and ε the inflow
+    brings, and on the other sides the conditions it takes by default: zero on a no-slip
+    wall, and the flow's elsewhere. The k-ε model with wall functions takes no inflow."""
+    head = "condition(bc, value) = bc isa Inflow ? Dirichlet(value) : "
+    condition = [head + "bc isa NoSlip ? Dirichlet(0.0) :",
+                 " " * head.index("bc isa") + "bc isa Periodic ? Periodic() : Neumann()"]
+    return ["# " + line for line in _wrap(
+        "An inflow brings k and ε, here of a turbulence intensity of 5% and an eddy viscosity 10 "
+        "times the fluid's before damping; the other sides take the model's own: zero on a "
+        "no-slip wall, and the flow's elsewhere", 90)] + [
+        "k_in = 1.5 * 0.05^2",
+        "ε_in = 0.09 * k_in^2 / (10 * IncompressibleCFD.viscosity(pb))",
+        *condition,
+        "sides(value) = map(bc -> condition(bc, value), IncompressibleCFD.boundary_conditions(pb))",
+        f"pb = WithViscosity(pb, {me.TURBULENCE_TYPES[o.viscosity]}(bcs = (k = sides(k_in), "
+        "ε = sides(ε_in))))",
+    ]
+
+
 _DENSITY_MODELS = {
     "prescribed": "PrescribedDensity((x, y, t) -> 1.0; bounds = (1.0, 1.0))",
     # The values of the scalars at a point, by name: here the one scalar, c
@@ -110,24 +156,57 @@ def _scalar(name: str, diffusivity: str, conditions: list[str], extra: list[str]
 _BUOYANCY = "buoyancy = Buoyancy(expansion = 1.0, gravity = (0.0, -1.0), reference = 0.0)"
 
 
+#: The strength of the clustering across the turbulent channel with a model that resolves the
+#: viscous sublayer, as the package's example of the channel takes it.
+_RESOLVING = 2.5
+
+
+def _resolves_sublayer(o: me.Options) -> bool:
+    """Whether the cells across the turbulent channel resolve its viscous sublayer, as a
+    low-Reynolds-number model needs."""
+    return o.problem == "turbulent_channel" and o.low_re
+
+
+def _first_y_plus(cells: int) -> float:
+    """y⁺ of the centres of the cells next to the turbulent channel's walls, at the Re_τ of
+    1000 the script keeps, on cells clustered at the walls as a low-Reynolds-number model
+    takes them: the first centre lies at s(1/cells) of the half height."""
+    s = (1 + math.tanh(_RESOLVING * (2 / cells - 1)) / math.tanh(_RESOLVING)) / 2
+    return 1000.0 * s
+
+
 def _spacing(o: me.Options, direction: str) -> str:
     spacing = getattr(o, f"{direction}_spacing")
     if spacing == "both":
-        return "ClusteredSpacing(1.5)"
+        strength = _RESOLVING if direction == "y" and _resolves_sublayer(o) else 1.5
+        return f"ClusteredSpacing({strength})"
     if spacing == "mapped":
         # Cells 0.85 times as wide as uniform ones at the ends, 1.15 times in the middle
         return "MappedSpacing(ξ -> ξ - 0.15 * sin(2π * ξ) / 2π)"
     return f"ClusteredSpacing(2.0; toward = :{spacing})"
 
 
+#: The steps on the cells that resolve the channel's viscous sublayer, as a low-Reynolds-
+#: number model needs them: ν + ν_t falls to ν at the walls, where Euler's 2ν/U² and AB2's
+#: ν/U² are 5.2e-6 and 2.6e-6, and reaches 112ν, where RK3's 2.51 h_ν²/(8ν) is 2.9e-5.
+#: RK3CN takes the step of the package's example of the channel: its default, which the
+#: narrowest cells set, 3e-4, would take some 430 000 steps to the steady state, which 0.05
+#: reaches in some 2 600, the flow being the same all along x.
+_RESOLVING_DT = {"euler": "5e-6", "ab2": "2.5e-6", "rk3": "2.5e-5", "rk3cn": "0.05"}
+
+
 def _turbulent_dt(o: me.Options) -> str:
-    """The step of an explicit scheme with a turbulence model."""
+    """The step a script takes with a turbulence model, or none for RK3CN's default."""
+    if _resolves_sublayer(o):
+        return _RESOLVING_DT[o.time_scheme]
+    if o.time_scheme == "rk3cn":
+        return ""
     # The channel's narrowest cells are those across it, at its walls
     spacings = {o.y_spacing} if o.problem == "turbulent_channel" else {o.x_spacing, o.y_spacing}
     # A spacing clustered toward one side has that side's name
     narrowest = ("one side" if spacings & set(me.SIDES) else
                  "both" if "both" in spacings else "uniform")
-    return _TURBULENT_DT[o.problem][narrowest][o.time_scheme]
+    return _TURBULENT_DT[_flow(o)][narrowest][o.time_scheme]
 
 
 def _cavity(o: me.Options) -> str:
@@ -143,10 +222,11 @@ def _package_problem(o: me.Options) -> list[str]:
                 "# of it, or 0.0 for none",
                 f"pb = BackwardFacingStep(Re = 800.0, L = 30.0, inlet = {_INLET if o.inlet else 0.0})"]
     if o.problem == "turbulent_channel":
-        return ["# The channel: Re_τ and its length L, between walls at y = 0 and y = 2, and the "
-                "k-ε model",
-                "# of turbulence, with wall functions",
-                "pb = TurbulentChannel(Re_τ = 1000.0, L = 1.0, model = KEpsilon())"]
+        return ["# " + line for line in _wrap(
+            "The channel: Re_τ and its length L, between walls at y = 0 and y = 2, and "
+            + _MODEL_COMMENTS[o.viscosity], 90)] + [
+            "pb = TurbulentChannel(Re_τ = 1000.0, L = 1.0, "
+            f"model = {me.TURBULENCE_TYPES[o.viscosity]}())"]
     if o.problem == "turbulent_step":
         return ["# The step: Re, the lengths of the channel ahead of it and behind it, the "
                 "inflow's",
@@ -173,12 +253,12 @@ _INLET = 10.0
 def _cells(o: me.Options, cells: int) -> tuple[int, int]:
     """The cells along x and y: cells along each; along the step's channel a quarter as many
     across it, at least 4, and as many along each unit of its length; along the turbulent
-    channel 4, where the flow does not change, and half as many across it; and along each
-    unit of length of the turbulent step, the step's height, an eighth as many, rounded down
-    to an even number and at least 2, across and along, so that the block's edges lie on
-    grid lines."""
+    channel 4, where the flow does not change, and half as many across it, or as many where
+    they resolve the viscous sublayer; and along each unit of length of the turbulent step,
+    the step's height, an eighth as many, rounded down to an even number and at least 2,
+    across and along, so that the block's edges lie on grid lines."""
     if o.problem == "turbulent_channel":
-        return 4, 2 * max(cells // 4, 1)
+        return 4, cells if _resolves_sublayer(o) else 2 * max(cells // 4, 1)
     if o.problem == "turbulent_step":
         per_unit = 2 * max(cells // 16, 1)
         return 150 * per_unit, 9 * per_unit
@@ -224,9 +304,12 @@ def _problem(o: me.Options) -> list[str]:
         lines.append("pb = WithScalars(pb, (; c, T))" if o.second_scalar
                      else "pb = WithScalars(pb, (; c))")
     if o.turbulent:
-        lines += ["", "# The k-ε model of turbulence, with wall functions: its eddy viscosity joins "
-                  "the fluid's,", "# which Re still sets"]
-        lines.append("pb = WithViscosity(pb, KEpsilon())")
+        named = _MODEL_COMMENTS[o.viscosity]
+        lines += [""] + ["# " + line for line in _wrap(
+            named[0].upper() + named[1:] + ": its eddy viscosity joins the fluid's, which Re "
+            "still sets", 90)]
+        lines += (_inflow_turbulence(o) if any(o.condition(side) == "inflow" for side in me.SIDES)
+                  else [f"pb = WithViscosity(pb, {me.TURBULENCE_TYPES[o.viscosity]}())"])
     elif o.viscosity != "constant":
         lines += ["", "# The viscosity, which Re no longer sets",
                   f"pb = WithViscosity(pb, {_VISCOSITY_MODELS[o.viscosity]})"]
@@ -349,7 +432,7 @@ def benchmark_script(benchmark: str, cells: int, ra: float | None = None) -> str
 def _maxit(o: me.Options, dt: str) -> int | None:
     """The most steps of a run to the steady state with the step dt, where simulate's
     400 000 fall short: half as many again as it needs, rounded up to two figures."""
-    steps = 1.5 * _STEADY_BY[o.problem] / float(dt)
+    steps = 1.5 * _STEADY_BY[_flow(o)] / float(dt)
     if steps <= 400_000:
         return None
     unit = 10 ** (math.floor(math.log10(steps)) - 1)
@@ -363,9 +446,7 @@ def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -
     scheme = _SCHEMES[o.time_scheme]
     # A turbulence model gives the explicit schemes no default step
     explicit = o.turbulent and o.time_scheme != "rk3cn"
-    step = _turbulent_dt(o) if explicit else ""
-    dt = f"dt = {step}, " if explicit else ""
-    maxit = _maxit(o, step) if explicit and tend is None else None
+    step = _turbulent_dt(o) if o.turbulent else ""
     lines = [
         "# " + line for line in _wrap(me.summary(o).replace("$", ""), 90)
     ] + [
@@ -378,19 +459,51 @@ def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -
         *["# " + line for line in _wrap(
             "This setup is beyond the discretization: " + " ".join(me.unsupported(o)), 90)
           if me.unsupported(o)],
+        *["# " + line for line in _wrap(
+            "Cells clustered at the walls, as the package's example of the channel has them: "
+            "the centres of those next to the walls lie at y⁺ = "
+            f"{_first_y_plus(_cells(o, cells)[1]):.2g}, which the model needs at about 1 or "
+            "less", 90)
+          if _resolves_sublayer(o) and o.discretization == "mac2"],
         f"disc = {_discretization(o, cells)}",
         *(["# A turbulence model's viscosity has no bounds known beforehand, so the explicit "
            "schemes", "# need dt: one within their limits over the range of ν + ν_t"]
           if explicit else []),
-        *([f"# The flow is steady by t ≈ {_STEADY_BY[o.problem]}, and maxit allows half as many "
-           "steps of dt again as that takes"] if maxit else []),
-        *(["# To a steady state, or up to a time with tend = … in place of tol",
-           f"s = simulate(pb, disc, {scheme}; {dt}{f'maxit = {maxit:_}, ' if maxit else ''}"
-           f"tol = {TOLERANCE})"] if tend is None else
-          [f"s = simulate(pb, disc, {scheme}; {dt}tend = {tend})"]),
+        *(["# RK3CN's default step, which the narrowest cells set, would take some 430 000 steps",
+           "# to the steady state: this is the step of the package's example of the channel"]
+          if step and not explicit else []),
+        *_run(o, scheme, step, tend),
         'println("steps: ", s.iters, ", time: ", s.t, ", max |div u|: ", s.divmax)',
     ]
     return "\n".join(lines) + "\n"
+
+
+#: How far a run goes where a low-Reynolds-number model's turbulence decays away, past the
+#: cavity's steady state, which its velocity reaches by t ≈ 22.
+_DECAYED_TEND = "30.0"
+
+
+def _run(o: me.Options, scheme: str, step: str, tend: float | None) -> list[str]:
+    """The lines that run the setup with the step step, or the scheme's default where it is
+    empty: to a steady state, or up to the time tend; and up to a time where a
+    low-Reynolds-number model's k and ε decay away, which keeps simulate's residual, their
+    change relative to their size, from dropping until they underflow."""
+    dt = f"dt = {step}, " if step else ""
+    if tend is not None:
+        return [f"s = simulate(pb, disc, {scheme}; {dt}tend = {tend})"]
+    if o.decaying:
+        return ["# " + line for line in _wrap(
+            "k and ε decay away in this laminar flow, so simulate's residual, which takes their "
+            "change relative to their size, does not drop until they underflow, near t = 400: "
+            f"the run goes up to t = "
+            f"{_DECAYED_TEND.removesuffix('.0')}, past the steady state the velocity reaches by "
+            "t ≈ 22", 90)] + [f"s = simulate(pb, disc, {scheme}; {dt}tend = {_DECAYED_TEND})"]
+    maxit = _maxit(o, step) if step else None
+    return ([f"# The flow is steady by t ≈ {_STEADY_BY[_flow(o)]}, and maxit allows half as "
+             "many steps of dt again as that takes"] if maxit else []) + [
+        "# To a steady state, or up to a time with tend = … in place of tol",
+        f"s = simulate(pb, disc, {scheme}; {dt}{f'maxit = {maxit:_}, ' if maxit else ''}"
+        f"tol = {TOLERANCE})"]
 
 
 def _wrap(text: str, width: int) -> list[str]:

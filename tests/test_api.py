@@ -66,7 +66,11 @@ def references():
 def test_each_reference_of_the_model_equations_has_its_entry(reference):
     if ":" in reference:                                # a keyword of a constructor or function
         name, keyword = reference.split(":")
-        assert any(keyword in method["keywords"] for method in ENTRIES[name]["methods"])
+        methods, fields = ENTRIES[name]["methods"], [f["name"] for f in ENTRIES[name]["fields"]]
+        # or one that a constructor takes through its kw... to a field of its type
+        through = any(k.endswith("...") for method in methods for k in method["keywords"])
+        assert any(keyword in method["keywords"] for method in methods) or (
+            through and keyword in fields)
     else:
         name, field = reference.split(".")
         if name == "IncompressibleCFD":                 # a function the package does not export

@@ -463,9 +463,17 @@ def test_a_problem_of_the_package_leaves_only_the_discretization_to_pick(problem
     assert equations(at) == expected_equations(me.Options(problem=problem))
     assert at.query_params["problem"] == problem
     if own == {"viscosity"}:
-        # The type's turbulence model, the only one the page sets out for it
+        # The k-ε model, the step's only one; the channel takes the low-Reynolds-number ones
+        # too
         viscosity = at.sidebar.selectbox(key="option_viscosity")
-        assert viscosity.value == "k_epsilon" and viscosity.disabled
+        assert viscosity.value == "k_epsilon"
+        assert viscosity.disabled == (problem == "turbulent_step")
+        if problem == "turbulent_channel":
+            choose(at, "viscosity", "chien")
+            assert not at.exception
+            assert equations(at) == expected_equations(me.Options(problem=problem,
+                                                                  viscosity="chien"))
+            assert at.query_params["viscosity"] == "chien"
     elif own:
         (name,) = own
         at.sidebar.toggle(key=f"option_{name}").set_value(True).run()
@@ -505,7 +513,8 @@ def test_a_second_scalar_shows_its_options_under_a_heading_of_its_own():
     assert "Second scalar" not in [heading.value for heading in at.sidebar.subheader]
 
 
-@pytest.mark.parametrize("model", ["prescribed", "power_law", "bingham", "carreau", "k_epsilon"])
+@pytest.mark.parametrize("model", ["prescribed", "power_law", "bingham", "carreau", "k_epsilon",
+                                   "launder_sharma", "chien"])
 def test_each_viscosity_model_renders_its_equations(model):
     at = choose(equations_page(), "viscosity", model)
     assert not at.exception

@@ -44,6 +44,11 @@ release notes.
 - The model equations page takes the package's turbulent channel and backward-facing step,
   `TurbulentChannel` and `TurbulentBackwardStep`, which the k-ε model with wall functions
   closes, with their equations, symbols and Julia scripts; CI runs their scripts.
+- The model equations page takes the package's low-Reynolds-number k-ε models,
+  `LaunderSharmaKEpsilon` and `ChienKEpsilon`, in the cavity and the turbulent channel:
+  the equations of k and ε̃, zero on a no-slip wall, each model's damping functions and
+  near-wall terms, and how MAC2 steps them, with their symbols and Julia scripts; CI runs
+  their scripts.
 
 ### Changed
 
