@@ -66,6 +66,62 @@
       ]
     },
     {
+      "name": "BeltramiFlow",
+      "kind": "type",
+      "doc": "The Arnold–Beltrami–Childress flow in the periodic box [0, L]³, k = 2π/L: u = (A sin kz + C cos ky) e,  v = (B sin kx + A cos kz) e,  w = (C sin ky + B cos kx) e, e = exp(-νk²t). It is a Beltrami field, ∇ x u = k u, so its convective term is the gradient of |u|²/2, which the pressure p = -|u|²/2 balances, and it solves Navier–Stokes without forcing, every component varying along every direction. Re = 1/(kν).",
+      "supertype": "Problem3D",
+      "fields": [
+        {
+          "name": "Re",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "A",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "B",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "C",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "L",
+          "type": "Float64",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "BeltramiFlow(; Re, A, B, C, L)",
+          "keywords": [
+            "A",
+            "B",
+            "C",
+            "L",
+            "Re"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "BeltramiFlow(Re, A, B, C, L)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "BeltramiFlow(Re::Float64, A::Float64, B::Float64, C::Float64, L::Float64)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
       "name": "Bingham",
       "kind": "type",
       "doc": "Bingham plastic with the regularization of Papanastasiou (1987): ν = νp + τy (1 - e^{-mγ̇}) / γ̇, νp being the plastic viscosity, τy the yield stress (per unit density, as ν is) and m the regularization parameter. Where γ̇ ≫ 1/m the stress magnitude νγ̇ is τy + νp γ̇, Bingham's law; where the fluid barely moves the viscosity rises to νp + m τy, which stands in for the unyielded solid.",
@@ -423,7 +479,7 @@
     {
       "name": "ClusteredSpacing",
       "kind": "type",
-      "doc": "Cells clustered toward one side of the direction, or toward both, by a hyperbolic tangent of strength β > 0 (β → 0 is uniform; each unit of β shrinks the cells next to the side about e²-fold against the middle ones). toward is a side of the direction (:west or :east along x, :south or :north along y) or :both, which clusters alike toward both sides, so the middle face of an even number of cells lies at L/2: toward the low side  s(ξ) = 1 + tanh(β(ξ - 1))/tanh β toward the high side s(ξ) = tanh(βξ)/tanh β toward both          s(ξ) = (1 + tanh(β(2ξ - 1))/tanh β)/2.",
+      "doc": "Cells clustered toward one side of the direction, or toward both, by a hyperbolic tangent of strength β > 0 (β → 0 is uniform; each unit of β shrinks the cells next to the side about e²-fold against the middle ones). toward is a side of the direction (:west or :east along x, :south or :north along y, :back or :front along z in 3D) or :both, which clusters alike toward both sides, so the middle face of an even number of cells lies at L/2: toward the low side  s(ξ) = 1 + tanh(β(ξ - 1))/tanh β toward the high side s(ξ) = tanh(βξ)/tanh β toward both          s(ξ) = (1 + tanh(β(2ξ - 1))/tanh β)/2.",
       "supertype": "Spacing",
       "fields": [
         {
@@ -833,6 +889,44 @@
       "methods": []
     },
     {
+      "name": "DynamicSmagorinsky",
+      "kind": "type",
+      "doc": "The dynamic Smagorinsky model: ν_t = C Δ² |S| with the coefficient C = C_s² taken from the resolved field, as Bouffanais, Deville & Leriche (2007) write it, from the grid's filter and a test filter twice as wide, Δ̂ = 2Δ: C = (M:L^d) / (M:M),  L = \\hat{u u} - û û,  M = 2 \\hat{Δ²|S|S} - 2Δ̂² |Ŝ| Ŝ, the hat being the test filter (mac/stress3.jl) and L^d the traceless part of L. Locally C can be negative or large, so it is clipped to [0, max_coefficient], 0.18² by default as theirs is. `average` names the directions in which the flow is homogeneous, (:x, :z) in a channel along x, say; then M:L^d and M:M are first averaged over them, which steadies C.",
+      "supertype": "LESModel",
+      "fields": [
+        {
+          "name": "averaged",
+          "type": "Tuple{Bool, Bool, Bool}",
+          "note": ""
+        },
+        {
+          "name": "max_coefficient",
+          "type": "Float64",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "DynamicSmagorinsky(; average, max_coefficient)",
+          "keywords": [
+            "average",
+            "max_coefficient"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "DynamicSmagorinsky(averaged, max_coefficient)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "DynamicSmagorinsky(averaged::Tuple{Bool, Bool, Bool}, max_coefficient::Float64)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
       "name": "Euler",
       "kind": "type",
       "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nA phase field (phase_field.jl) adds the Cahn–Hilliard terms M∇²μ = N - (Mλ/ε²)∇²φ - Mλ∇⁴φ, N = (Mλ/ε²)∇²φ³, to its scalar's, and the capillary force μ∇φ to the velocity's explicit terms, from the fields at the (sub)step's start. RK3CN takes them as it takes a variable viscosity: N less D0∇²φ, D0 = 1.2 × 3(Mλ/ε²) max φ² at the substep's start, explicitly in a predictor–corrector, and the rest, D0∇² - (Mλ/ε²)∇² - Mλ∇⁴ with the diffusivity's κ∇², by Crank–Nicolson, one solve of I - h(a - Mλ/ε²)∇² + hMλ∇⁴ (solve_biharmonic!). Euler, AB2 and RK3 take N and κ∇²φ explicitly and the rest by backward Euler over each (sub)step: first order in time.\n\nA volume fraction (volume_of_fluid.jl) is advected by its own scheme, half a step at each step's start with the velocity there and the other half at its end with the new velocity (advect_interface!); the scalars' terms leave it alone, so in between, over every substep, it holds its value halfway through the step, from which the density, the viscosity and the surface tension σκ∇c come, the last joining the capillary force.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient. With a volume fraction every projection is settled, and none extrapolated: across its sharp interface the split's error grew, the second rising bubble (densities 1000 and 1) rising at 0.34 rather than 0.25 (mac/volume_of_fluid.jl).",
@@ -843,6 +937,38 @@
           "signature": "Euler()",
           "keywords": [],
           "doc": "Time schemes, written only against the Discretization interface (interface.jl), so they drive any discretization. Each step ends in an incremental projection: the predictor uses the old pressure gradient, project! removes the divergence and update_pressure! accumulates the increment. The transported scalars, if any, take the same steps; without them their code compiles away. Their buoyancy joins the velocity's explicit terms, taken from the scalars at the (sub)step's start. With a variable viscosity the viscous term ∇·[2ν S(u)] (stress_divergence!) replaces ν∇²u: among the explicit terms in Euler, AB2 and RK3, and in RK3CN's Crank–Nicolson half as described below; without one, that code compiles away too.\n\nA phase field (phase_field.jl) adds the Cahn–Hilliard terms M∇²μ = N - (Mλ/ε²)∇²φ - Mλ∇⁴φ, N = (Mλ/ε²)∇²φ³, to its scalar's, and the capillary force μ∇φ to the velocity's explicit terms, from the fields at the (sub)step's start. RK3CN takes them as it takes a variable viscosity: N less D0∇²φ, D0 = 1.2 × 3(Mλ/ε²) max φ² at the substep's start, explicitly in a predictor–corrector, and the rest, D0∇² - (Mλ/ε²)∇² - Mλ∇⁴ with the diffusivity's κ∇², by Crank–Nicolson, one solve of I - h(a - Mλ/ε²)∇² + hMλ∇⁴ (solve_biharmonic!). Euler, AB2 and RK3 take N and κ∇²φ explicitly and the rest by backward Euler over each (sub)step: first order in time.\n\nA volume fraction (volume_of_fluid.jl) is advected by its own scheme, half a step at each step's start with the velocity there and the other half at its end with the new velocity (advect_interface!); the scalars' terms leave it alone, so in between, over every substep, it holds its value halfway through the step, from which the density, the viscosity and the surface tension σκ∇c come, the last joining the capillary force.\n\nWith a variable density ρ (density.jl) the viscous term V(u) is divided by ρ, the density at the term's time, and takes the variable viscosity's path even with a constant ν (as (ν/ρ)∇²u). The pressure term (1/ρ)∇p is split as Dodd & Ferrante (2014) split it: with a constant ρ0, at most the least density, (1/ρ)∇p = (1/ρ0)∇p + (1/ρ - 1/ρ0)∇p̂ + (1/ρ - 1/ρ0)∇(p - p̂), whose last term is dropped. The predictor takes (1/ρ)∇p̂ (add_pressure_acceleration!), the projection's constant-coefficient Poisson equation the rest, as φ = (p - p̂)/ρ0, and the pressure becomes p̂ + ρ0 φ. p̂ is the pressure extrapolated by the increment the same (sub)step had in the previous step (p̂ = 2pⁿ - pⁿ⁻¹ for Euler and AB2), so p - p̂ = O(dt²) and the dropped term costs O(dt³) per (sub)step: second order, one below RK3's own. Mode by mode the extrapolation's error follows ε' = c (2ε - ε_old), c = 1 - b between 0 and 1 - ρ0/ρmax for b an eigenvalue of ρ0 [∇·(1/ρ)∇]/∇², so it decays as √c: stable because ρ0 is at most ρ (b ≤ 1). (RK3CN's Crank–Nicolson correction multiplies b by a factor between 0 and 1, see its advance!.) The pressure term takes the mean of the densities at the (sub)step's start and end, the density halfway through it: with the end's alone a density that changes in time would leave the steps first order. The first projection of a run has no earlier increment to extrapolate by, and with Euler, AB2 and RK3 its pressure starts from zero, where p - p̂ is the whole pressure (RK3CN's from the initial state's, initial_pressure!); settle_pressure! repeats it until it is the projection with the variable coefficient. With a volume fraction every projection is settled, and none extrapolated: across its sharp interface the split's error grew, the second rising bubble (densities 1000 and 1) rising at 0.34 rather than 0.25 (mac/volume_of_fluid.jl)."
+        }
+      ]
+    },
+    {
+      "name": "Extruded",
+      "kind": "type",
+      "doc": "A problem in 2D extruded along z over the length Lz, periodic along it: its sides, its viscosity, its forcing, initial velocity and exact solution, with w = 0. A 2D flow solves the equations in 3D so, and MAC2 in 3D then repeats MAC2 in 2D (but for rounding), each z-plane a copy. A wall's velocity along its side becomes the first of its two directions in 3D (x on south and north, y on west and east). Sides with an inflow or an outflow are not offered in 3D.",
+      "supertype": "Problem3D",
+      "fields": [
+        {
+          "name": "pb",
+          "type": "P<:Problem",
+          "note": ""
+        },
+        {
+          "name": "Lz",
+          "type": "Float64",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "Extruded(pb::P, Lz::Float64)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "Extruded(pb::Problem; Lz)",
+          "keywords": [
+            "Lz"
+          ],
+          "doc": ""
         }
       ]
     },
@@ -913,6 +1039,51 @@
           "signature": "Fields(g::Grid, sc::NamedTuple, T, B)",
           "keywords": [],
           "doc": "One scalar array for each entry of sc, named alike: mapping over sc keeps its names in the type, where NamedTuple{keys(sc)} hides them from inference on Julia 1.10. T holds a turbulence model's fields (turbulence_arrays, mac/turbulence.jl), or nothing, and B the immersed bodies' forces."
+        }
+      ]
+    },
+    {
+      "name": "Fields3",
+      "kind": "type",
+      "doc": "The state of MAC2 in 3D, and its grid.",
+      "supertype": "Any",
+      "fields": [
+        {
+          "name": "U",
+          "type": "Array{Float64, 3}",
+          "note": ""
+        },
+        {
+          "name": "V",
+          "type": "Array{Float64, 3}",
+          "note": ""
+        },
+        {
+          "name": "W",
+          "type": "Array{Float64, 3}",
+          "note": ""
+        },
+        {
+          "name": "P",
+          "type": "Array{Float64, 3}",
+          "note": ""
+        },
+        {
+          "name": "grid",
+          "type": "G<:Grid3",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "Fields3(U::Array{Float64, 3}, V::Array{Float64, 3}, W::Array{Float64, 3}, P::Array{Float64, 3}, grid::G)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "Fields3(g::Grid3)",
+          "keywords": [],
+          "doc": ""
         }
       ]
     },
@@ -1023,6 +1194,128 @@
         },
         {
           "signature": "Grid(Nx::Int64, Ny::Int64; ...)",
+          "keywords": [
+            "..."
+          ],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "Grid3",
+      "kind": "type",
+      "doc": "",
+      "supertype": "Any",
+      "fields": [
+        {
+          "name": "Nx",
+          "type": "Int64",
+          "note": ""
+        },
+        {
+          "name": "Ny",
+          "type": "Int64",
+          "note": ""
+        },
+        {
+          "name": "Nz",
+          "type": "Int64",
+          "note": ""
+        },
+        {
+          "name": "Lx",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "Ly",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "Lz",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "dx",
+          "type": "Float64",
+          "note": "the cells' width along a uniform direction, NaN along a stretched one"
+        },
+        {
+          "name": "dy",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "dz",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "ends",
+          "type": "E",
+          "note": "GridEnd of each side: (; west, east, south, north, back, front)"
+        },
+        {
+          "name": "xaxis",
+          "type": "X<:IncompressibleCFD.Axis",
+          "note": ""
+        },
+        {
+          "name": "yaxis",
+          "type": "Y<:IncompressibleCFD.Axis",
+          "note": ""
+        },
+        {
+          "name": "zaxis",
+          "type": "Z<:IncompressibleCFD.Axis",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "Grid3(N::Int64)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "Grid3(Nx::Int64, Ny::Int64, Nz::Int64, Lx::Float64, Ly::Float64, Lz::Float64, dx::Float64, dy::Float64, dz::Float64, ends::E, xaxis::X, yaxis::Y, zaxis::Z)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "Grid3(Nx::Int64, Ny::Int64, Nz::Int64, Lx::Real, Ly::Real, Lz::Real, ends; x, y, z)",
+          "keywords": [
+            "x",
+            "y",
+            "z"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "Grid3(Nx::Int64, Ny::Int64, Nz::Int64, Lx::Real, Ly::Real, Lz::Real; ...)",
+          "keywords": [
+            "..."
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "Grid3(Nx::Int64, Ny::Int64, Nz::Int64, Lx::Real, Ly::Real; ...)",
+          "keywords": [
+            "..."
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "Grid3(Nx::Int64, Ny::Int64, Nz::Int64, Lx::Real; ...)",
+          "keywords": [
+            "..."
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "Grid3(Nx::Int64, Ny::Int64, Nz::Int64; ...)",
           "keywords": [
             "..."
           ],
@@ -1441,6 +1734,14 @@
       ]
     },
     {
+      "name": "LESModel",
+      "kind": "abstract type",
+      "doc": "Eddy viscosities of large-eddy simulation, for problems in 3D: WithViscosity(pb, model) gives one a model, and MAC2 then takes the viscous term as ∇·[2(ν + ν_t) S], ν = viscosity(pb) being the molecular viscosity and ν_t the model's eddy viscosity (mac/stress3.jl). The local models give ν_t at a cell's centre from the resolved velocity gradient there, G[a][b] = ∂u_a/∂x_b, the widths of the cell h = (Δx, Δy, Δz) and its centre x = (x, y, z), as eddy_viscosity(model, G, h, x); the filter width is the cube root of the cell's volume, Δ = (ΔxΔyΔz)^(1/3). The dynamic model takes its coefficient from the resolved field around each cell (mac/stress3.jl). Their bounds on ν are not known, (0, Inf), so the explicit time schemes need dt; RK3CN's default step is convective.",
+      "supertype": "ViscosityModel",
+      "fields": [],
+      "methods": []
+    },
+    {
       "name": "LaunderSharmaKEpsilon",
       "kind": "type",
       "doc": "",
@@ -1611,6 +1912,74 @@
       ]
     },
     {
+      "name": "LidDrivenCavity3D",
+      "kind": "type",
+      "doc": "The lid-driven cavity in 3D, the unit cube by default: the lid y = Ly slides along x at ulid, ramped up smoothly over tramp if tramp > 0, the other five walls at rest. Re = |ulid| L / ν with lengths in units of L. A regularized lid slides at ulid (1 - ξ¹⁸)² (1 - ζ¹⁸)² instead, ξ = 2x/Lx - 1 and ζ = 2z/Lz - 1, which vanishes with its first derivatives along the lid's edges: the lid of Bouffanais, Deville & Leriche (2007), whose large-eddy simulations at Re = 12 000 (on twice the half side h and the lid's largest speed) repeat the direct simulation of Leriche & Gavrilakis (2000).",
+      "supertype": "Problem3D",
+      "fields": [
+        {
+          "name": "Re",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "ulid",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "tramp",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "Lx",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "Ly",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "Lz",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "regularized",
+          "type": "Bool",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "LidDrivenCavity3D(; Re, ulid, tramp, Lx, Ly, Lz, regularized)",
+          "keywords": [
+            "Lx",
+            "Ly",
+            "Lz",
+            "Re",
+            "regularized",
+            "tramp",
+            "ulid"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "LidDrivenCavity3D(Re, ulid, tramp, Lx, Ly, Lz, regularized)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "LidDrivenCavity3D(Re::Float64, ulid::Float64, tramp::Float64, Lx::Float64, Ly::Float64, Lz::Float64, regularized::Bool)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
       "name": "Limiter",
       "kind": "abstract type",
       "doc": "",
@@ -1621,7 +1990,7 @@
     {
       "name": "MAC2",
       "kind": "type",
-      "doc": "The second-order staggered (MAC) finite-volume discretization behind the Discretization interface (interface.jl), with Nx x Ny cells on the problem's domain [0, Lx] x [0, Ly] (domain(pb)), spaced along x and along y as x and y say (uniform by default, so the cells are Lx/Nx by Ly/Ny; grid.jl). Its state is Fields (U, V, P with one ghost layer and the transported scalars, grid.jl); boundary conditions are imposed strongly on the known faces and through ghost cells (boundary.jl, scalar_transport.jl). The scalars are convected with scalar_scheme, by default the velocity's scheme, and those with a buoyancy push the flow at its faces (scalar_transport.jl). A variable viscosity enters through the stresses of stress.jl, and a variable density through density.jl.",
+      "doc": "The second-order staggered (MAC) finite-volume discretization behind the Discretization interface (interface.jl), with Nx x Ny cells on the problem's domain [0, Lx] x [0, Ly] (domain(pb)), spaced along x and along y as x and y say (uniform by default, so the cells are Lx/Nx by Ly/Ny; grid.jl). Its state is Fields (U, V, P with one ghost layer and the transported scalars, grid.jl); boundary conditions are imposed strongly on the known faces and through ghost cells (boundary.jl, scalar_transport.jl). The scalars are convected with scalar_scheme, by default the velocity's scheme, and those with a buoyancy push the flow at its faces (scalar_transport.jl). A variable viscosity enters through the stresses of stress.jl, and a variable density through density.jl. On a problem in 3D (problems3.jl) MAC2 covers the box with Nx x Ny x Nz cells (mac2_3d.jl): MAC2(N) is N³ cells there, MAC2(Nx, Ny, Nz) any count, spaced along z as z says; MAC2(Nx, Ny) leaves Nz = 0, for problems in 2D only.",
       "supertype": "IncompressibleCFD.AbstractMAC",
       "fields": [
         {
@@ -1633,6 +2002,11 @@
           "name": "Ny",
           "type": "Int64",
           "note": "cells along y"
+        },
+        {
+          "name": "Nz",
+          "type": "Int64",
+          "note": "and along z, in 3D (0 if not given)"
         },
         {
           "name": "scheme",
@@ -1657,7 +2031,12 @@
         {
           "name": "y",
           "type": "Y<:Spacing",
-          "note": "and along y"
+          "note": "along y"
+        },
+        {
+          "name": "z",
+          "type": "Z<:Spacing",
+          "note": "and along z"
         }
       ],
       "methods": [
@@ -1669,18 +2048,27 @@
           "doc": ""
         },
         {
-          "signature": "MAC2(Nx::Int64, Ny::Int64, scheme::S, scalar_scheme::T, psolver::Symbol, x::X, y::Y)",
+          "signature": "MAC2(Nx::Int64, Ny::Int64, Nz::Int64, scheme::S, scalar_scheme::T, psolver::Symbol, x::X, y::Y, z::Z)",
           "keywords": [],
           "doc": ""
         },
         {
-          "signature": "MAC2(Nx::Int64, Ny::Int64; scheme, scalar_scheme, psolver, x, y)",
+          "signature": "MAC2(Nx::Int64, Ny::Int64, Nz::Int64; kw...)",
           "keywords": [
+            "kw..."
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "MAC2(Nx::Int64, Ny::Int64; scheme, scalar_scheme, psolver, x, y, z, Nz)",
+          "keywords": [
+            "Nz",
             "psolver",
             "scalar_scheme",
             "scheme",
             "x",
-            "y"
+            "y",
+            "z"
           ],
           "doc": ""
         }
@@ -1803,6 +2191,80 @@
         },
         {
           "signature": "ManufacturedSolution(Re::Float64, A::Float64, P0::Float64, transient::Bool, generic::Bool, Lx::Float64, Ly::Float64)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "ManufacturedSolution3D",
+      "kind": "type",
+      "doc": "A manufactured solution in the box [0, Lx] x [0, Ly] x [0, Lz] with no-slip walls at rest all round: u = ∇ x (a Φ), the curl of the vector potential a Φ for the constant vector a = (a1, a2, a3) and Φ = A g(t) X(x) Y(y) Z(z), each factor S(s) = (1 + s) sin²(πs) of the scaled coordinate, which vanishes on its walls with its derivative, so u vanishes on every wall; and p = P0 g(t) cos(π(ξ - η + ζ)), ξ, η, ζ being the scaled coordinates. g = 1, or cos t when transient. Neither is symmetric about any wall, and the body force makes them a solution of Navier–Stokes.",
+      "supertype": "Problem3D",
+      "fields": [
+        {
+          "name": "Re",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "A",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "P0",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "a",
+          "type": "Tuple{Float64, Float64, Float64}",
+          "note": ""
+        },
+        {
+          "name": "transient",
+          "type": "Bool",
+          "note": ""
+        },
+        {
+          "name": "Lx",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "Ly",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "Lz",
+          "type": "Float64",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "ManufacturedSolution3D(; Re, A, P0, a, transient, Lx, Ly, Lz)",
+          "keywords": [
+            "A",
+            "Lx",
+            "Ly",
+            "Lz",
+            "P0",
+            "Re",
+            "a",
+            "transient"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "ManufacturedSolution3D(Re, A, P0, a, transient, Lx, Ly, Lz)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "ManufacturedSolution3D(Re::Float64, A::Float64, P0::Float64, a::Tuple{Float64, Float64, Float64}, transient::Bool, Lx::Float64, Ly::Float64, Lz::Float64)",
           "keywords": [],
           "doc": ""
         }
@@ -2169,6 +2631,14 @@
       "methods": []
     },
     {
+      "name": "Problem3D",
+      "kind": "abstract type",
+      "doc": "Problems in 3D, on the box [0, Lx] x [0, Ly] x [0, Lz] with (Lx, Ly, Lz) = domain(pb), the unit cube unless the problem says otherwise. A problem in 3D subtypes Problem3D (or says is3d(pb) = true, as WithViscosity of one does), declares six sides with boundary_conditions(pb) (boundary_conditions.jl), by default the walls of a cubic cavity whose lid at y = Ly slides along x at lid_speed(pb, t), and takes the positions as (x, y, z): forcing(pb, x, y, z, t) and initial_velocity(pb, x, y, z) give (u, v, w), exact_solution(pb, x, y, z, t) gives (u, v, w, p). MAC2 is the discretization that runs them (mac/mac2_3d.jl).",
+      "supertype": "Problem",
+      "fields": [],
+      "methods": []
+    },
+    {
       "name": "RK3",
       "kind": "type",
       "doc": "low-storage RK3, convection and diffusion explicit",
@@ -2432,6 +2902,39 @@
           "keywords": [
             "bounds"
           ],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "Smagorinsky",
+      "kind": "type",
+      "doc": "Smagorinsky's model: ν_t = (C_s Δ)² |S|, |S| = √(2 S:S), C_s = 0.18 by default, the value for isotropic turbulence of Ducros, Nicoud & Poinsot (1998) and of Bouffanais, Deville & Leriche (2007), who took it for the lid-driven cube at Re = 12 000 (Vreman (2004) gives 0.17). Near a wall it does not vanish, and too much eddy viscosity there can relaminarize a wall-bounded flow; `damping`, a function f(x, y, z) between 0 and 1, then multiplies C_s Δ at each cell's centre (a van Driest damping, say, which needs the distance to the walls in wall units).",
+      "supertype": "LESModel",
+      "fields": [
+        {
+          "name": "constant",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "damping",
+          "type": "F",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "Smagorinsky(; constant, damping)",
+          "keywords": [
+            "constant",
+            "damping"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "Smagorinsky(constant::Float64, damping::F)",
+          "keywords": [],
           "doc": ""
         }
       ]
@@ -2853,6 +3356,56 @@
       ]
     },
     {
+      "name": "TurbulentChannel3D",
+      "kind": "type",
+      "doc": "Fully developed turbulent flow between two parallel walls in 3D, the channel: walls at y = 0 and y = 2 (half height δ = 1), periodic along x over Lx and along z over Lz, driven by the body force f = (1, 0, 0) for the mean pressure gradient, so that the walls' mean shear stress is u_τ² = 1 once the flow is statistically steady: lengths are in δ, velocities in the friction velocity u_τ, times in δ/u_τ, and ν = 1/Re_τ. A model of the small eddies comes with WithViscosity, as in WithViscosity(TurbulentChannel3D(), WALE()). The flow starts as TurbulentChannel's does, from the 1/7 power law at the bulk velocity of the log law U_b, to which a perturbation adds eddies that set off the turbulence: the curl of f(y) (P(x, z), 0, Q(x, z)) with f = (y(2 - y))², which vanishes at the walls with its derivative, so the perturbation u' = f'Q, v' = f(∂P/∂z - ∂Q/∂x), w' = -f'P vanishes there too, and has no divergence. P and Q are each the amplitude times the sum of three waves sin(kαx + lβz + θ) with α = 2π/Lx and β = 2π/Lz, CHANNEL_WAVES giving k, l and θ: the first wave of Q, along z only, makes streaks of u near the walls, the others streamwise and oblique vortices. In the default box the default amplitude makes the perturbation's largest speed about 3.6, a quarter of U_b at Re_τ = 180.",
+      "supertype": "Problem3D",
+      "fields": [
+        {
+          "name": "Re_τ",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "Lx",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "Lz",
+          "type": "Float64",
+          "note": ""
+        },
+        {
+          "name": "amplitude",
+          "type": "Float64",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "TurbulentChannel3D(; Re_τ, Lx, Lz, amplitude)",
+          "keywords": [
+            "Lx",
+            "Lz",
+            "Re_τ",
+            "amplitude"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "TurbulentChannel3D(Re_τ, Lx, Lz, amplitude)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "TurbulentChannel3D(Re_τ::Float64, Lx::Float64, Lz::Float64, amplitude::Float64)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
       "name": "TwoFluids",
       "kind": "type",
       "doc": "Two fluids of different densities or viscosities, told apart by a phase field (phase_field.jl): the fluid where φ = 1 has the density ρ₁ and the dynamic viscosity μ₁, the one where φ = -1 has ρ₂ and μ₂, both relative to the reference density as the problem's viscosity is (density.jl).",
@@ -2986,6 +3539,70 @@
         },
         {
           "signature": "VolumeTracking(tension::Float64, fluids::F, smoothing::Bool, method::M)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "Vreman",
+      "kind": "type",
+      "doc": "Vreman's model (Vreman 2004): ν_t = c √(B_β / (α_ij α_ij)), α_ij = ∂u_j/∂x_i, β_ij = Δ_m² α_mi α_mj with Δ_m the cell's width along direction m, and B_β = β11β22 - β12² + β11β33 - β13² + β22β33 - β23²; zero where the gradient is. c ≈ 2.5 C_s², and Vreman takes c = 0.07, from C_s = 0.17, for a mixing layer and a channel flow alike. It vanishes in a pure shear and at a wall, without damping.",
+      "supertype": "LESModel",
+      "fields": [
+        {
+          "name": "constant",
+          "type": "Float64",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "Vreman(; constant)",
+          "keywords": [
+            "constant"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "Vreman(constant)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "Vreman(constant::Float64)",
+          "keywords": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "WALE",
+      "kind": "type",
+      "doc": "The wall-adapting local eddy viscosity (WALE) of Ducros, Nicoud & Poinsot (1998): ν_t = (C_w Δ)² (S^d:S^d)^(3/2) / ((S:S)^(5/2) + (S^d:S^d)^(5/4)), S^d = (g² + g²ᵀ)/2 - tr(g²) I/3 being the traceless symmetric part of the square g² = G G of the velocity gradient. It vanishes in a pure shear, and near a wall ν_t grows as the cube of the distance to it, without damping. By their estimate C_w² ≈ 10.6 C_s², so C_w = 0.586 by default, from C_s = 0.18.",
+      "supertype": "LESModel",
+      "fields": [
+        {
+          "name": "constant",
+          "type": "Float64",
+          "note": ""
+        }
+      ],
+      "methods": [
+        {
+          "signature": "WALE(; constant)",
+          "keywords": [
+            "constant"
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "WALE(constant)",
+          "keywords": [],
+          "doc": ""
+        },
+        {
+          "signature": "WALE(constant::Float64)",
           "keywords": [],
           "doc": ""
         }
@@ -3248,6 +3865,11 @@
           "signature": "cell_centres(g::Grid)",
           "keywords": [],
           "doc": "The centres of the Nx x Ny cells, and the Nx+1 x Ny+1 faces, along x and along y."
+        },
+        {
+          "signature": "cell_centres(g::Grid3)",
+          "keywords": [],
+          "doc": ""
         }
       ]
     },
@@ -3262,6 +3884,11 @@
           "signature": "cell_faces(g::Grid)",
           "keywords": [],
           "doc": "The centres of the Nx x Ny cells, and the Nx+1 x Ny+1 faces, along x and along y."
+        },
+        {
+          "signature": "cell_faces(g::Grid3)",
+          "keywords": [],
+          "doc": ""
         }
       ]
     },
