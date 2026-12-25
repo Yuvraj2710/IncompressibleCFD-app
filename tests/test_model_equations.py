@@ -113,15 +113,16 @@ TURBULENT_FLOWS = ({}, {"ramp": True}, {"east": "outflow"},
                    {"south": "moving", "east": "periodic", "north": "free_slip",
                     "west": "periodic"},
                    dict.fromkeys(me.SIDES, "periodic"))
-#: The flows with an inflow, which the low-Reynolds-number models alone take
-LOW_RE_INFLOWS = ({"east": "outflow", "north": "no_slip", "west": "inflow"}, {"west": "inflow"})
+#: The flows with an inflow, which the models that resolve the viscous sublayer alone take,
+#: SST aside
+RESOLVING_INFLOWS = ({"east": "outflow", "north": "no_slip", "west": "inflow"}, {"west": "inflow"})
 
 
 @lru_cache(maxsize=None)
 def turbulence_setups():
     """The k-ε model in each of TURBULENT_FLOWS, with each time scheme, with a TVD limiter on
     stretched cells, and beyond MAC4 and the DGSEM, and the low-Reynolds-number models in
-    each of TURBULENT_FLOWS and LOW_RE_INFLOWS and with each time scheme.
+    each of TURBULENT_FLOWS and RESOLVING_INFLOWS and with each time scheme.
     julia/write_scripts.py takes them as candidates."""
     found = [me.Options(viscosity="k_epsilon", **flow) for flow in TURBULENT_FLOWS]
     found += [me.Options(viscosity="k_epsilon", time_scheme=scheme, **flow)
@@ -130,9 +131,10 @@ def turbulence_setups():
                          y_spacing="south")]
     found += [me.Options(viscosity="k_epsilon", discretization=name)
               for name in ("mac4", "dgsem")]
-    found += [me.Options(viscosity=model, **flow) for model in me.LOW_RE_MODELS
-              for flow in TURBULENT_FLOWS + LOW_RE_INFLOWS]
-    found += [me.Options(viscosity=model, time_scheme=scheme) for model in me.LOW_RE_MODELS
+    found += [me.Options(viscosity=model, **flow) for model in me.RESOLVING_MODELS
+              for flow in TURBULENT_FLOWS + RESOLVING_INFLOWS
+              if model != "sst" or flow not in RESOLVING_INFLOWS]
+    found += [me.Options(viscosity=model, time_scheme=scheme) for model in me.RESOLVING_MODELS
               for scheme in me.TIME_SCHEMES]
     return tuple(dict.fromkeys(me.normalise(options) for options in found))
 
@@ -144,7 +146,7 @@ PROBLEM_VARIANTS = ({"problem": "step"}, {"problem": "step", "inlet": True},
                     {"problem": "rayleigh_benard", "periodic": True},
                     {"problem": "turbulent_channel"}, {"problem": "turbulent_step"},
                     *({"problem": "turbulent_channel", "viscosity": model}
-                      for model in me.LOW_RE_MODELS))
+                      for model in me.RESOLVING_MODELS))
 
 
 @lru_cache(maxsize=None)
@@ -251,16 +253,16 @@ def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
     assert len(setups()) == flows + with_scalar == 98574
     # and each with any of the viscosities but a turbulence model, and a density that is
     # constant, prescribed, or, with a scalar that does not push the flow, a function of it;
-    # or, without a scalar, with a turbulence model, of constant density: k-ε without an
-    # inflow, 20 south-north pairs that are not periodic and 16 east-west ones, and a
-    # low-Reynolds-number model with any
+    # or, without a scalar, with a turbulence model, of constant density: k-ε and SST without
+    # an inflow, 20 south-north pairs that are not periodic and 16 east-west ones, and the
+    # other models that resolve the viscous sublayer with any
     buoyant = sum(options.buoyancy for options in setups())
     densities = 2 * flows + 3 * (with_scalar - buoyant) + buoyant
     on_uniform_cells = me.all_options(problem="cavity", x_spacing="uniform", y_spacing="uniform",
                                       discretization="mac2", convection="central",
                                       time_scheme="rk3cn", second_scalar=False)
     laminar = len(me.VISCOSITIES) - len(me.TURBULENCE_MODELS)
-    turbulent = (20 + 1) * (16 + 1) + len(me.LOW_RE_MODELS) * flows
+    turbulent = 2 * (20 + 1) * (16 + 1) + (len(me.RESOLVING_MODELS) - 1) * flows
     assert sum(1 for _ in on_uniform_cells) == laminar * densities + turbulent
     # by each discretization
     # and on any of the five spacings along each direction, whatever the rest
@@ -780,10 +782,13 @@ def test_k_and_epsilon_take_a_condition_on_each_side(side, condition, expected):
     assert "`Dirichlet((s, t) -> k)`" not in conditions.text
 
 
-def test_an_inflow_leaves_the_k_epsilon_model_out():
-    assert "k_epsilon" in me.choices("viscosity", me.Options(east="outflow"))
-    assert "k_epsilon" not in me.choices("viscosity", me.Options(west="inflow"))
-    assert me.normalise(me.Options(viscosity="k_epsilon", west="inflow")).viscosity == "constant"
+@pytest.mark.parametrize("model", ["k_epsilon", "sst"])
+def test_an_inflow_leaves_the_k_epsilon_model_and_sst_out(model):
+    assert model in me.choices("viscosity", me.Options(east="outflow"))
+    assert model not in me.choices("viscosity", me.Options(west="inflow"))
+    assert me.normalise(me.Options(viscosity=model, west="inflow")).viscosity == "constant"
+    assert {"k_omega", "spalart_allmaras", *me.LOW_RE_MODELS} <= set(
+        me.choices("viscosity", me.Options(west="inflow")))
 
 
 def test_mac2_steps_k_and_epsilon_after_the_flow_in_substeps():
@@ -1632,7 +1637,7 @@ def test_no_problem_is_within_mac4_and_blocks_and_turbulence_are_within_mac2_alo
                          * (variant["problem"] in me.TURBULENT_PROBLEMS)
                          # A model that resolves the channel's sublayer clusters its cells
                          + ["The DGSEM has uniform elements only."]
-                         * (variant.get("viscosity") in me.LOW_RE_MODELS))
+                         * (variant.get("viscosity") in me.RESOLVING_MODELS))
     assert me.unsupported(me.Options(problem="heated_cavity", discretization="mac4")) == [
         "MAC4 carries no scalar."]
     assert me.unsupported(me.Options(problem="step", discretization="mac4")) == [
@@ -1753,8 +1758,8 @@ def test_a_low_reynolds_number_model_s_turbulence_decays_away_in_the_laminar_cav
         assert section(options, "Stepping k and ε").after.endswith("falls below `tol`.")
 
 
-@pytest.mark.parametrize("model", me.LOW_RE_MODELS)
-def test_a_low_reynolds_number_model_clusters_the_channel_s_cells_at_both_walls(model):
+@pytest.mark.parametrize("model", me.RESOLVING_MODELS)
+def test_a_model_that_resolves_the_sublayer_clusters_the_channel_s_cells_at_both_walls(model):
     # Its cells have to resolve the viscous sublayer at both walls
     options = me.normalise(me.Options(problem="turbulent_channel", viscosity=model))
     assert options.y_spacing == "both"
@@ -1790,6 +1795,61 @@ def test_the_turbulent_channel_takes_a_low_reynolds_number_model(model):
     assert me.summary(options).endswith(f"closed by {who} low-Reynolds-number k-ε model. Its "
                                         "cells are uniform along $x$ and clustered toward both "
                                         "sides along $y$.")
+
+
+@pytest.mark.parametrize("model, near, fields", [
+    ("k_omega", "Wall treatment", ("k", r"\omega")),
+    ("sst", "Wall treatment", ("k", r"\omega")),
+    ("spalart_allmaras", "Model functions", (r"\tilde{\nu}",)),
+])
+def test_the_turbulent_channel_takes_a_k_omega_model_or_spalart_allmaras(model, near, fields):
+    options = me.Options(problem="turbulent_channel", viscosity=model, y_spacing="both")
+    assert me.normalise(options) == options
+    titles = [found.title for found in me.sections(options)]
+    assert titles[:6] == ["Mass and momentum", "Turbulence model", near, "Initial condition",
+                          "Boundary conditions", "Turbulence boundary conditions"]
+    # k, or ν̃, vanishes on the walls, which take no condition on ω
+    wall = fields[0]
+    periodic = r", \quad ".join(f"{f}(0, y, t) = {f}(L, y, t)" for f in fields)
+    assert section(options, "Turbulence boundary conditions").equations == (
+        rf"{wall} = 0 \qquad \mathrm{{at}}\ y = 0", periodic,
+        rf"{wall} = 0 \qquad \mathrm{{at}}\ y = 2")
+    kind = me.TURBULENCE_TYPES[model]
+    references = {symbol.julia for symbol in me.symbols(options)}
+    assert {f"{kind}:initial", f"{kind}:κ" if model != "k_omega" else f"{kind}:βstar"} <= references
+    stepping = "Stepping ν̃" if model == "spalart_allmaras" else "Stepping k and ω"
+    assert stepping in titles
+    # Spalart–Allmaras has no k, whose isotropic part p takes up
+    momentum = section(options, "Mass and momentum").after
+    assert (r"$\frac{2}{3} k$" in momentum) == (model != "spalart_allmaras")
+
+
+@pytest.mark.parametrize("model", me.K_OMEGA_MODELS)
+def test_a_k_omega_model_holds_omega_at_its_sublayer_value_next_to_a_wall(model):
+    options = me.normalise(me.Options(viscosity=model))
+    treatment = section(options, "Wall treatment")
+    beta = r"\beta_0" if model == "k_omega" else r"\beta_1"
+    assert treatment.equations == (rf"\omega_p = \frac{{6 \nu}}{{{beta}\, y_p^2}}",)
+    assert section(options, "Turbulence boundary conditions").equations[0] == (
+        r"k = 0 \qquad \mathrm{at}\ y = 0")
+    # Without a wall there is none to treat
+    periodic = me.normalise(me.Options(viscosity=model, **dict.fromkeys(me.SIDES, "periodic")))
+    assert "Wall treatment" not in [found.title for found in me.sections(periodic)]
+    # SST's blending reads the distance to the nearest wall
+    symbols = {symbol.tex for symbol in section(options, "Turbulence model").symbols}
+    assert ("d" in symbols) == (model == "sst")
+
+
+def test_spalart_allmaras_reads_the_distance_to_the_nearest_wall():
+    options = me.normalise(me.Options(viscosity="spalart_allmaras"))
+    functions = section(options, "Model functions")
+    assert "d" in {symbol.tex for symbol in functions.symbols}
+    assert section(options, "Turbulence boundary conditions").equations[0] == (
+        r"\tilde{\nu} = 0 \qquad \mathrm{at}\ y = 0")
+    # Far from every wall d is infinite: the functions stay, without the destruction
+    periodic = me.normalise(me.Options(viscosity="spalart_allmaras",
+                                       **dict.fromkeys(me.SIDES, "periodic")))
+    assert section(periodic, "Model functions").after.startswith("Without a no-slip wall")
 
 
 def test_the_turbulent_step_s_inflow_brings_turbulence_past_a_block():

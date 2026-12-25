@@ -50,11 +50,12 @@ _VISCOSITY_MODELS = {
 #:   or not, leave these steps within the limits: the cells across it decide.
 #: - The step's uniform cells see ν + ν_t from 4.5ν to 1600ν, where Euler's limit is 2.6e-4,
 #:   AB2's 1.3e-4 and RK3's 0.11.
-#: - In the cavity with an inflow, which only a low-Reynolds-number model takes, ν + ν_t
-#:   reaches 8.0ν, early in the run: the steps keep within the limits of 10ν, which on the
-#:   cells 4.9e-3 wide of those clustered toward both sides are 6.0e-5, 3.0e-5 and 7.5e-5,
-#:   and on the cells 2.4e-3 wide of those clustered toward one, 1.4e-5, 7.0e-6 and 1.7e-5.
-#:   On mapped cells, at least 1.3e-2 wide, AB2's is 2.2e-4.
+#: - In the cavity with an inflow, which only a model that resolves the viscous sublayer
+#:   takes, ν + ν_t reaches 8.0ν with a low-Reynolds-number model, 11.0ν with k-ω and 1.21ν
+#:   with Spalart–Allmaras, early in the run: the steps keep within the limits of 11ν, which
+#:   on the cells 4.9e-3 wide of those clustered toward both sides are 5.4e-5, 2.7e-5 and
+#:   6.8e-5, and on the cells 2.4e-3 wide of those clustered toward one, 1.27e-5, 6.3e-6 and
+#:   1.6e-5. On mapped cells, at least 1.33e-2 wide, AB2's is 2.0e-4.
 _TURBULENT_DT = {
     "cavity": {"uniform": {"euler": "2e-4", "ab2": "2e-4", "rk3": "2e-4"},
                "both": {"euler": "2e-4", "ab2": "2e-4", "rk3": "2e-4"},
@@ -73,11 +74,18 @@ _TURBULENT_DT = {
 #: 400 000, a run to it allows half as many again as it needs.
 _STEADY_BY = {"cavity": 22, "turbulent_channel": 140, "turbulent_step": 250,
               "inflow cavity": 40}
+#: Where a model's flow is steady later than _STEADY_BY has it: the k-ω models' channel.
+_MODEL_STEADY_BY = {("turbulent_channel", "k_omega"): 155, ("turbulent_channel", "sst"): 145}
+
+
+def _steady_by(o: me.Options) -> int:
+    """When the setup's flow is steady, as RK3 finds it on the problem's grid of 64 cells."""
+    return _MODEL_STEADY_BY.get((_flow(o), o.viscosity), _STEADY_BY[_flow(o)])
 
 
 def _flow(o: me.Options) -> str:
     """The key of the setup's flow in _TURBULENT_DT and _STEADY_BY: its problem's, or the
-    cavity's with an inflow, which a low-Reynolds-number model alone takes."""
+    cavity's with an inflow, which only a model that resolves the viscous sublayer takes."""
     if o.problem == "cavity" and any(o.condition(side) == "inflow" for side in me.SIDES):
         return "inflow cavity"
     return o.problem
@@ -87,27 +95,48 @@ _MODEL_COMMENTS = {
     "launder_sharma": "Launder & Sharma's low-Reynolds-number k-ε model, which resolves the "
                       "viscous sublayer",
     "chien": "Chien's low-Reynolds-number k-ε model, which resolves the viscous sublayer",
+    "k_omega": "Wilcox's k-ω model, which resolves the viscous sublayer",
+    "sst": "Menter's k-ω SST model, which resolves the viscous sublayer",
+    "spalart_allmaras": "the Spalart–Allmaras model, which resolves the viscous sublayer",
 }
 
 
 def _inflow_turbulence(o: me.Options) -> list[str]:
-    """With an inflow, a low-Reynolds-number model takes the values of k and ε the inflow
-    brings, and on the other sides the conditions it takes by default: zero on a no-slip
-    wall, and the flow's elsewhere. The k-ε model with wall functions takes no inflow."""
-    head = "condition(bc, value) = bc isa Inflow ? Dirichlet(value) : "
-    condition = [head + "bc isa NoSlip ? Dirichlet(0.0) :",
-                 " " * head.index("bc isa") + "bc isa Periodic ? Periodic() : Neumann()"]
+    """With an inflow, a model that resolves the viscous sublayer takes the values of its
+    fields the inflow brings, and on the other sides the conditions it takes by default: zero
+    on a no-slip wall but for ω, which the wall treatment sets there, and the flow's elsewhere.
+    The k-ε model with wall functions takes no inflow."""
+    head = "condition(bc, value, wall) = bc isa Inflow ? Dirichlet(value) : "
+    lines = [head + "bc isa NoSlip ? wall :",
+             " " * head.index("bc isa") + "bc isa Periodic ? Periodic() : Neumann()",
+             "flow_bcs = IncompressibleCFD.boundary_conditions(pb)",
+             "sides(value, wall) = map(bc -> condition(bc, value, wall), flow_bcs)"]
+    model = me.TURBULENCE_TYPES[o.viscosity]
+    if o.viscosity == "spalart_allmaras":
+        return ["# " + line for line in _wrap(
+            "An inflow brings ν̃, here at 3 times the fluid's viscosity, as in a free stream of "
+            "NASA's Turbulence Modeling Resource; the other sides take the model's own: zero on "
+            "a no-slip wall, and the flow's elsewhere", 90)] + lines + [
+            "bcs = (ν̃ = sides(3 * IncompressibleCFD.viscosity(pb), Dirichlet(0.0)),)",
+            f"pb = WithViscosity(pb, {model}(; bcs))"]
+    if o.viscosity in me.K_OMEGA_MODELS:
+        return ["# " + line for line in _wrap(
+            "An inflow brings k and ω, here of a turbulence intensity of 5% and an eddy viscosity "
+            "10 times the fluid's; the other sides take the model's own: k = 0 on a no-slip wall, "
+            "where the wall treatment sets ω in the cells next to it, and the flow's elsewhere",
+            90)] + [
+            "k_in = 1.5 * 0.05^2",
+            "ω_in = k_in / (10 * IncompressibleCFD.viscosity(pb))", *lines,
+            "bcs = (k = sides(k_in, Dirichlet(0.0)), ω = sides(ω_in, Neumann()))",
+            f"pb = WithViscosity(pb, {model}(; bcs))"]
     return ["# " + line for line in _wrap(
         "An inflow brings k and ε, here of a turbulence intensity of 5% and an eddy viscosity 10 "
         "times the fluid's before damping; the other sides take the model's own: zero on a "
         "no-slip wall, and the flow's elsewhere", 90)] + [
         "k_in = 1.5 * 0.05^2",
-        "ε_in = 0.09 * k_in^2 / (10 * IncompressibleCFD.viscosity(pb))",
-        *condition,
-        "sides(value) = map(bc -> condition(bc, value), IncompressibleCFD.boundary_conditions(pb))",
-        f"pb = WithViscosity(pb, {me.TURBULENCE_TYPES[o.viscosity]}(bcs = (k = sides(k_in), "
-        "ε = sides(ε_in))))",
-    ]
+        "ε_in = 0.09 * k_in^2 / (10 * IncompressibleCFD.viscosity(pb))", *lines,
+        "bcs = (k = sides(k_in, Dirichlet(0.0)), ε = sides(ε_in, Dirichlet(0.0)))",
+        f"pb = WithViscosity(pb, {model}(; bcs))"]
 
 
 _DENSITY_MODELS = {
@@ -163,14 +192,14 @@ _RESOLVING = 2.5
 
 def _resolves_sublayer(o: me.Options) -> bool:
     """Whether the cells across the turbulent channel resolve its viscous sublayer, as a
-    low-Reynolds-number model needs."""
-    return o.problem == "turbulent_channel" and o.low_re
+    model without wall functions needs."""
+    return o.problem == "turbulent_channel" and o.resolving
 
 
 def _first_y_plus(cells: int) -> float:
     """y⁺ of the centres of the cells next to the turbulent channel's walls, at the Re_τ of
-    1000 the script keeps, on cells clustered at the walls as a low-Reynolds-number model
-    takes them: the first centre lies at s(1/cells) of the half height."""
+    1000 the script keeps, on cells clustered at the walls as a model that resolves the
+    viscous sublayer takes them: the first centre lies at s(1/cells) of the half height."""
     s = (1 + math.tanh(_RESOLVING * (2 / cells - 1)) / math.tanh(_RESOLVING)) / 2
     return 1000.0 * s
 
@@ -186,18 +215,23 @@ def _spacing(o: me.Options, direction: str) -> str:
     return f"ClusteredSpacing(2.0; toward = :{spacing})"
 
 
-#: The steps on the cells that resolve the channel's viscous sublayer, as a low-Reynolds-
-#: number model needs them: ν + ν_t falls to ν at the walls, where Euler's 2ν/U² and AB2's
-#: ν/U² are 5.2e-6 and 2.6e-6, and reaches 112ν, where RK3's 2.51 h_ν²/(8ν) is 2.9e-5.
+#: The steps on the cells that resolve the channel's viscous sublayer, as a model that
+#: resolves it needs them: ν + ν_t falls to ν at the walls, where Euler's 2ν/U² and AB2's
+#: ν/U² are 5.2e-6 and 2.6e-6, and reaches 112ν with a low-Reynolds-number model, 108.5ν
+#: with k-ω and 99.4ν with Spalart–Allmaras, where RK3's 2.51 h_ν²/(8ν) is 2.9e-5 or more;
+#: with SST it reaches 143ν, where it is 2.27e-5.
 #: RK3CN takes the step of the package's example of the channel: its default, which the
 #: narrowest cells set, 3e-4, would take some 430 000 steps to the steady state, which 0.05
 #: reaches in some 2 600, the flow being the same all along x.
 _RESOLVING_DT = {"euler": "5e-6", "ab2": "2.5e-6", "rk3": "2.5e-5", "rk3cn": "0.05"}
+_SST_RK3_DT = "2e-5"
 
 
 def _turbulent_dt(o: me.Options) -> str:
     """The step a script takes with a turbulence model, or none for RK3CN's default."""
     if _resolves_sublayer(o):
+        if o.viscosity == "sst" and o.time_scheme == "rk3":
+            return _SST_RK3_DT
         return _RESOLVING_DT[o.time_scheme]
     if o.time_scheme == "rk3cn":
         return ""
@@ -432,7 +466,7 @@ def benchmark_script(benchmark: str, cells: int, ra: float | None = None) -> str
 def _maxit(o: me.Options, dt: str) -> int | None:
     """The most steps of a run to the steady state with the step dt, where simulate's
     400 000 fall short: half as many again as it needs, rounded up to two figures."""
-    steps = 1.5 * _STEADY_BY[_flow(o)] / float(dt)
+    steps = 1.5 * _steady_by(o) / float(dt)
     if steps <= 400_000:
         return None
     unit = 10 ** (math.floor(math.log10(steps)) - 1)
@@ -478,28 +512,37 @@ def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -
     return "\n".join(lines) + "\n"
 
 
-#: How far a run goes where a low-Reynolds-number model's turbulence decays away, past the
+#: How far a run goes where a model's turbulence decays away, past the
 #: cavity's steady state, which its velocity reaches by t ≈ 22.
 _DECAYED_TEND = "30.0"
+
+
+#: How a script's comments name the fields of each model that resolves the viscous sublayer
+#: other than the low-Reynolds-number k-ε models'.
+_FIELDS = {"k_omega": "k and ω", "sst": "k and ω", "spalart_allmaras": "ν̃"}
 
 
 def _run(o: me.Options, scheme: str, step: str, tend: float | None) -> list[str]:
     """The lines that run the setup with the step step, or the scheme's default where it is
     empty: to a steady state, or up to the time tend; and up to a time where a
-    low-Reynolds-number model's k and ε decay away, which keeps simulate's residual, their
-    change relative to their size, from dropping until they underflow."""
+    model that resolves the viscous sublayer has its turbulence decay away, which keeps
+    simulate's residual, its change relative to its size, from dropping until it underflows."""
     dt = f"dt = {step}, " if step else ""
     if tend is not None:
         return [f"s = simulate(pb, disc, {scheme}; {dt}tend = {tend})"]
     if o.decaying:
+        fields = _FIELDS.get(o.viscosity, "k and ε")
+        decay, their, they = (("decays", "its", "it underflows") if " and " not in fields else
+                              ("decay", "their", "they underflow"))
         return ["# " + line for line in _wrap(
-            "k and ε decay away in this laminar flow, so simulate's residual, which takes their "
-            "change relative to their size, does not drop until they underflow, near t = 400: "
+            f"{fields} {decay} away in this laminar flow, so simulate's residual, which takes "
+            f"{their} change relative to {their} size, does not drop until {they}, near t = "
+            f"{1500 if o.viscosity == 'spalart_allmaras' else 400}: "
             f"the run goes up to t = "
             f"{_DECAYED_TEND.removesuffix('.0')}, past the steady state the velocity reaches by "
             "t ≈ 22", 90)] + [f"s = simulate(pb, disc, {scheme}; {dt}tend = {_DECAYED_TEND})"]
     maxit = _maxit(o, step) if step else None
-    return ([f"# The flow is steady by t ≈ {_STEADY_BY[_flow(o)]}, and maxit allows half as "
+    return ([f"# The flow is steady by t ≈ {_steady_by(o)}, and maxit allows half as "
              "many steps of dt again as that takes"] if maxit else []) + [
         "# To a steady state, or up to a time with tend = … in place of tol",
         f"s = simulate(pb, disc, {scheme}; {dt}{f'maxit = {maxit:_}, ' if maxit else ''}"

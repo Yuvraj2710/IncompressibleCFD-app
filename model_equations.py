@@ -65,16 +65,25 @@ VISCOSITIES = {
     "k_epsilon": "k-ε turbulence model with wall functions",
     "launder_sharma": "Launder–Sharma low-Reynolds-number k-ε model",
     "chien": "Chien's low-Reynolds-number k-ε model",
+    "k_omega": "Wilcox's k-ω model",
+    "sst": "Menter's k-ω SST model",
+    "spalart_allmaras": "Spalart–Allmaras model",
 }
 #: The viscosities that are turbulence models, which close the Reynolds-averaged equations:
-#: the k-ε model, with wall functions at the walls, and the low-Reynolds-number k-ε models,
-#: which resolve the viscous sublayer there instead.
-TURBULENCE_MODELS = ("k_epsilon", "launder_sharma", "chien")
+#: the k-ε model, with wall functions at the walls, and the others, which resolve the viscous
+#: sublayer there instead.
+TURBULENCE_MODELS = ("k_epsilon", "launder_sharma", "chien", "k_omega", "sst",
+                     "spalart_allmaras")
 #: The low-Reynolds-number k-ε models.
 LOW_RE_MODELS = ("launder_sharma", "chien")
+#: The k-ω models.
+K_OMEGA_MODELS = ("k_omega", "sst")
+#: The models that resolve the viscous sublayer at the walls.
+RESOLVING_MODELS = LOW_RE_MODELS + K_OMEGA_MODELS + ("spalart_allmaras",)
 #: The package's type of each turbulence model.
 TURBULENCE_TYPES = {"k_epsilon": "KEpsilon", "launder_sharma": "LaunderSharmaKEpsilon",
-                    "chien": "ChienKEpsilon"}
+                    "chien": "ChienKEpsilon", "k_omega": "KOmega", "sst": "KOmegaSST",
+                    "spalart_allmaras": "SpalartAllmaras"}
 #: The turbulence models each of the package's turbulent problems takes: of the page's,
 #: TurbulentBackwardStep takes the k-ε model with wall functions alone.
 _PROBLEM_MODELS = {"turbulent_channel": TURBULENCE_MODELS, "turbulent_step": ("k_epsilon",)}
@@ -186,10 +195,16 @@ class Options:
         return self.viscosity in LOW_RE_MODELS
 
     @property
+    def resolving(self) -> bool:
+        """Whether the turbulence model resolves the viscous sublayer at the walls, in place of
+        wall functions."""
+        return self.viscosity in RESOLVING_MODELS
+
+    @property
     def decaying(self) -> bool:
-        """Whether a low-Reynolds-number model's turbulence decays away: in the cavity's
-        laminar flow, at LidDrivenCavity()'s Re = 100, where no inflow brings it in."""
-        return (self.low_re and self.problem == "cavity"
+        """Whether the turbulence of a model that resolves the viscous sublayer decays away: in
+        the cavity's laminar flow, at LidDrivenCavity()'s Re = 100, where no inflow brings it in."""
+        return (self.resolving and self.problem == "cavity"
                 and not any(self.condition(side) == "inflow" for side in SIDES))
 
     @property
@@ -314,9 +329,10 @@ def choices(name: str, options: Options) -> Optional[dict]:
         if options.scalar:
             return _without(VISCOSITIES, *TURBULENCE_MODELS)
         # Beyond an inflow next to a wall the package's k-ε model can take an eddy viscosity
-        # without bound, from ε extrapolated to near zero, so an inflow leaves it out
+        # without bound, from ε extrapolated to near zero, and SST's flow from an inflow to an
+        # outflow never settles, its residual staying near 0.1, so an inflow leaves both out
         if any(options.condition(side) == "inflow" for side in SIDES):
-            return _without(VISCOSITIES, "k_epsilon")
+            return _without(VISCOSITIES, "k_epsilon", "sst")
         return VISCOSITIES
     if name == "scalar":
         return BOOLEAN
@@ -353,7 +369,7 @@ def choices(name: str, options: Options) -> Optional[dict]:
     if name in ("x_spacing", "y_spacing"):
         if options.blocks:
             return {"uniform": SPACINGS[name[0]]["uniform"]}
-        if name == "y_spacing" and options.problem == "turbulent_channel" and options.low_re:
+        if name == "y_spacing" and options.problem == "turbulent_channel" and options.resolving:
             # A model that resolves the viscous sublayer needs fine cells at both walls
             return {"both": SPACINGS["y"]["both"]}
         return SPACINGS[name[0]]
@@ -707,7 +723,9 @@ SYMBOL_C_MU = Symbol(r"C_\mu", "constant of the eddy viscosity", "KEpsilon:Cμ")
 #: How the page names each turbulence model.
 _MODEL_NAMES = {"k_epsilon": "the k-ε model",
                 "launder_sharma": "Launder & Sharma's low-Reynolds-number k-ε model",
-                "chien": "Chien's low-Reynolds-number k-ε model"}
+                "chien": "Chien's low-Reynolds-number k-ε model",
+                "k_omega": "Wilcox's k-ω model", "sst": "Menter's k-ω SST model",
+                "spalart_allmaras": "the Spalart–Allmaras model"}
 
 # The low-Reynolds-number k-ε models (Launder & Sharma 1974, Chien 1982), as the package's
 # LaunderSharmaKEpsilon and ChienKEpsilon have them
@@ -804,8 +822,8 @@ def _mass_and_momentum(o: Options) -> Section:
                   "$\\mathrm{Re}$, which sets the fluid's own viscosity $\\nu$. "
                   f"`WithViscosity(problem, {_model_type(o)}())` gives the problem "
                   f"{_MODEL_NAMES[o.viscosity]}, [eq:Turbulence model]. Its eddy viscosity "
-                  "models the Reynolds stress but for the stress's isotropic part, "
-                  "$\\frac{2}{3} k$, which $p$ takes up.")
+                  "models the Reynolds stress but for the stress's isotropic part"
+                  + _isotropic(o) + ", which $p$ takes up.")
     else:
         model, model_symbols, sets = _VISCOSITY[o.viscosity]
         by_flow = o.viscosity != "prescribed"
@@ -923,9 +941,36 @@ def _initial_condition(o: Options) -> Section:
 
 
 def _turbulence_start(o: Options, smaller: str) -> tuple[str, list[str], list[Symbol]]:
-    """The text, equations and symbols of k and ε, or ε̃, as they start without `initial`
-    values, smaller being the rectangle's smaller side."""
+    """The text, equations and symbols of the model's fields as they start without
+    `initial` values, smaller being the rectangle's smaller side."""
     e = _dissipation(o)
+    k0 = r"k_0 = \frac{3}{2} (0.05\, U)^2"
+    scales = [SYMBOL_VELOCITY_SCALE, Symbol(r"\ell", f"the rectangle's smaller side, ${smaller}$")]
+    if o.viscosity == "spalart_allmaras":
+        return ((" $\\tilde{\\nu}$ starts uniform, at the k-ε models' eddy viscosity of a "
+                 "turbulence intensity of 5% of the velocity scale $U$ and a length of 7% of "
+                 "the rectangle's smaller side $\\ell$, as `SpalartAllmaras` has it without "
+                 "`initial` values."),
+                [r"\tilde{\nu}(x, y, 0) = \tilde{\nu}_0, \quad \tilde{\nu}_0 = 0.09^{1/4} "
+                 r"\sqrt{k_0}\, 0.07\, \ell, \quad " + k0],
+                [Symbol(r"\tilde{\nu}_0", "initial value of $\\tilde{\\nu}$",
+                        f"{_model_type(o)}:initial"),
+                 Symbol("k_0", "turbulent kinetic energy of the intensity of 5%"), *scales])
+    if o.viscosity in K_OMEGA_MODELS:
+        return ((" $k$ and $\\omega$ start uniform, at a turbulence intensity of 5% of the "
+                 "velocity scale $U$ and a length of 7% of the rectangle's smaller side "
+                 f"$\\ell$, as `{_model_type(o)}` has them without `initial` values; with the "
+                 "wall treatment the cells next to a no-slip wall start at its $\\omega$, "
+                 "[eq:Wall treatment]." if _walls(o) else
+                 " $k$ and $\\omega$ start uniform, at a turbulence intensity of 5% of the "
+                 "velocity scale $U$ and a length of 7% of the rectangle's smaller side "
+                 f"$\\ell$, as `{_model_type(o)}` has them without `initial` values."),
+                [r"k(x, y, 0) = k_0, \quad \omega(x, y, 0) = \omega_0",
+                 k0 + r", \quad \omega_0 = \frac{\sqrt{k_0}}{(\beta^*)^{1/4}\, 0.07\, \ell}"],
+                [Symbol(r"k_0, \omega_0", "initial values of $k$ and $\\omega$",
+                        f"{_model_type(o)}:initial"), *scales,
+                 Symbol(r"\beta^*", "constant of the destruction of $k$",
+                        f"{_model_type(o)}:βstar")])
     return ((f" $k$ and ${e}$ start uniform, at a turbulence intensity of 5% of the "
              "velocity scale $U$ and a length of 7% of the rectangle's smaller side $\\ell$, as "
              f"`{_model_type(o)}` has them without `initial` values."),
@@ -1062,6 +1107,10 @@ def _walls(o: Options) -> list[str]:
 def _turbulence_model(o: Options) -> Section:
     if o.low_re:
         return _low_re_model(o)
+    if o.viscosity in K_OMEGA_MODELS:
+        return _k_omega_model(o)
+    if o.viscosity == "spalart_allmaras":
+        return _spalart_allmaras_model(o)
     return Section(
         "Turbulence model",
         "The standard k-ε model of Launder & Spalding (1974) closes the Reynolds-averaged "
@@ -1166,10 +1215,247 @@ def _damping_functions(o: Options) -> Section:
         "Without a no-slip wall $d = \\infty$: the terms in $d$ vanish and $f_\\mu = 1$.")
 
 
+# The k-ω models (Wilcox 2006, Menter 1994) and Spalart & Allmaras's (1992) model, as the
+# package's KOmega, KOmegaSST and SpalartAllmaras have them after NASA's Turbulence Modeling
+# Resource
+SYMBOL_OMEGA = Symbol(r"\omega", "specific rate of dissipation of the turbulent kinetic energy, "
+                      "per unit of $k$")
+SYMBOL_NU_TILDE = Symbol(r"\tilde{\nu}", "working viscosity of the model, which is $\\nu_t$ "
+                         "away from the walls")
+SYMBOL_VORTICITY = Symbol(r"\Omega", "magnitude of the vorticity, "
+                          "$\\vert \\partial v / \\partial x - \\partial u / \\partial y \\vert$")
+SYMBOL_CROSS = Symbol(r"\nabla k \cdot \nabla \omega", "cross-diffusion's product of the "
+                      "gradients of $k$ and $\\omega$")
+
+
+def _fields(o: Options) -> tuple[str, ...]:
+    """The fields the setup's turbulence model carries, as the page writes them."""
+    if o.viscosity == "spalart_allmaras":
+        return (r"\tilde{\nu}",)
+    if o.viscosity in K_OMEGA_MODELS:
+        return ("k", r"\omega")
+    return ("k", _dissipation(o))
+
+
+def _named_fields(o: Options) -> str:
+    """The model's fields, as a sentence names them."""
+    return " and ".join(f"${field}$" for field in _fields(o))
+
+
+def _keyword(o: Options, name: str) -> str:
+    return f"{_model_type(o)}:{name}"
+
+
+def _toward_wall(o: Options) -> str:
+    """How a k-ω model's fields meet a no-slip wall, where the flow has one."""
+    return (" $k$ vanishes on a no-slip wall, and $\\omega$ grows without bound toward it, "
+            "[eq:Wall treatment]." if _walls(o) else "")
+
+
+def _k_omega_model(o: Options) -> Section:
+    t = _model_type(o)
+    if o.viscosity == "k_omega":
+        return Section(
+            "Turbulence model",
+            "Wilcox's (2006) k-ω model closes the Reynolds-averaged equations down to the walls, "
+            "as NASA's Turbulence Modeling Resource specifies it: the turbulent kinetic energy "
+            "$k$ and its specific rate of dissipation $\\omega$ ride on the mean flow and "
+            "diffuse, the shear of the mean flow produces them, and they set the eddy viscosity "
+            "$\\nu_t$, whose stress limiter $\\hat{\\omega}$ holds it down where the shear is "
+            "strong." + _toward_wall(o),
+            (r"\frac{\partial k}{\partial t} + \nabla \cdot (\mathbf{u}\, k) = \nabla \cdot "
+             r"\left[\left(\nu + \sigma_k \frac{k}{\omega}\right) \nabla k\right] + P_k - "
+             r"\beta^* k \omega",
+             r"\frac{\partial \omega}{\partial t} + \nabla \cdot (\mathbf{u}\, \omega) = "
+             r"\nabla \cdot \left[\left(\nu + \sigma_\omega \frac{k}{\omega}\right) \nabla "
+             r"\omega\right] + \alpha \frac{\omega}{\hat{\omega}} \dot{\gamma}^2 - \beta_0 "
+             r"\omega^2 + \frac{\sigma_d}{\omega} \nabla k \cdot \nabla \omega",
+             r"\nu_t = \frac{k}{\hat{\omega}}, \quad \hat{\omega} = \max\left(\omega, "
+             r"C_{\mathrm{lim}} \frac{\dot{\gamma}}{\sqrt{\beta^*}}\right), \quad P_k = \nu_t "
+             r"\dot{\gamma}^2, \quad \dot{\gamma} = \sqrt{2\, \mathbf{S} : \mathbf{S}}",
+             r"\sigma_d = \sigma_{d0} \quad (\nabla k \cdot \nabla \omega > 0), \qquad "
+             r"\sigma_d = 0 \quad (\nabla k \cdot \nabla \omega \leq 0)"),
+            (SYMBOL_K, SYMBOL_OMEGA, SYMBOL_EDDY_VISCOSITY,
+             Symbol(r"\hat{\omega}", "$\\omega$ held up by the stress limiter"),
+             SYMBOL_PRODUCTION, SYMBOL_STRAIN_RATE, SYMBOL_CROSS,
+             Symbol(r"\sigma_d", "coefficient of the cross-diffusion"),
+             Symbol(r"\beta^*", "constant of the destruction of $k$", f"{t}:βstar"),
+             Symbol(r"\beta_0", "constant of the destruction of $\\omega$", f"{t}:β0"),
+             Symbol(r"\alpha", "constant of the production of $\\omega$", f"{t}:γ"),
+             Symbol(r"\sigma_k, \sigma_\omega", "coefficients of the turbulent diffusion of $k$ "
+                    "and of $\\omega$", f"{t}:σk"),
+             Symbol(r"\sigma_{d0}", "constant of the cross-diffusion", f"{t}:σd0"),
+             Symbol(r"C_{\mathrm{lim}}", "constant of the stress limiter", f"{t}:Clim")),
+            "The model's constants are set by `KOmega(βstar = …, β0 = …, γ = …, σk = …, "
+            "σω = …, σd0 = …, Clim = …)`, by default Wilcox's: $\\beta^* = 0.09$, "
+            "$\\beta_0 = 0.0708$, $\\alpha = 13/25$, $\\sigma_k = 3/5$, $\\sigma_\\omega = 1/2$, "
+            "$\\sigma_{d0} = 1/8$ and $C_{\\mathrm{lim}} = 7/8$. In two dimensions $\\beta_0$ "
+            "takes no vortex-stretching factor. `KOmega(production_limiter = true)` limits the "
+            "production of $k$ to $20 \\beta^* \\omega k$, the Resource's Wilcox2006-klim.")
+    blended = (r"\phi = F_1 \phi_1 + (1 - F_1) \phi_2 \quad \text{for } \phi = \sigma_k, "
+               r"\sigma_\omega, \beta, \alpha, \quad \alpha_i = \frac{\beta_i}{\beta^*} - "
+               r"\frac{\sigma_{\omega i} \varkappa^2}{\sqrt{\beta^*}}")
+    return Section(
+        "Turbulence model",
+        "Menter's (1994) shear-stress transport (SST) model closes the Reynolds-averaged "
+        "equations down to the walls, as NASA's Turbulence Modeling Resource specifies it: "
+        "Wilcox's (1988) k-ω model near the walls, blended by $F_1$ into the k-ε model written "
+        "for $\\omega$ away from them. The turbulent kinetic energy $k$ and its specific rate "
+        "of dissipation $\\omega$ ride on the mean flow and diffuse, the shear of the mean flow "
+        "produces them, and they set the eddy viscosity $\\nu_t$, which $F_2$ limits in "
+        "boundary layers so that the shear stress follows Bradshaw's relation." + _toward_wall(o),
+        (r"\frac{\partial k}{\partial t} + \nabla \cdot (\mathbf{u}\, k) = \nabla \cdot "
+         r"\left[(\nu + \sigma_k \nu_t) \nabla k\right] + P_k - \beta^* k \omega",
+         r"\frac{\partial \omega}{\partial t} + \nabla \cdot (\mathbf{u}\, \omega) = "
+         r"\nabla \cdot \left[(\nu + \sigma_\omega \nu_t) \nabla \omega\right] + \alpha "
+         r"\dot{\gamma}^2 - \beta \omega^2 + 2 (1 - F_1) \frac{\sigma_{\omega 2}}{\omega} "
+         r"\nabla k \cdot \nabla \omega",
+         r"\nu_t = \frac{a_1 k}{\max(a_1 \omega, \Omega F_2)}, \quad P_k = \min(\nu_t "
+         r"\dot{\gamma}^2, 20 \beta^* \omega k), \quad \dot{\gamma} = \sqrt{2\, \mathbf{S} : "
+         r"\mathbf{S}}",
+         blended,
+         r"F_1 = \tanh\left(\min\left[\max\left(\frac{\sqrt{k}}{\beta^* \omega d}, "
+         r"\frac{500 \nu}{d^2 \omega}\right), \frac{4 \sigma_{\omega 2} k}{\mathrm{CD}\, d^2}"
+         r"\right]^4\right), \quad \mathrm{CD} = \max\left(\frac{2 \sigma_{\omega 2}}{\omega} "
+         r"\nabla k \cdot \nabla \omega, 10^{-20}\right)",
+         r"F_2 = \tanh\left(\max\left(\frac{2 \sqrt{k}}{\beta^* \omega d}, \frac{500 \nu}"
+         r"{d^2 \omega}\right)^2\right)"),
+        (SYMBOL_K, SYMBOL_OMEGA, SYMBOL_EDDY_VISCOSITY, SYMBOL_PRODUCTION, SYMBOL_STRAIN_RATE,
+         SYMBOL_VORTICITY, SYMBOL_CROSS,
+         Symbol(r"F_1, F_2", "blending functions, 1 near the walls and 0 away from them"),
+         Symbol(r"\mathrm{CD}", "positive part of the cross-diffusion"),
+         SYMBOL_WALL_DISTANCE, SYMBOL_NU,
+         Symbol(r"\phi_1, \phi_2", "a coefficient's values near the walls and away from them"),
+         Symbol(r"\sigma_{k1}, \sigma_{k2}", "coefficients of the turbulent diffusion of $k$",
+                f"{t}:σk1"),
+         Symbol(r"\sigma_{\omega 1}, \sigma_{\omega 2}", "coefficients of the turbulent "
+                "diffusion of $\\omega$", f"{t}:σω2"),
+         Symbol(r"\beta_1, \beta_2", "constants of the destruction of $\\omega$", f"{t}:β1"),
+         Symbol(r"\alpha_1, \alpha_2", "coefficients of the production of $\\omega$"),
+         Symbol(r"\beta^*", "constant of the destruction of $k$", f"{t}:βstar"),
+         Symbol(r"\varkappa", "von Kármán's constant", f"{t}:κ"),
+         Symbol("a_1", "constant of Bradshaw's relation", f"{t}:a1")),
+        "The model's constants are set by `KOmegaSST(σk1 = …, σω1 = …, β1 = …, σk2 = …, "
+        "σω2 = …, β2 = …, βstar = …, κ = …, a1 = …)`, by default Menter's: $\\sigma_{k1} = 0.85$, "
+        "$\\sigma_{\\omega 1} = 0.5$, $\\beta_1 = 0.075$, $\\sigma_{k2} = 1$, "
+        "$\\sigma_{\\omega 2} = 0.856$, $\\beta_2 = 0.0828$, $\\beta^* = 0.09$, "
+        "$\\varkappa = 0.41$ and $a_1 = 0.31$. The production of $k$ is limited, as the "
+        "Resource recommends: `KOmegaSST(production_limiter = false)` takes "
+        "$P_k = \\nu_t \\dot{\\gamma}^2$. Away from every wall, $d = \\infty$, $F_1$ and $F_2$ "
+        "vanish.")
+
+
+def _spalart_allmaras_model(o: Options) -> Section:
+    t = _model_type(o)
+    return Section(
+        "Turbulence model",
+        "Spalart & Allmaras's (1992) one-equation model closes the Reynolds-averaged equations "
+        "down to the walls, as NASA's Turbulence Modeling Resource specifies it: a working "
+        "viscosity $\\tilde{\\nu}$ rides on the mean flow and diffuses, the vorticity produces "
+        "it and the nearness of a wall destroys it, and it sets the eddy viscosity $\\nu_t$. "
+        "It vanishes on a no-slip wall, where the model's functions, [eq:Model functions], "
+        "carry it across the viscous sublayer.",
+        (r"\frac{\partial \tilde{\nu}}{\partial t} + \nabla \cdot (\mathbf{u}\, \tilde{\nu}) "
+         r"= c_{b1} (1 - f_{t2}) \tilde{S} \tilde{\nu} - \left(c_{w1} f_w - \frac{c_{b1}}"
+         r"{\varkappa^2} f_{t2}\right) \left(\frac{\tilde{\nu}}{d}\right)^2 + "
+         r"\frac{1}{\sigma_{\tilde{\nu}}} \left[\nabla \cdot ((\nu + \tilde{\nu}) \nabla "
+         r"\tilde{\nu}) + c_{b2} |\nabla \tilde{\nu}|^2\right]",
+         r"\nu_t = \tilde{\nu} f_{v1}, \quad c_{w1} = \frac{c_{b1}}{\varkappa^2} + "
+         r"\frac{1 + c_{b2}}{\sigma_{\tilde{\nu}}}"),
+        (SYMBOL_NU_TILDE, SYMBOL_EDDY_VISCOSITY,
+         Symbol(r"\tilde{S}", "vorticity the model takes, modified near the walls"),
+         Symbol(r"f_{v1}, f_w, f_{t2}", "the model's functions"),
+         SYMBOL_WALL_DISTANCE,
+         Symbol(r"c_{b1}, c_{b2}", "constants of the production and of the diffusion of "
+                "$\\tilde{\\nu}$", f"{t}:cb1"),
+         Symbol(r"c_{w1}", "constant of the destruction of $\\tilde{\\nu}$"),
+         Symbol(r"\sigma_{\tilde{\nu}}", "coefficient of the diffusion of $\\tilde{\\nu}$",
+                f"{t}:σ"),
+         Symbol(r"\varkappa", "von Kármán's constant", f"{t}:κ")),
+        "The model's constants are set by `SpalartAllmaras(cb1 = …, σ = …, cb2 = …, κ = …, "
+        "cw2 = …, cw3 = …, cv1 = …, ct3 = …, ct4 = …)`, by default Spalart & Allmaras's: "
+        "$c_{b1} = 0.1355$, $\\sigma_{\\tilde{\\nu}} = 2/3$, $c_{b2} = 0.622$, "
+        "$\\varkappa = 0.41$, $c_{w2} = 0.3$, $c_{w3} = 2$, $c_{v1} = 7.1$, $c_{t3} = 1.2$ "
+        "and $c_{t4} = 0.5$; `ct3 = 0` is the Resource's SA-noft2.")
+
+
+def _wall_treatment(o: Options) -> Section:
+    """How a k-ω model's ω meets a no-slip wall."""
+    beta = r"\beta_0" if o.viscosity == "k_omega" else r"\beta_1"
+    return Section(
+        "Wall treatment",
+        "In the viscous sublayer $\\omega$ grows toward a no-slip wall as $6 \\nu / (\\beta "
+        "y^2)$, $y$ being the distance from it: infinite on the wall itself, which so takes no "
+        "condition on $\\omega$. The cells next to each no-slip wall take that value at their "
+        "centres instead, as OpenFOAM's condition on $\\omega$ does.",
+        (rf"\omega_p = \frac{{6 \nu}}{{{beta}\, y_p^2}}",),
+        (Symbol(r"\omega_p", "$\\omega$ in the cells next to the wall"),
+         Symbol("y_p", "distance from the wall of the centres of the cells next to it, half "
+                "their width"),
+         Symbol(beta, "constant of the destruction of $\\omega$",
+                _keyword(o, "β0" if o.viscosity == "k_omega" else "β1")),
+         SYMBOL_NU),
+        f"`{_model_type(o)}(wall_treatment = true)`, the default, takes it; codes that set "
+        "$\\omega$ on the wall itself take Menter's $60 \\nu / (\\beta_1 \\Delta y_1^2)$ "
+        "there instead. " + _RESOLVED)
+
+
+def _spalart_allmaras_functions(o: Options) -> Section:
+    """The functions by which Spalart–Allmaras reaches the walls."""
+    t = _model_type(o)
+    after = (_RESOLVED if _walls(o) else
+             "Without a no-slip wall $d = \\infty$: $\\bar{S}$ and the destruction vanish.")
+    return Section(
+        "Model functions",
+        "The model's functions carry $\\tilde{\\nu}$ across the viscous sublayer by the ratio "
+        "$\\chi$ of $\\tilde{\\nu}$ to the fluid's viscosity and by the distance $d$ from the "
+        "nearest no-slip wall: $f_{v1}$ damps the eddy viscosity, $\\bar{S}$ adds to the "
+        "vorticity near a wall, $f_w$ shapes the destruction, and $f_{t2}$ keeps $\\tilde{\\nu}$ "
+        "from growing out of a laminar flow. Where $\\bar{S} < -c_2 \\Omega$ the Resource's "
+        "limiter keeps $\\tilde{S}$ positive.",
+        (r"f_{v1} = \frac{\chi^3}{\chi^3 + c_{v1}^3}, \quad f_{v2} = 1 - \frac{\chi}{1 + \chi "
+         r"f_{v1}}, \quad \chi = \frac{\tilde{\nu}}{\nu}",
+         r"\tilde{S} = \Omega + \bar{S} \quad (\bar{S} \geq -c_2 \Omega), \quad \bar{S} = "
+         r"\frac{\tilde{\nu} f_{v2}}{\varkappa^2 d^2}",
+         r"\tilde{S} = \Omega + \frac{\Omega (c_2^2 \Omega + c_3 \bar{S})}{(c_3 - 2 c_2) "
+         r"\Omega - \bar{S}} \quad (\bar{S} < -c_2 \Omega)",
+         r"f_w = g \left(\frac{1 + c_{w3}^6}{g^6 + c_{w3}^6}\right)^{1/6}, \quad g = r + "
+         r"c_{w2} (r^6 - r), \quad r = \min\left(\frac{\tilde{\nu}}{\tilde{S} \varkappa^2 d^2}"
+         r", 10\right)",
+         r"f_{t2} = c_{t3} \exp(-c_{t4} \chi^2)"),
+        (Symbol(r"f_{v1}, f_{v2}", "functions of the eddy viscosity and of $\\bar{S}$"),
+         Symbol(r"\chi", "ratio of $\\tilde{\\nu}$ to $\\nu$"),
+         SYMBOL_NU_TILDE, SYMBOL_NU, SYMBOL_VORTICITY,
+         Symbol(r"\bar{S}", "part of $\\tilde{S}$ that the nearness of a wall adds"),
+         Symbol("f_w, g, r", "function of the destruction, and its arguments"),
+         Symbol(r"f_{t2}", "function that keeps a laminar flow laminar"),
+         SYMBOL_WALL_DISTANCE,
+         Symbol(r"c_{v1}", "constant of the eddy viscosity's damping", f"{t}:cv1"),
+         Symbol(r"c_2, c_3", "constants of the limiter of $\\tilde{S}$, 0.7 and 0.9"),
+         Symbol(r"c_{w2}, c_{w3}", "constants of the destruction", f"{t}:cw2"),
+         Symbol(r"c_{t3}, c_{t4}", "constants of $f_{t2}$", f"{t}:ct3"),
+         Symbol(r"\varkappa", "von Kármán's constant", f"{t}:κ")),
+        after)
+
+
 def _near_wall(o: Options) -> Section:
     """How the model reaches the walls: by the damping functions of a low-Reynolds-number
-    model, or the k-ε model's wall functions."""
-    return _damping_functions(o) if o.low_re else _wall_functions(o)
+    model, the k-ω models' wall treatment, the functions of Spalart–Allmaras, or the k-ε
+    model's wall functions."""
+    if o.low_re:
+        return _damping_functions(o)
+    if o.viscosity in K_OMEGA_MODELS:
+        return _wall_treatment(o)
+    if o.viscosity == "spalart_allmaras":
+        return _spalart_allmaras_functions(o)
+    return _wall_functions(o)
+
+
+def _has_near_wall(o: Options) -> bool:
+    """Whether the page sets out how the model reaches the walls: a low-Reynolds-number
+    model's damping functions and Spalart–Allmaras's functions always, which far from the
+    walls take d = ∞; the wall functions and the wall treatment where there is a wall."""
+    return o.low_re or o.viscosity == "spalart_allmaras" or bool(_walls(o))
 
 
 def _wall_functions(o: Options) -> Section:
@@ -1215,30 +1501,33 @@ _FAR_SIDES = {"turbulent_channel": {"east": "L", "north": "2"},
 
 
 def _turbulence_side_equation(o: Options, side: str) -> tuple[str, tuple[Symbol, ...]]:
-    """The condition of k and ε, or ε̃, on one side, with the symbols it brings."""
+    """The condition of the model's fields on one side, with the symbols it brings."""
     across, at, letter = _SIDE[side]
-    e = _dissipation(o)
+    fields = _fields(o)
     far = _FAR_SIDES.get(o.problem, {"east": "L_x", "north": "L_y"})
     at = far.get(side, at)
     along = _along(side)
     where = rf" \qquad \mathrm{{at}}\ {across} = {at}"
     condition = o.condition(side)
+
+    def each(form) -> str:
+        return r", \quad ".join(form(field) for field in fields)
     if condition == "periodic":
         ends = (("(x, 0, t)", f"(x, {far['north']}, t)") if across == "y" else
                 ("(0, y, t)", f"({far['east']}, y, t)"))
-        return rf"k{ends[0]} = k{ends[1]}, \quad {e}{ends[0]} = {e}{ends[1]}", ()
+        return each(lambda f: f"{f}{ends[0]} = {f}{ends[1]}"), ()
     if condition == "inflow" and o.problem == "turbulent_step":
         return (r"k = k_{\mathrm{in}}, \quad \varepsilon = \varepsilon_{\mathrm{in}}" + where,
                 (SYMBOL_INFLOW_TURBULENCE,))
     if condition == "inflow":
-        k, value = rf"k_{{\mathrm{{{letter}}}}}", rf"{e}_{{\mathrm{{{letter}}}}}"
-        return (rf"k = {k}({along}, t), \quad {e} = {value}({along}, t){where}",
-                (Symbol(f"{k}, {value}", f"values of $k$ and ${e}$ that the {side} inflow "
-                        "brings", f"{_model_type(o)}:bcs"),))
-    if o.low_re and condition in ("no_slip", "moving"):
-        return rf"k = 0, \quad {e} = 0{where}", ()
-    return (rf"\frac{{\partial k}}{{\partial {across}}} = 0, \quad "
-            rf"\frac{{\partial {e}}}{{\partial {across}}} = 0{where}", ())
+        values = [rf"{f}_{{\mathrm{{{letter}}}}}" for f in fields]
+        return (each(lambda f: rf"{f} = {f}_{{\mathrm{{{letter}}}}}({along}, t)") + where,
+                (Symbol(", ".join(values), f"values of {_named_fields(o)} that the {side} "
+                        "inflow brings", f"{_model_type(o)}:bcs"),))
+    if o.resolving and condition in ("no_slip", "moving"):
+        # The wall treatment sets ω next to the wall, which takes no condition on it
+        return r", \quad ".join(f"{f} = 0" for f in fields if f != r"\omega") + where, ()
+    return each(lambda f: rf"\frac{{\partial {f}}}{{\partial {across}}} = 0") + where, ()
 
 
 def _turbulence_boundary_conditions(o: Options) -> Section:
@@ -1254,6 +1543,22 @@ def _turbulence_boundary_conditions(o: Options) -> Section:
                 "too: the inflow's values on the west side, `Dirichlet`, and no flux through the "
                 "others, `Neumann`, unless its model has conditions of its own, "
                 "`KEpsilon(bcs = (k = sides, ε = sides))`.")
+    elif o.viscosity in K_OMEGA_MODELS:
+        text = ("Each side takes a condition for $k$ and $\\omega$ too, by default the flow's: "
+                "periodic where the flow is, and no flux through a free-slip wall or an "
+                "outflow; on a no-slip wall $k = 0$, `Dirichlet(0.0)`, and the wall treatment "
+                "sets $\\omega$ in the cells next to it"
+                + (", [eq:Wall treatment]. " if _walls(o) else ". ") +
+                f"`{_model_type(o)}(bcs = (k = sides, ω = sides))` gives conditions of one's "
+                "own, each side's `Dirichlet`, `Neumann` or `Periodic`, as a scalar's; without "
+                f"the wall treatment, `{_model_type(o)}(wall_treatment = false)`, a no-slip "
+                "wall needs them.")
+    elif o.viscosity == "spalart_allmaras":
+        text = ("Each side takes a condition for $\\tilde{\\nu}$ too, by default zero on a "
+                "no-slip wall, `Dirichlet(0.0)`, and elsewhere the flow's: periodic where the "
+                "flow is, and no flux through a free-slip wall or an outflow. "
+                "`SpalartAllmaras(bcs = (ν̃ = sides,))` gives conditions of one's own, each "
+                "side's `Dirichlet`, `Neumann` or `Periodic`, as a scalar's.")
     elif o.low_re:
         text = ("Each side takes a condition for $k$ and $\\tilde{\\varepsilon}$ too, by "
                 "default zero on a no-slip wall, `Dirichlet(0.0)`, and elsewhere the flow's: "
@@ -1268,16 +1573,21 @@ def _turbulence_boundary_conditions(o: Options) -> Section:
                 "conditions of one's own, each side's `Dirichlet`, `Neumann` or `Periodic`, as a "
                 "scalar's.")
     if o.problem == "cavity" and any(o.condition(side) == "inflow" for side in SIDES):
-        text += (f" An inflow needs the values of $k$ and ${_dissipation(o)}$ it brings, as in "
-                 "`Dirichlet((s, t) -> k)`, $s$ being the coordinate along the side.")
-        if o.low_re and _walls(o):
+        first = _fields(o)[0]
+        value = "ν̃" if first == r"\tilde{\nu}" else first
+        text += (f" An inflow needs the values of {_named_fields(o)} it brings, as in "
+                 f"`Dirichlet((s, t) -> {value})`, $s$ being the coordinate along the side.")
+        if o.resolving and _walls(o):
+            wall = ("its `Dirichlet(0.0)` for $k$" if o.viscosity in K_OMEGA_MODELS
+                    else "its `Dirichlet(0.0)`")
             text += (" Conditions of one's own replace all the default ones, so a no-slip wall "
-                     "then takes its `Dirichlet(0.0)` from them too.")
+                     f"then takes {wall} from them too.")
     walls = "At a no-slip wall, the block's sides among them," if o.blocks else "At a no-slip wall"
-    if o.low_re:
-        after = ("Where $k$ vanishes on a no-slip wall, so does $\\nu_t$: the shear stress on "
-                 "the wall is the viscous one, which `wall_shear_stress` gives along it after a "
-                 "run." if _walls(o) else "")
+    if o.resolving:
+        vanishing = "$\\tilde{\\nu}$" if o.viscosity == "spalart_allmaras" else "$k$"
+        after = (f"Where {vanishing} vanishes on a no-slip wall, so does $\\nu_t$: the shear "
+                 "stress on the wall is the viscous one, which `wall_shear_stress` gives along "
+                 "it after a run." if _walls(o) else "")
     else:
         after = (f"{walls} the wall functions set $\\varepsilon$ in the cells next to it, "
                  "[eq:Wall functions], whatever its condition." if _walls(o) else "")
@@ -1293,6 +1603,10 @@ def _turbulence_stepping(o: Options) -> Section:
     """How MAC2 steps k and ε, after each step of the flow."""
     if o.low_re:
         return _low_re_stepping(o)
+    if o.viscosity in K_OMEGA_MODELS:
+        return _k_omega_stepping(o)
+    if o.viscosity == "spalart_allmaras":
+        return _spalart_allmaras_stepping(o)
     after = ("The turbulence lags the flow by a step and is first order in time: the model is "
              "for steady flows. A run to a steady state waits for $k$ and $\\varepsilon$ to "
              "settle too, until $U \\max |\\Delta k| / (\\Delta t \\max k)$, and the same of "
@@ -1388,8 +1702,8 @@ def _low_re_stepping(o: Options) -> Section:
          Symbol(r"N_{\mathrm{s}}", "number of substeps in a step of the flow"),
          SYMBOL_DT,
          SYMBOL_RATE,
-         Symbol(r"\Gamma", "larger diffusivity of $k$ and $\\tilde{\\varepsilon}$, $\\nu_t$ "
-                "being the largest of the cell's and its two neighbours' along $x$"),
+         Symbol(r"\Gamma", "diffusivity in $\\Lambda$, the largest of the model's diffusivities "
+                "over the cell and its two neighbours along $x$"),
          SYMBOL_CONTROL_VOLUME),
         "The turbulence lags the flow by a step and is first order in time: the model is for "
         "steady flows. A run to a steady state waits for $k$ and $\\tilde{\\varepsilon}$ to "
@@ -1400,6 +1714,132 @@ def _low_re_stepping(o: Options) -> Section:
            "at a steady rate, which keeps this up until they underflow, near $t = 400$: a run "
            "there goes up to a time `tend`."
            if o.decaying else ""))
+
+
+def _settling(o: Options) -> str:
+    """What a run of a model that resolves the viscous sublayer waits for, and how its
+    turbulence decays in the cavity's laminar flow."""
+    fields = _named_fields(o)
+    measure = " and the same of ".join(
+        f"$U \\max |\\Delta {f}| / (\\Delta t \\max {f})$" if i == 0 else f"${f}$"
+        for i, f in enumerate(_fields(o)))
+    return ("The turbulence lags the flow by a step and is first order in time: the model is "
+            f"for steady flows. A run to a steady state waits for {fields} to settle too, until "
+            f"{measure} falls below `tol`."
+            + (f" In a laminar flow, as the cavity's is at `LidDrivenCavity()`'s "
+               f"$\\mathrm{{Re}} = 100$ without an inflow, {fields} decay away at a steady rate, "
+               "which keeps this up until they underflow: a run there goes up to a time `tend`."
+               if o.decaying else ""))
+
+
+_SUBSTEPS = (r"\Delta t_{\mathrm{s}} = \frac{\Delta t}{N_{\mathrm{s}}}, \quad "
+             r"N_{\mathrm{s}} = \left\lceil \frac{\Delta t\, \Lambda}{0.4} \right\rceil")
+
+
+def _k_omega_stepping(o: Options) -> Section:
+    """How MAC2 steps a k-ω model's k and ω, after each step of the flow."""
+    t = _model_type(o)
+    if o.viscosity == "k_omega":
+        diffusivities = (r"\Gamma_k = \nu + \sigma_k \frac{k}{\omega}, \quad \Gamma_\omega = "
+                         r"\nu + \sigma_\omega \frac{k}{\omega}")
+        production = (r"P_\omega = \gamma \frac{\omega}{\hat{\omega}} \dot{\gamma}^2, \quad "
+                      r"C = \frac{\sigma_d}{\omega} \nabla k \cdot \nabla \omega")
+    else:
+        diffusivities = (r"\Gamma_k = \nu + \sigma_k \nu_t, \quad \Gamma_\omega = \nu + "
+                         r"\sigma_\omega \nu_t")
+        production = (r"P_\omega = \gamma \dot{\gamma}^2, \quad C = 2 (1 - F_1) "
+                      r"\frac{\sigma_{\omega 2}}{\omega} \nabla k \cdot \nabla \omega")
+    beta = r"\beta_0" if o.viscosity == "k_omega" else r"\beta"
+    return Section(
+        "Stepping k and ω",
+        "After each step of the flow, $k$ and $\\omega$ take a step of their own with the new "
+        "velocity, in $N_{\\mathrm{s}}$ equal substeps, each taking $\\nu_t$, the diffusivities"
+        + (" and $F_1$" if o.viscosity == "sst" else "") + " from its start. Convection, by "
+        f"`{t}(scheme = …)`, `VanLeer()` by default, diffusion along $x$, production and the "
+        "positive part $C^+$ of the cross-diffusion are explicit; destruction is implicit, and "
+        "with it the negative part $C^-$, a rate of destruction, which keeps both positive; and "
+        "so is diffusion along $y$, which cells clustered at the walls would otherwise hold to "
+        "substeps of order $\\Delta y^2 / \\nu$: a tridiagonal system along each column of "
+        "cells. $\\nabla k \\cdot \\nabla \\omega$ comes from central differences."
+        + (" With the wall treatment the cells next to a no-slip wall keep $\\omega_p$, "
+           "[eq:Wall treatment], which their rows of the systems impose." if _walls(o) else ""),
+        (r"a_k k' - \Delta t_{\mathrm{s}}\, \partial_y (\Gamma_k\, \partial_y k') = k + "
+         r"\Delta t_{\mathrm{s}} R_k",
+         r"a_\omega \omega' - \Delta t_{\mathrm{s}}\, \partial_y (\Gamma_\omega\, \partial_y "
+         r"\omega') = \omega + \Delta t_{\mathrm{s}} R_\omega",
+         r"R_k = -\nabla \cdot (\mathbf{u}\, k) + \partial_x (\Gamma_k\, \partial_x k) + P_k",
+         r"R_\omega = -\nabla \cdot (\mathbf{u}\, \omega) + \partial_x (\Gamma_\omega\, "
+         r"\partial_x \omega) + P_\omega + C^+",
+         r"a_k = 1 + \Delta t_{\mathrm{s}} \beta^* \omega, \quad a_\omega = 1 + \Delta "
+         rf"t_{{\mathrm{{s}}}} \left({beta} \omega + \frac{{C^-}}{{\omega}}\right), \quad "
+         r"C = C^+ - C^-",
+         production, diffusivities, _SUBSTEPS,
+         r"\Lambda = \max \left[\frac{|u|}{\Delta x} + \frac{|v|}{\Delta y} + "
+         r"\frac{2 \Gamma}{\Delta x^2}\right], \quad \Gamma = \max(\Gamma_k, \Gamma_\omega)"),
+        (Symbol(r"k', \omega'", "$k$ and $\\omega$ after a substep"),
+         Symbol(r"\partial_x, \partial_y", "derivatives along $x$ and along $y$"),
+         Symbol(r"\Gamma_k, \Gamma_\omega", "diffusivities of $k$ and of $\\omega$"),
+         Symbol(r"R_k, R_\omega", "explicit rates of change of $k$ and of $\\omega$"),
+         Symbol(r"a_k, a_\omega", "factors of the implicit destruction of $k$ and of "
+                "$\\omega$"),
+         Symbol(r"P_\omega", "production of $\\omega$"),
+         Symbol("C, C^+, C^-", "cross-diffusion, and its positive and negative parts"),
+         # SST's β, blended by F_1, is set out with the model
+         *([Symbol(r"\beta_0", "constant of the destruction of $\\omega$", f"{t}:β0")]
+           if o.viscosity == "k_omega" else []),
+         Symbol(r"\Delta t_{\mathrm{s}}", "length of a substep"),
+         Symbol(r"N_{\mathrm{s}}", "number of substeps in a step of the flow"),
+         SYMBOL_DT, SYMBOL_RATE,
+         Symbol(r"\Gamma", "diffusivity in $\\Lambda$, the largest of the model's diffusivities "
+                "over the cell and its two neighbours along $x$"),
+         SYMBOL_CONTROL_VOLUME),
+        _settling(o))
+
+
+def _spalart_allmaras_stepping(o: Options) -> Section:
+    """How MAC2 steps Spalart–Allmaras's ν̃, after each step of the flow."""
+    return Section(
+        "Stepping ν̃",
+        "After each step of the flow, $\\tilde{\\nu}$ takes a step of its own with the new "
+        "velocity, in $N_{\\mathrm{s}}$ equal substeps, each taking $\\nu_t$, the diffusivity "
+        "and the model's terms from its start. Convection, by `SpalartAllmaras(scheme = …)`, "
+        "`VanLeer()` by default, diffusion along $x$ and the model's terms are explicit, but "
+        "for the rate $A$, which is implicit: the larger of the rates that destroy "
+        "$\\tilde{\\nu}$, which keeps it positive, and of the slope of the model's terms, which "
+        "keeps it from flipping between two values every step near the walls, where the "
+        "destruction grows as a high power of $\\tilde{\\nu}$. Diffusion along $y$ is implicit "
+        "too, which cells clustered at the walls would otherwise hold to substeps of order "
+        "$\\Delta y^2 / \\nu$: a tridiagonal system along each column of cells.",
+        (r"a\, \tilde{\nu}' - \Delta t_{\mathrm{s}}\, \partial_y (\Gamma_{\tilde{\nu}}\, "
+         r"\partial_y \tilde{\nu}') = \tilde{\nu} + \Delta t_{\mathrm{s}} R, \quad a = 1 + "
+         r"\Delta t_{\mathrm{s}} A",
+         r"R = -\nabla \cdot (\mathbf{u}\, \tilde{\nu}) + \partial_x (\Gamma_{\tilde{\nu}}\, "
+         r"\partial_x \tilde{\nu}) + \frac{c_{b2}}{\sigma_{\tilde{\nu}}} |\nabla \tilde{\nu}|^2 "
+         r"+ (P - E + A) \tilde{\nu}, \quad \Gamma_{\tilde{\nu}} = \frac{\nu + \tilde{\nu}}"
+         r"{\sigma_{\tilde{\nu}}}",
+         r"P = c_{b1} (1 - f_{t2}) \tilde{S}, \quad E = \left(c_{w1} f_w - \frac{c_{b1}}"
+         r"{\varkappa^2} f_{t2}\right) \frac{\tilde{\nu}}{d^2}",
+         r"A = \max\left(P^- + E^+, -\frac{\mathrm{d} Q}{\mathrm{d} \tilde{\nu}}\right), \quad "
+         r"Q = (P - E)\, \tilde{\nu}",
+         _SUBSTEPS,
+         r"\Lambda = \max \left[\frac{|u|}{\Delta x} + \frac{|v|}{\Delta y} + "
+         r"\frac{2 \Gamma}{\Delta x^2}\right]"),
+        (Symbol(r"\tilde{\nu}'", "$\\tilde{\\nu}$ after a substep"),
+         Symbol(r"\partial_x, \partial_y", "derivatives along $x$ and along $y$"),
+         Symbol(r"\Gamma_{\tilde{\nu}}", "diffusivity of $\\tilde{\\nu}$"),
+         Symbol(r"\Gamma", "diffusivity in $\\Lambda$, the largest of the model's diffusivities "
+                "over the cell and its two neighbours along $x$"),
+         Symbol("R", "explicit rate of change of $\\tilde{\\nu}$"),
+         Symbol("a", "factor of the implicit rate"),
+         Symbol("P, E", "rates of the production and of the destruction of $\\tilde{\\nu}$"),
+         Symbol("P^-, E^+", "negative part of $P$, where $f_{t2}$ exceeds 1, and positive part "
+                "of $E$"),
+         Symbol("A", "implicit rate"),
+         Symbol("Q", "the model's terms but its transport"),
+         Symbol(r"\Delta t_{\mathrm{s}}", "length of a substep"),
+         Symbol(r"N_{\mathrm{s}}", "number of substeps in a step of the flow"),
+         SYMBOL_DT, SYMBOL_RATE, SYMBOL_CONTROL_VOLUME),
+        _settling(o))
 
 
 #: The map of each clustering, for the direction x or y: toward both sides, toward the low
@@ -1767,7 +2207,7 @@ def _time_stepping(o: Options) -> Section:
         after += (" With a variable viscosity, RK3CN takes $\\nu_0 \\nabla^2 \\mathbf{u}$ "
                   "implicitly, $\\nu_0$ being 1.2 times the largest viscosity at the "
                   "substep's start, and the rest of the stress explicitly.")
-    if scheme == "rk3cn" and o.problem == "turbulent_channel" and o.low_re:
+    if scheme == "rk3cn" and o.problem == "turbulent_channel" and o.resolving:
         after += (" On the channel's cells clustered at its walls the script takes the step of "
                   "the package's example of the channel, `dt = 0.05`: the default, which the "
                   "narrowest cells set, would take some 430 000 steps to the steady state.")
@@ -1969,7 +2409,12 @@ def _type_model(o: Options) -> str:
     """The sentence that names the turbulence model a turbulent problem's type takes."""
     return (f" Its `model = {_model_type(o)}()` is {_MODEL_NAMES[o.viscosity]}, "
             "[eq:Turbulence model], whose eddy viscosity models the Reynolds stress but for its "
-            "isotropic part, $\\frac{2}{3} k$, which $p$ takes up.")
+            "isotropic part" + _isotropic(o) + ", which $p$ takes up.")
+
+
+def _isotropic(o: Options) -> str:
+    """The isotropic part of the Reynolds stress, where the model carries k."""
+    return "" if o.viscosity == "spalart_allmaras" else ", $\\frac{2}{3} k$"
 
 
 def _turbulent_sections(o: Options) -> list[Section]:
@@ -2068,7 +2513,7 @@ def _cavity_sections(o: Options) -> list[Section]:
     found = [_mass_and_momentum(o)]
     if o.turbulent:
         found.append(_turbulence_model(o))
-        if o.low_re or _walls(o):
+        if _has_near_wall(o):
             found.append(_near_wall(o))
     if o.scalar:
         found.append(_scalar_transport(o))
@@ -2325,7 +2770,9 @@ _VISCOSITY_SUMMARY = {
 #: How the summary names each turbulence model.
 _CLOSURES = {"k_epsilon": "the k-ε model with wall functions",
              "launder_sharma": "Launder & Sharma's low-Reynolds-number k-ε model",
-             "chien": "Chien's low-Reynolds-number k-ε model"}
+             "chien": "Chien's low-Reynolds-number k-ε model",
+             "k_omega": "Wilcox's k-ω model", "sst": "Menter's k-ω SST model",
+             "spalart_allmaras": "the Spalart–Allmaras model"}
 _VISCOSITY_SUMMARY |= {model: f" The flow is turbulent, closed by {closure}."
                        for model, closure in _CLOSURES.items()}
 
@@ -2392,7 +2839,11 @@ _VISCOSITY_ASSUMPTIONS |= {
                                        "numbers, as the standard k-ε model takes it."],
 } | dict.fromkeys(LOW_RE_MODELS, _REYNOLDS_AVERAGED + [
     "The turbulence is fully developed away from the walls, and the model's damping functions "
-    "carry it across the viscous sublayer next to them."])
+    "carry it across the viscous sublayer next to them."]) | dict.fromkeys(K_OMEGA_MODELS, [
+    *_REYNOLDS_AVERAGED, "The model holds across the viscous sublayer down to the walls, where "
+    "$\\omega$ takes its value in the sublayer."]) | {"spalart_allmaras": [
+    *_REYNOLDS_AVERAGED, "One transported field, $\\tilde{\\nu}$, carries the turbulence: "
+    "its length scale follows from the distance to the nearest wall."]}
 #: What the wall functions take for granted, where a turbulent flow has a no-slip wall.
 _WALL_ASSUMPTION = ("Next to a no-slip wall the mean flow follows the log law, and the "
                     "turbulence is in equilibrium: its production balances its dissipation.")
@@ -2404,7 +2855,7 @@ _RESOLVED_ASSUMPTION = ("The grid resolves the viscous sublayer at the no-slip w
 
 def _near_wall_assumption(o: Options) -> str:
     """What the turbulence model takes for granted next to a no-slip wall."""
-    return _RESOLVED_ASSUMPTION if o.low_re else _WALL_ASSUMPTION
+    return _RESOLVED_ASSUMPTION if o.resolving else _WALL_ASSUMPTION
 
 
 def _problem_assumptions(o: Options) -> list[str]:
@@ -2504,16 +2955,19 @@ _TEX_SPECIAL = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "#": r"\#", "
                 "$": r"\$", "β": r"\ensuremath{\beta}",
                 "γ": r"\ensuremath{\gamma}", "ε": r"\ensuremath{\varepsilon}",
                 "κ": r"\ensuremath{\kappa}", "μ": r"\ensuremath{\mu}", "σ": r"\ensuremath{\sigma}",
-                "τ": r"\ensuremath{\tau}", "á": r"\'{a}"}
+                "τ": r"\ensuremath{\tau}", "ν": r"\ensuremath{\nu}",
+                "ω": r"\ensuremath{\omega}", "á": r"\'{a}",
+                # ν̃, ν with a combining tilde, as one character
+                "\ue000": r"\ensuremath{\tilde{\nu}}"}
 
 
 def _tex_escape(text: str) -> str:
-    return "".join(_TEX_SPECIAL.get(char, char) for char in text)
+    return "".join(_TEX_SPECIAL.get(char, char) for char in text.replace("ν̃", "\ue000"))
 
 
 def _tex_code(text: str) -> str:
-    """Code in typewriter type, which may break after a bracket or a dot."""
-    return r"\texttt{" + re.sub(r"([(.])", r"\1\\allowbreak{}", _tex_escape(text)) + "}"
+    """Code in typewriter type, which may break after a bracket, a dot or a comma."""
+    return r"\texttt{" + re.sub(r"([(.,])", r"\1\\allowbreak{}", _tex_escape(text)) + "}"
 
 
 def _tex_text(markdown: str) -> str:

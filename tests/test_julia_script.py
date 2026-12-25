@@ -51,7 +51,7 @@ def test_every_setup_has_a_script_that_builds_it_and_runs_it():
         step = js._turbulent_dt(options) if options.turbulent else ""
         assert bool(step) == (explicit or js._resolves_sublayer(options))
         dt = f"dt = {step}, " if step else ""
-        # A low-Reynolds-number model's turbulence decaying away, up to a time; otherwise the
+        # A model's turbulence decaying away, up to a time; otherwise the
         # steps a run to the steady state needs where simulate's 400 000 fall short
         maxit = js._maxit(options, step) if step else None
         steps = f"maxit = {maxit:_}, " if maxit else ""
@@ -187,7 +187,7 @@ def test_the_turbulent_problems_take_cells_of_their_own():
                                                 cells=16)
     # As many across it, clustered at the walls as the package's example has them, with a
     # model that resolves the viscous sublayer: on 64, the first centres lie at y⁺ = 1.1
-    for model in me.LOW_RE_MODELS:
+    for model in me.RESOLVING_MODELS:
         resolving = replace(channel, viscosity=model)
         code = js.script(resolving)
         assert "\ndisc = MAC2(4, 64; y = ClusteredSpacing(2.5))\n" in code
@@ -240,18 +240,25 @@ def test_the_k_epsilon_model_wraps_the_problem():
     assert code.index("pb = Setup(") < code.index("pb = WithViscosity(")
 
 
-@pytest.mark.parametrize("model, kind", [("launder_sharma", "LaunderSharmaKEpsilon"),
-                                         ("chien", "ChienKEpsilon")])
-def test_a_low_reynolds_number_model_keeps_k_and_epsilon_zero_on_the_walls_by_an_inflow(
-        model, kind):
+@pytest.mark.parametrize("model, kind, bcs", [
+    ("launder_sharma", "LaunderSharmaKEpsilon",
+     "(k = sides(k_in, Dirichlet(0.0)), ε = sides(ε_in, Dirichlet(0.0)))"),
+    ("chien", "ChienKEpsilon",
+     "(k = sides(k_in, Dirichlet(0.0)), ε = sides(ε_in, Dirichlet(0.0)))"),
+    # The wall treatment sets ω next to a wall
+    ("k_omega", "KOmega", "(k = sides(k_in, Dirichlet(0.0)), ω = sides(ω_in, Neumann()))"),
+    ("spalart_allmaras", "SpalartAllmaras",
+     "(ν̃ = sides(3 * IncompressibleCFD.viscosity(pb), Dirichlet(0.0)),)"),
+])
+def test_a_model_that_resolves_the_sublayer_keeps_its_walls_by_an_inflow(model, kind, bcs):
     assert f"\npb = WithViscosity(pb, {kind}())\n" in js.script(me.Options(viscosity=model))
     code = js.script(me.Options(viscosity=model, east="outflow", north="no_slip",
                                 west="inflow"))
-    # The bcs replace all the model's own, so the walls take their zero from them too
-    assert ("condition(bc, value) = bc isa Inflow ? Dirichlet(value) : bc isa NoSlip ? "
-            "Dirichlet(0.0) :\n"
-            "                       bc isa Periodic ? Periodic() : Neumann()\n") in code
-    assert f"pb = WithViscosity(pb, {kind}(bcs = (k = sides(k_in), ε = sides(ε_in))))" in code
+    # The bcs replace all the model's own, so the walls take theirs from them too
+    assert ("condition(bc, value, wall) = bc isa Inflow ? Dirichlet(value) : bc isa NoSlip ? "
+            "wall :\n"
+            "                             bc isa Periodic ? Periodic() : Neumann()\n") in code
+    assert f"\nbcs = {bcs}\npb = WithViscosity(pb, {kind}(; bcs))\n" in code
 
 
 @pytest.mark.parametrize("problem, steps, maxits", [
@@ -317,8 +324,9 @@ def test_the_explicit_schemes_take_smaller_steps_on_clustered_cells(problem, x, 
       for x, y in (("west", "uniform"), ("both", "north"))),
 ])
 def test_the_cavity_with_an_inflow_takes_steps_of_its_own(x, y, steps):
-    # Its low-Reynolds-number models take a larger eddy viscosity than the closed cavity's
-    for model in me.LOW_RE_MODELS:
+    # Its models that resolve the viscous sublayer take a larger eddy viscosity than the
+    # closed cavity's; an inflow leaves SST out
+    for model in set(me.RESOLVING_MODELS) - {"sst"}:
         for scheme, step in steps.items():
             options = me.Options(viscosity=model, time_scheme=scheme, x_spacing=x,
                                  y_spacing=y, west="inflow")
@@ -328,12 +336,16 @@ def test_the_cavity_with_an_inflow_takes_steps_of_its_own(x, y, steps):
             assert ("The flow is steady by t ≈ 40" in code) == ("maxit" in step)
 
 
-@pytest.mark.parametrize("model", me.LOW_RE_MODELS)
-def test_a_run_goes_up_to_a_time_where_a_low_reynolds_number_model_s_turbulence_decays(model):
-    # In the cavity's laminar flow k and ε decay away, and simulate's residual does not drop
-    # until they underflow
+@pytest.mark.parametrize("model, fields", [
+    ("launder_sharma", "k and ε decay"), ("chien", "k and ε decay"),
+    ("k_omega", "k and ω decay"), ("sst", "k and ω decay"), ("spalart_allmaras", "ν̃ decays"),
+])
+def test_a_run_goes_up_to_a_time_where_the_turbulence_decays(model, fields):
+    # In the cavity's laminar flow the turbulence of a model that resolves the viscous
+    # sublayer decays away, and simulate's residual does not drop until it underflows
     code = js.script(me.Options(viscosity=model))
     assert "\ns = simulate(pb, disc, RK3CN(); tend = 30.0)\n" in code
+    assert f"# {fields} away in this laminar flow" in code
     assert "the run goes up to t = 30, past the" in code.replace("\n# ", " ")
     assert "s = simulate(pb, disc, RK3CN(); tend = 0.05)" in js.script(me.Options(viscosity=model),
                                                                      cells=16, tend=0.05)
@@ -528,10 +540,20 @@ def test_the_step_s_benchmark_makes_the_gallery_s_calls():
 
 
 
-@pytest.mark.parametrize("model", ["launder_sharma", "chien"])
-def test_the_channel_s_cells_that_resolve_its_sublayer_take_steps_of_their_own(model):
-    steps = {"euler": "5e-6, maxit = 42_000_000", "ab2": "2.5e-6, maxit = 84_000_000",
-             "rk3": "2.5e-5, maxit = 8_400_000", "rk3cn": "0.05"}
+_LOW_RE_CHANNEL = {"euler": "5e-6, maxit = 42_000_000", "ab2": "2.5e-6, maxit = 84_000_000",
+                   "rk3": "2.5e-5, maxit = 8_400_000", "rk3cn": "0.05"}
+
+
+@pytest.mark.parametrize("model, steps", [
+    ("launder_sharma", _LOW_RE_CHANNEL), ("chien", _LOW_RE_CHANNEL),
+    ("spalart_allmaras", _LOW_RE_CHANNEL),
+    # k-ω's flow is steady by t ≈ 155, SST's by 145, where it takes ν + ν_t up to 143ν
+    ("k_omega", {"euler": "5e-6, maxit = 47_000_000", "ab2": "2.5e-6, maxit = 93_000_000",
+                 "rk3": "2.5e-5, maxit = 9_300_000", "rk3cn": "0.05"}),
+    ("sst", {"euler": "5e-6, maxit = 44_000_000", "ab2": "2.5e-6, maxit = 87_000_000",
+             "rk3": "2e-5, maxit = 11_000_000", "rk3cn": "0.05"}),
+])
+def test_the_channel_s_cells_that_resolve_its_sublayer_take_steps_of_their_own(model, steps):
     for x in ("uniform", "east"):
         for scheme, step in steps.items():
             options = me.Options(problem="turbulent_channel", viscosity=model, x_spacing=x,
