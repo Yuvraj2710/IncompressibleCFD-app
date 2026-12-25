@@ -46,10 +46,13 @@ def test_every_setup_has_a_script_that_builds_it_and_runs_it():
         assert "using IncompressibleCFD\n" in code
         # A turbulence model gives the explicit schemes no default step
         explicit = options.turbulent and options.time_scheme != "rk3cn"
-        dt = (f"dt = {js._TURBULENT_DT[options.problem][options.time_scheme]}, " if explicit
-              else "")
-        assert (f"s = simulate(pb, disc, {js._SCHEMES[options.time_scheme]}; {dt}tol = 1e-6)"
-                in code)
+        step = js._TURBULENT_DT[options.problem][options.time_scheme] if explicit else ""
+        dt = f"dt = {step}, " if explicit else ""
+        # and the steps it needs where simulate's 400 000 fall short
+        maxit = js._maxit(options, step) if explicit else None
+        steps = f"maxit = {maxit:_}, " if maxit else ""
+        scheme = js._SCHEMES[options.time_scheme]
+        assert f"s = simulate(pb, disc, {scheme}; {dt}{steps}tol = 1e-6)" in code
         assert ("struct Setup <: Problem" in code) == (options.problem == "cavity"
                                                        and not options.cavity_walls)
         scalars = "(; c, T)" if options.second_scalar else "(; c)"
@@ -217,19 +220,27 @@ def test_the_k_epsilon_model_wraps_the_problem_with_an_inflow_s_k_and_epsilon():
     assert code.index("pb = Setup(") < code.index("k_in = ")
 
 
-@pytest.mark.parametrize("problem, steps", [
-    ("cavity", {"euler": "2e-4", "ab2": "2e-4", "rk3": "2e-4"}),
-    ("turbulent_channel", {"euler": "2e-5", "ab2": "1e-5", "rk3": "1e-3"}),
-    ("turbulent_step", {"euler": "2e-4", "ab2": "1e-4", "rk3": "0.02"}),
+@pytest.mark.parametrize("problem, steps, maxits", [
+    ("cavity", {"euler": "2e-4", "ab2": "2e-4", "rk3": "2e-4"}, {}),
+    ("turbulent_channel", {"euler": "2e-5", "ab2": "1e-5", "rk3": "1e-3"},
+     {"euler": "11_000_000", "ab2": "21_000_000"}),
+    ("turbulent_step", {"euler": "2e-4", "ab2": "1e-4", "rk3": "0.02"},
+     {"euler": "1_900_000", "ab2": "3_800_000"}),
 ])
-def test_the_explicit_schemes_take_dt_with_a_turbulence_model(problem, steps):
+def test_the_explicit_schemes_take_dt_with_a_turbulence_model(problem, steps, maxits):
     for scheme, constructor in js._SCHEMES.items():
         options = me.normalise(me.Options(problem=problem, viscosity="k_epsilon",
                                           time_scheme=scheme))
         if options.time_scheme != scheme:
             continue        # the turbulent step's block takes no RK3CN
         dt = f"dt = {steps[scheme]}, " if scheme in steps else ""
-        assert f"s = simulate(pb, disc, {constructor}; {dt}tol = 1e-6)" in js.script(options)
+        # A run to the steady state allows the steps it needs, half as many again, where
+        # simulate's 400 000 fall short: the channel is steady by t ≈ 140, the step by 250
+        maxit = f"maxit = {maxits[scheme]}, " if scheme in maxits else ""
+        code = js.script(options)
+        assert f"s = simulate(pb, disc, {constructor}; {dt}{maxit}tol = 1e-6)" in code
+        assert ("maxit allows half as many steps of dt again as that takes\n" in code) == (
+            bool(maxit))
         assert f"s = simulate(pb, disc, {constructor}; {dt}tend = 0.05)" in js.script(
             options, cells=16, tend=0.05)
 

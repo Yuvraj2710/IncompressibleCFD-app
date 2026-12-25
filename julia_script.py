@@ -42,6 +42,10 @@ _TURBULENT_DT = {
     "turbulent_channel": {"euler": "2e-5", "ab2": "1e-5", "rk3": "1e-3"},
     "turbulent_step": {"euler": "2e-4", "ab2": "1e-4", "rk3": "0.02"},
 }
+#: When the flow of each problem with a turbulence model is steady, as RK3 finds it on the
+#: problem's grid of 64 cells. Where reaching it takes more steps of dt than simulate's
+#: 400 000, a run to it allows half as many again as it needs.
+_STEADY_BY = {"cavity": 22, "turbulent_channel": 140, "turbulent_step": 250}
 #: With an inflow, the k-ε model takes the values of k and ε the inflow brings, and the
 #: flow's conditions on the other sides.
 _INFLOW_TURBULENCE = [
@@ -327,6 +331,16 @@ def benchmark_script(benchmark: str, cells: int, ra: float | None = None) -> str
     ]) + "\n"
 
 
+def _maxit(o: me.Options, dt: str) -> int | None:
+    """The most steps of a run to the steady state with the step dt, where simulate's
+    400 000 fall short: half as many again as it needs, rounded up to two figures."""
+    steps = 1.5 * _STEADY_BY[o.problem] / float(dt)
+    if steps <= 400_000:
+        return None
+    unit = 10 ** (math.floor(math.log10(steps)) - 1)
+    return math.ceil(steps / unit) * unit
+
+
 def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -> str:
     """The Julia script of a setup: build it on cells × cells cells, run it to a steady
     state, or up to the time tend, and report the run."""
@@ -334,7 +348,9 @@ def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -
     scheme = _SCHEMES[o.time_scheme]
     # A turbulence model gives the explicit schemes no default step
     explicit = o.turbulent and o.time_scheme != "rk3cn"
-    dt = f"dt = {_TURBULENT_DT[o.problem][o.time_scheme]}, " if explicit else ""
+    step = _TURBULENT_DT[o.problem][o.time_scheme] if explicit else ""
+    dt = f"dt = {step}, " if explicit else ""
+    maxit = _maxit(o, step) if explicit and tend is None else None
     lines = [
         "# " + line for line in _wrap(me.summary(o).replace("$", ""), 90)
     ] + [
@@ -351,8 +367,11 @@ def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -
         *(["# A turbulence model's viscosity has no bounds known beforehand, so the explicit "
            "schemes", "# need dt: one within their limits over the range of ν + ν_t"]
           if explicit else []),
+        *([f"# The flow is steady by t ≈ {_STEADY_BY[o.problem]}, and maxit allows half as many "
+           "steps of dt again as that takes"] if maxit else []),
         *(["# To a steady state, or up to a time with tend = … in place of tol",
-           f"s = simulate(pb, disc, {scheme}; {dt}tol = {TOLERANCE})"] if tend is None else
+           f"s = simulate(pb, disc, {scheme}; {dt}{f'maxit = {maxit:_}, ' if maxit else ''}"
+           f"tol = {TOLERANCE})"] if tend is None else
           [f"s = simulate(pb, disc, {scheme}; {dt}tend = {tend})"]),
         'println("steps: ", s.iters, ", time: ", s.t, ", max |div u|: ", s.divmax)',
     ]
