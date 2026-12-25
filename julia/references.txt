@@ -94,6 +94,7 @@ RayleighBenard:perturbation
 Scalar:diffusivity
 Scalar:initial
 Scalar:source
+Scalar:turbulent_prandtl
 ScalarDensity.f
 SpalartAllmaras:bcs
 SpalartAllmaras:cb1

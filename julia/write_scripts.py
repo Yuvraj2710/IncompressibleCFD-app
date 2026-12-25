@@ -85,7 +85,10 @@ def candidates() -> list[me.Options]:
                 {"problem": "rayleigh_benard", "periodic": True},
                 {"problem": "turbulent_channel"}, {"problem": "turbulent_step"},
                 *({"problem": "turbulent_channel", "viscosity": model}
-                  for model in me.RESOLVING_MODELS)]
+                  for model in me.RESOLVING_MODELS),
+                {"problem": "heated_cavity", "ends": "conducting"},
+                *({"problem": "heated_cavity", "viscosity": model, "ends": ends}
+                  for model in me.RESOLVING_MODELS for ends in me.ENDS)]
     found += [me.Options(discretization=name, **problem) for problem in problems
               for name in me.DISCRETIZATIONS]
     found += [me.Options(x_spacing="both", y_spacing="mapped", **problem) for problem in problems]

@@ -128,6 +128,9 @@ TIME_SCHEMES = {
     "rk3cn": "RK3CN: Runge–Kutta with Crank–Nicolson viscosity",
 }
 BOOLEAN = {False: "No", True: "Yes"}
+#: The differentially heated cavity's floor and ceiling: insulated, or conducting heat
+#: perfectly, as DifferentiallyHeatedCavity's ends has them.
+ENDS = {"insulated": "Insulated", "conducting": "Conducting, at T = 1/2 − x"}
 
 
 @dataclass(frozen=True)
@@ -151,6 +154,7 @@ class Options:
     problem: str = "cavity"
     inlet: bool = False
     periodic: bool = False
+    ends: str = "insulated"
     south: str = "no_slip"
     east: str = "no_slip"
     north: str = "moving"
@@ -206,6 +210,12 @@ class Options:
         the cavity's laminar flow, at LidDrivenCavity()'s Re = 100, where no inflow brings it in."""
         return (self.resolving and self.problem == "cavity"
                 and not any(self.condition(side) == "inflow" for side in SIDES))
+
+    @property
+    def turbulent_convection(self) -> bool:
+        """Whether a turbulence model closes the differentially heated cavity's flow: Betts &
+        Bokhari's tall cavity, as the package's example sets it up."""
+        return self.problem == "heated_cavity" and self.viscosity in TURBULENCE_MODELS
 
     @property
     def blocks(self) -> bool:
@@ -278,6 +288,9 @@ EXAMPLES = {
     "Layer heated from below, periodic along x": Options(
         east="periodic", north="no_slip", west="periodic", scalar=True, scalar_east="periodic",
         scalar_west="periodic", initial=True, buoyancy=True),
+    "Turbulent tall cavity heated from the side": Options(
+        problem="heated_cavity", ends="conducting", viscosity="launder_sharma",
+        x_spacing="both", y_spacing="both"),
     "Bingham plastic in a lid-driven cavity": Options(viscosity="bingham"),
     "Power-law fluid in a lid-driven cavity": Options(viscosity="power_law"),
     "Lid-driven cavity of a density the scalar carries": Options(
@@ -313,6 +326,13 @@ def choices(name: str, options: Options) -> Optional[dict]:
         return BOOLEAN if options.problem == "step" else None
     if name == "periodic":
         return BOOLEAN if options.problem == "rayleigh_benard" else None
+    if name == "ends":
+        return ENDS if options.problem == "heated_cavity" else None
+    if name == "viscosity" and options.problem == "heated_cavity":
+        # The models that resolve the viscous sublayer, as the package's example of Betts &
+        # Bokhari's tall cavity takes them: wall functions carry no heat to the walls
+        return {"constant": VISCOSITIES["constant"],
+                **{model: VISCOSITIES[model] for model in RESOLVING_MODELS}}
     if name == "viscosity" and options.problem in TURBULENT_PROBLEMS:
         return {model: VISCOSITIES[model] for model in _PROBLEM_MODELS[options.problem]}
     if options.problem != "cavity" and name in OPTION_NAMES and name not in _NUMERICAL:
@@ -361,6 +381,10 @@ def choices(name: str, options: Options) -> Optional[dict]:
     if name == "discretization":
         return DISCRETIZATIONS
     if name == "time_scheme":
+        if options.turbulent_convection:
+            # The package's example's step, which the explicit schemes, held to the cells
+            # 0.0026 wide at the walls, would take far shorter
+            return {"rk3cn": TIME_SCHEMES["rk3cn"]}
         if options.blocks:
             return {"rk3": TIME_SCHEMES["rk3"], **_without(TIME_SCHEMES, "rk3", "rk3cn")}
         return TIME_SCHEMES
@@ -369,6 +393,9 @@ def choices(name: str, options: Options) -> Optional[dict]:
     if name in ("x_spacing", "y_spacing"):
         if options.blocks:
             return {"uniform": SPACINGS[name[0]]["uniform"]}
+        if options.turbulent_convection:
+            # The sublayers on all four walls need fine cells there
+            return {"both": SPACINGS[name[0]]["both"]}
         if name == "y_spacing" and options.problem == "turbulent_channel" and options.resolving:
             # A model that resolves the viscous sublayer needs fine cells at both walls
             return {"both": SPACINGS["y"]["both"]}
@@ -401,7 +428,7 @@ def normalise(options: Options) -> Options:
 _TRUE, _FALSE = "yes", "no"
 #: Every value each option that is not yes or no can take, in any setup.
 _ALL_VALUES = {"problem": PROBLEMS} | {side: CONDITIONS for side in SIDES} | {
-    "viscosity": VISCOSITIES, "density": DENSITIES, "discretization": DISCRETIZATIONS,
+    "ends": ENDS, "viscosity": VISCOSITIES, "density": DENSITIES, "discretization": DISCRETIZATIONS,
     "convection": CONVECTIONS,
     "time_scheme": TIME_SCHEMES,
     "x_spacing": SPACINGS["x"], "y_spacing": SPACINGS["y"]} | {
@@ -1149,10 +1176,14 @@ _LOW_RE = {
         r"f_2 = 1 - \frac{0.4}{1.8} \exp\left(-\left(\frac{\mathrm{Re}_t}{6}\right)^2\right)",
         ("1.35", "1.8"), (SYMBOL_WALL_DISTANCE, SYMBOL_Y_PLUS)),
 }
-#: Where a low-Reynolds-number model's grid has to resolve the viscous sublayer.
-_RESOLVED = ("The model needs the centres of the cells next to a wall at $y^+$ of about 1 or "
-             "less, which cells clustered at the walls give: the package's example of the "
-             "channel takes `MAC2(4, Ny; y = ClusteredSpacing(2.5))`.")
+def _resolved(o: Options) -> str:
+    """Where the grid of a model that resolves the viscous sublayer has to resolve it."""
+    example = ("tall cavity takes `MAC2(Nx, 8Nx; x = ClusteredSpacing(2.0), "
+               "y = ClusteredSpacing(2.0))`" if o.turbulent_convection else
+               "channel takes `MAC2(4, Ny; y = ClusteredSpacing(2.5))`")
+    return ("The model needs the centres of the cells next to a wall at $y^+$ of about 1 or "
+            f"less, which cells clustered at the walls give: the package's example of the "
+            f"{example}.")
 
 
 def _low_re_model(o: Options) -> Section:
@@ -1188,7 +1219,7 @@ def _damping_functions(o: Options) -> Section:
     damping = _LOW_RE[o.viscosity][4]
     re_t = r"\mathrm{Re}_t = \frac{k^2}{\nu \tilde{\varepsilon}}"
     symbols = (SYMBOL_DAMPING, SYMBOL_RE_T, SYMBOL_K, SYMBOL_DISSIPATION_LESS)
-    resolved = _RESOLVED if _walls(o) else ""
+    resolved = _resolved(o) if _walls(o) else ""
     if o.viscosity == "launder_sharma":
         return Section(
             "Damping functions",
@@ -1397,13 +1428,13 @@ def _wall_treatment(o: Options) -> Section:
          SYMBOL_NU),
         f"`{_model_type(o)}(wall_treatment = true)`, the default, takes it; codes that set "
         "$\\omega$ on the wall itself take Menter's $60 \\nu / (\\beta_1 \\Delta y_1^2)$ "
-        "there instead. " + _RESOLVED)
+        "there instead. " + _resolved(o))
 
 
 def _spalart_allmaras_functions(o: Options) -> Section:
     """The functions by which Spalart–Allmaras reaches the walls."""
     t = _model_type(o)
-    after = (_RESOLVED if _walls(o) else
+    after = (_resolved(o) if _walls(o) else
              "Without a no-slip wall $d = \\infty$: $\\bar{S}$ and the destruction vanish.")
     return Section(
         "Model functions",
@@ -1497,6 +1528,7 @@ def _wall_functions(o: Options) -> Section:
 #: Where the east and north sides of each turbulent problem lie, which are the cavity's L_x
 #: and L_y.
 _FAR_SIDES = {"turbulent_channel": {"east": "L", "north": "2"},
+              "heated_cavity": {"east": "1", "north": "H"},
               "turbulent_step": {"east": r"L_{\mathrm{u}} + L_{\mathrm{d}}", "north": "9"}}
 
 
@@ -2302,16 +2334,21 @@ def _buoyant_sections(o: Options) -> list[Section]:
                       + ("width of the cavity" if heated else "height of the layer"), f"{kind}:Ra")
     prandtl = Symbol(r"\mathrm{Pr}", "Prandtl number, $\\nu / \\kappa$", f"{kind}:Pr")
     width, height = ("1", "H") if heated else ("L", "1")
+    turbulent = o.turbulent_convection
+    viscous = (_TURBULENT_STRESS if turbulent else r"\nu \nabla^2 \mathbf{u}")
     momentum = Section(
         "Mass and momentum",
         "An incompressible fluid fills the " + ("cavity" if heated else "layer")
         + f" $(0, {width}) \\times (0, {height})$, heated "
         + ("from the side" if heated else "from below") + ". " + _FLOWS
-        + " The buoyancy of the temperature $T$ drives the flow.",
+        + " The buoyancy of the temperature $T$ drives the flow."
+        + (_TURBULENT if turbulent else ""),
         (r"\nabla \cdot \mathbf{u} = 0",
-         _MOMENTUM + r"\nu \nabla^2 \mathbf{u} + T\, \mathbf{e}_y",
+         _MOMENTUM + viscous + r" + T\, \mathbf{e}_y",
+         *((_STRAIN,) if turbulent else ()),
          r"\nu = \sqrt{\frac{\mathrm{Pr}}{\mathrm{Ra}}}"),
-        (SYMBOL_U, SYMBOL_P, SYMBOL_T, SYMBOL_NU, rayleigh, prandtl,
+        (SYMBOL_U, SYMBOL_P, SYMBOL_T, SYMBOL_NU,
+         *((SYMBOL_EDDY_VISCOSITY, SYMBOL_STRAIN) if turbulent else ()), rayleigh, prandtl,
          SYMBOL_HEIGHT if heated else SYMBOL_LAYER, temperature, SYMBOL_UP),
         "The equations are nondimensional, in the free-fall units of Christon, Gresho & Sutton "
         "(2002): the " + ("width of the cavity" if heated else "height of the layer")
@@ -2319,19 +2356,47 @@ def _buoyant_sections(o: Options) -> list[Section]:
         "temperature relative to the mean of the hot and cold walls', in units of their "
         "difference, so that the walls are at $T = \\pm \\frac{1}{2}$. The buoyancy is the "
         "Boussinesq approximation that `Buoyancy()` sets, of expansion 1, gravity $(0, -1)$ and "
-        "reference 0, which makes the force $T$ along $y$.")
-    transport = Section(
-        "Temperature transport",
-        f"The temperature rides on the flow and diffuses. `{kind}` carries it as its scalar "
-        "`T`, a `Scalar` whose `Buoyancy()` pushes the flow, in the momentum balance above.",
-        (r"\frac{\partial T}{\partial t} + \nabla \cdot (\mathbf{u}\, T) = \kappa \nabla^2 T",
-         r"\kappa = \frac{1}{\sqrt{\mathrm{Ra}\, \mathrm{Pr}}}"),
-        (temperature, kappa), "A run to a steady state waits for the temperature to settle too.")
+        "reference 0, which makes the force $T$ along $y$."
+        + (" `DifferentiallyHeatedCavity(Ra = 0.86e6, Pr = 0.71, H = 2180 / 76.2)` is Betts & "
+           "Bokhari's (2000) tall cavity, case 79 of the ERCOFTAC classic database, as the "
+           "package's example sets it up: air between plates 76.2 mm apart and 2.18 m high, at "
+           "a Rayleigh number on the width at which its core is fully turbulent. "
+           f"`WithViscosity(problem, {_model_type(o)}())` gives it "
+           f"{_MODEL_NAMES[o.viscosity]}, [eq:Turbulence model], whose eddy viscosity models "
+           "the Reynolds stress but for its isotropic part" + _isotropic(o)
+           + ", which $p$ takes up." if turbulent else ""))
+    if turbulent:
+        transport = Section(
+            "Temperature transport",
+            f"The temperature rides on the flow and diffuses. `{kind}` carries it as its "
+            "scalar `T`, a `Scalar` whose `Buoyancy()` pushes the flow, in the momentum "
+            "balance above. The turbulence carries heat too: its flux $-(\\nu_t / \\sigma_t) "
+            "\\nabla T$ joins the molecular one, $\\sigma_t$ being `Scalar`'s "
+            "`turbulent_prandtl`, 0.9 by default, the usual value for heat in air.",
+            (r"\frac{\partial T}{\partial t} + \nabla \cdot (\mathbf{u}\, T) = \nabla \cdot "
+             r"\left[\left(\kappa + \frac{\nu_t}{\sigma_t}\right) \nabla T\right]",
+             r"\kappa = \frac{1}{\sqrt{\mathrm{Ra}\, \mathrm{Pr}}}"),
+            (temperature, kappa, SYMBOL_TURBULENT_PRANDTL),
+            "A run to a steady state waits for the temperature to settle too.")
+    else:
+        transport = Section(
+            "Temperature transport",
+            f"The temperature rides on the flow and diffuses. `{kind}` carries it as its "
+            "scalar `T`, a `Scalar` whose `Buoyancy()` pushes the flow, in the momentum balance "
+            "above.",
+            (r"\frac{\partial T}{\partial t} + \nabla \cdot (\mathbf{u}\, T) = \kappa "
+             r"\nabla^2 T",
+             r"\kappa = \frac{1}{\sqrt{\mathrm{Ra}\, \mathrm{Pr}}}"),
+            (temperature, kappa), "A run to a steady state waits for the temperature to settle "
+            "too.")
     if heated:
+        start_text, start, start_symbols = (_turbulence_start(o, "1") if turbulent else
+                                            ("", [], []))
         initial = Section(
             "Initial condition", "The flow starts at rest at $T = 0$, as de Vahl Davis (1983) "
-            "and Christon, Gresho & Sutton (2002) prescribe it.",
-            (r"\mathbf{u}(x, y, 0) = \mathbf{0}", "T(x, y, 0) = 0"), ())
+            "and Christon, Gresho & Sutton (2002) prescribe it." + start_text,
+            (r"\mathbf{u}(x, y, 0) = \mathbf{0}", "T(x, y, 0) = 0", *start),
+            tuple(start_symbols))
     else:
         wave = r"2 \pi" if o.periodic else r"\pi"
         initial = Section(
@@ -2358,7 +2423,15 @@ def _buoyant_sections(o: Options) -> list[Section]:
         "No side fixes the pressure, so it is determined only up to a constant, which the solver "
         "leaves out of its pressure equation.")
     hot, cold = r"T = \frac{1}{2} \qquad \mathrm{at}\ ", r"T = -\frac{1}{2} \qquad \mathrm{at}\ "
-    if heated:
+    if heated and o.ends == "conducting":
+        sides = [r"T = \frac{1}{2} - x \qquad \mathrm{at}\ y = 0", cold + "x = 1",
+                 r"T = \frac{1}{2} - x \qquad \mathrm{at}\ y = H", hot + "x = 0"]
+        text = ("The west wall is hot and the east one cold, `Dirichlet(0.5)` and "
+                "`Dirichlet(-0.5)`, and with `ends = :conducting` the south and north walls "
+                "conduct heat perfectly, `Dirichlet((s, t) -> 0.5 - s)`: linear between the hot "
+                "wall and the cold one, as nearly as Betts & Bokhari's (2000) partially "
+                "conducting floor and ceiling are.")
+    elif heated:
         sides = [r"\frac{\partial T}{\partial y} = 0 \qquad \mathrm{at}\ y = 0", cold + "x = 1",
                  r"\frac{\partial T}{\partial y} = 0 \qquad \mathrm{at}\ y = H", hot + "x = 0"]
         text = ("The west wall is hot and the east one cold, `Dirichlet(0.5)` and "
@@ -2373,7 +2446,48 @@ def _buoyant_sections(o: Options) -> list[Section]:
         text = ("The south wall is hot and the north one cold, `Dirichlet(0.5)` and "
                 "`Dirichlet(-0.5)`, and the east and west walls are insulated, `Neumann()`.")
     temperature_conditions = Section("Temperature boundary conditions", text, tuple(sides), ())
-    return [momentum, transport, initial, conditions, temperature_conditions]
+    if not turbulent:
+        return [momentum, transport, initial, conditions, temperature_conditions]
+    model = [_turbulence_model(o), *([_near_wall(o)] if _has_near_wall(o) else [])]
+    production = [_buoyant_production(o)] if o.viscosity != "spalart_allmaras" else []
+    return [momentum, *model, transport, *production, initial, conditions,
+            _turbulence_boundary_conditions(o), temperature_conditions]
+
+
+SYMBOL_TURBULENT_PRANDTL = Symbol(r"\sigma_t", "turbulent Prandtl number",
+                                  "Scalar:turbulent_prandtl")
+
+
+def _buoyant_production(o: Options) -> Section:
+    """How the temperature's stratification produces or destroys turbulence."""
+    second = _fields(o)[1]
+    if o.viscosity in K_OMEGA_MODELS:
+        term = (r"\frac{\omega}{k} \left[(\alpha + 1)\, C_3 - 1\right] G")
+        added = ("the term the k-ε models' makes of $\\omega$'s equation with $\\varepsilon = "
+                 "\\beta^* k \\omega$, $\\alpha$ being " + ("the model's" if o.viscosity ==
+                                                         "k_omega" else "SST's, blended by $F_1$"))
+    else:
+        term = rf"C_1 C_3 \frac{{{second}}}{{k}} G"
+        added = "its shear production's term with $C_3 G$ in place of $P_k$"
+    return Section(
+        "Buoyant production",
+        "The buoyancy works against the turbulent flux of heat, $-(\\nu_t / \\sigma_t) \\nabla "
+        "T$: where hot fluid lies under cold it produces $k$ at the rate $G$, and where the "
+        "fluid is stably stratified, cold under hot, it destroys it. $k$'s equation, "
+        f"[eq:Turbulence model], gains $G$, and ${second}$'s gains "
+        f"$P_{{\\mathrm{{b}}}}$: {added}. $C_3$ is near 1 in a layer rising or "
+        "falling along a wall, the velocity along gravity, and near 0 in one flowing across it, "
+        "as along the floor and the ceiling.",
+        (r"G = \nu_t B, \quad B = -\frac{1}{\sigma_t} \frac{\partial T}{\partial y}",
+         rf"P_{{\mathrm{{b}}}} = {term}, \quad C_3 = \tanh \frac{{|v|}}{{|u|}}"),
+        (Symbol("G", "production of $k$ by the buoyancy"),
+         Symbol("B", "production of $k$ by the buoyancy per unit of $\\nu_t$"),
+         Symbol(r"P_{\mathrm{b}}", "the buoyancy's term in the model's second equation"),
+         Symbol("C_3", "weight of the buoyancy's term in the second field's equation"),
+         SYMBOL_TURBULENT_PRANDTL),
+        "Each term joins its field's explicit rate where it is positive; where it is negative "
+        "it becomes a rate of destruction, the term over the field, implicit with the rest, "
+        "which keeps the fields positive.")
 
 
 SYMBOL_RE_TAU = Symbol(r"\mathrm{Re}_\tau", "friction Reynolds number, $u_\\tau \\delta / \\nu$, "
@@ -2679,9 +2793,16 @@ def _problem_summary(o: Options) -> str:
                 "Modeling Resource poses it: a turbulent inflow through the west side grows "
                 "boundary layers along the channel's walls, passes a step and leaves through an "
                 "outflow on the east side, closed by the k-ε model with wall functions.")
+    ends = ("conduct heat, at a temperature linear between the hot wall and the cold one"
+            if o.ends == "conducting" else "are insulated")
+    if o.turbulent_convection:
+        return ("A turbulent tall cavity, as Betts & Bokhari's (2000) experiment has it: its "
+                f"west wall is hot and its east wall cold, its south and north walls {ends}, and "
+                "the buoyancy of the temperature drives the flow, in free-fall units, closed by "
+                f"{_MODEL_NAMES[o.viscosity]}.")
     if o.problem == "heated_cavity":
         return ("A differentially heated cavity, as de Vahl Davis (1983) has it: its west wall "
-                "is hot and its east wall cold, its south and north walls are insulated, and the "
+                f"is hot and its east wall cold, its south and north walls {ends}, and the "
                 "buoyancy of the temperature drives the flow, in free-fall units.")
     return ("Rayleigh–Bénard convection " + ("in a layer periodic along $x$" if o.periodic else
                                              "in a box")
@@ -2882,11 +3003,17 @@ def _problem_assumptions(o: Options) -> list[str]:
                 "The equations are nondimensional, and $p$ is the pressure divided by the density.",
                 "The inflow is fully developed: the parabola of a channel's flow.",
                 "The outflow lies far enough downstream to leave the flow ahead of it undisturbed."]
+    turbulent = o.turbulent_convection
     found = ["The fluid is incompressible and Newtonian, with a constant viscosity.",
-             "The flow is two-dimensional, and no body force acts on it but the buoyancy of the "
-             "temperature.",
+             "The " + ("mean " if turbulent else "") + "flow is two-dimensional, and no body "
+             "force acts on it but the buoyancy of the temperature.",
              "The equations are nondimensional, and $p$ is the pressure divided by the density.",
              "No side fixes the pressure, which is determined only up to a constant."]
+    if turbulent:
+        found += _VISCOSITY_ASSUMPTIONS[o.viscosity] + [
+            _near_wall_assumption(o),
+            "The turbulence carries heat as it carries momentum, at a constant turbulent "
+            "Prandtl number."]
     if o.problem == "rayleigh_benard" and o.periodic:
         found.append("The flow repeats along $x$ with the period $L$.")
     return found + ["The density varies with the temperature, linearly and only in the weight: "
