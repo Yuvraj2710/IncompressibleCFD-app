@@ -62,8 +62,8 @@ LABELS = {
 }
 HELP = {
     "problem": "The cavity, whose sides, scalars and fluid you pick, or one of the package's own "
-               "problems, whose type sets all of them, the turbulence model of a turbulent one "
-               "too: only the discretization is yours to pick.",
+               "problems, whose type sets all of them but the discretization, which is yours to "
+               "pick, and the turbulent channel's turbulence model, which you pick too.",
     "inlet": "An inlet channel ahead of the step, its floor a solid block, as Erturk (2008) has "
              "it, rather than the inflow at the step, as Gartling (1990) has it.",
     "periodic": "A layer periodic along x, rather than a box with insulated walls on its east "
@@ -75,8 +75,9 @@ HELP = {
     "ramp": "Speed the lid up smoothly over the time tramp, rather than start it at full speed.",
     "viscosity": "A constant viscosity, or one that varies: prescribed in space and time, or "
                  "with the strain rate, as in a power-law fluid, a Bingham plastic or a Carreau "
-                 "fluid; or, in a flow without a scalar, the k-ε model of turbulence, whose eddy "
-                 "viscosity joins the fluid's.",
+                 "fluid; or, in a flow without a scalar, a k-ε model of turbulence, whose eddy "
+                 "viscosity joins the fluid's: with wall functions, or one of Launder & Sharma's "
+                 "and Chien's, which resolve the viscous sublayer.",
     "density": "A constant density, or one that varies: prescribed in space and time, or a "
                "function of the scalar, which carries it. The density stays constant where "
                "the scalar's buoyancy pushes the flow, as the Boussinesq approximation has it, "

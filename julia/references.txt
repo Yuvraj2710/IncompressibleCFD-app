@@ -13,6 +13,13 @@ Carreau:index
 Carreau:infinite_shear
 Carreau:time
 Carreau:zero_shear
+ChienKEpsilon:C1
+ChienKEpsilon:C2
+ChienKEpsilon:Cμ
+ChienKEpsilon:bcs
+ChienKEpsilon:initial
+ChienKEpsilon:σk
+ChienKEpsilon:σε
 ClusteredSpacing.β
 DGSEM.Kx
 DGSEM.Ky
@@ -40,6 +47,13 @@ KEpsilon:initial
 KEpsilon:κ
 KEpsilon:σk
 KEpsilon:σε
+LaunderSharmaKEpsilon:C1
+LaunderSharmaKEpsilon:C2
+LaunderSharmaKEpsilon:Cμ
+LaunderSharmaKEpsilon:bcs
+LaunderSharmaKEpsilon:initial
+LaunderSharmaKEpsilon:σk
+LaunderSharmaKEpsilon:σε
 LidDrivenCavity:Lx
 LidDrivenCavity:Ly
 LidDrivenCavity:Re

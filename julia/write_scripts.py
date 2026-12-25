@@ -27,10 +27,11 @@ TEND = 0.05
 def candidates() -> list[me.Options]:
     """Setups whose scripts hold every line of the page's scripts: every flow, with and
     without a scalar of each kind, a second scalar, and each model, spacing and
-    discretization that takes it; the k-ε model in flows of each kind of side and with each
+    discretization that takes it; each k-ε model in flows of each kind of side and with each
     time scheme; and each of the package's problems on each discretization that takes it,
-    and on stretched cells, and the turbulent ones with each time scheme they take and the
-    step with the VanLeer limiter, as the package's example convects it."""
+    and on stretched cells, the turbulent ones with each time scheme they take, the channel
+    with each turbulence model and the step with the VanLeer limiter, as the package's
+    example convects it."""
     flows = list(me.all_options(problem="cavity", scalar=False, viscosity="constant",
                                 density="constant", x_spacing="uniform", y_spacing="uniform"))
     neumann = {f"scalar_{side}": "neumann" for side in me.SIDES}
@@ -64,7 +65,7 @@ def candidates() -> list[me.Options]:
     found += [me.Options(discretization=name, **changes) for name in me.DISCRETIZATIONS
               for changes in ({}, {"scalar": True, "buoyancy": True},
                               {"east": "periodic", "west": "periodic", "north": "free_slip"})]
-    # The k-ε model, as tests/test_model_equations.py's turbulence_setups() has it
+    # The k-ε models, as tests/test_model_equations.py's turbulence_setups() has them
     turbulent = [{}, {"ramp": True}, {"east": "outflow", "north": "no_slip", "west": "inflow"},
                  {"west": "inflow"},
                  {"south": "moving", "east": "periodic", "north": "free_slip", "west": "periodic"},
@@ -74,16 +75,24 @@ def candidates() -> list[me.Options]:
               for scheme in me.TIME_SCHEMES for flow in turbulent[:3]]
     found += [me.Options(viscosity="k_epsilon", convection="van_leer", x_spacing="both",
                          y_spacing="south")]
+    found += [me.Options(viscosity=model, **flow) for model in me.LOW_RE_MODELS
+              for flow in turbulent]
+    found += [me.Options(viscosity=model, time_scheme=scheme) for model in me.LOW_RE_MODELS
+              for scheme in me.TIME_SCHEMES]
     # The package's problems, as tests/test_model_equations.py's problem_setups() has them
     problems = [{"problem": "step"}, {"problem": "step", "inlet": True},
                 {"problem": "heated_cavity"}, {"problem": "rayleigh_benard"},
                 {"problem": "rayleigh_benard", "periodic": True},
-                {"problem": "turbulent_channel"}, {"problem": "turbulent_step"}]
+                {"problem": "turbulent_channel"}, {"problem": "turbulent_step"},
+                *({"problem": "turbulent_channel", "viscosity": model}
+                  for model in me.LOW_RE_MODELS)]
     found += [me.Options(discretization=name, **problem) for problem in problems
               for name in me.DISCRETIZATIONS]
     found += [me.Options(x_spacing="both", y_spacing="mapped", **problem) for problem in problems]
     found += [me.Options(problem=problem, time_scheme=scheme) for problem in me.TURBULENT_PROBLEMS
               for scheme in me.TIME_SCHEMES]
+    found += [me.Options(problem="turbulent_channel", viscosity=model, time_scheme=scheme)
+              for model in me.LOW_RE_MODELS for scheme in me.TIME_SCHEMES]
     found += [me.Options(problem="turbulent_step", convection="van_leer")]
     # simulate refuses a setup beyond its discretization
     return [me.normalise(options) for options in found if not me.unsupported(options)]

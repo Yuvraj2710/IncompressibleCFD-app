@@ -113,13 +113,16 @@ TURBULENT_FLOWS = ({}, {"ramp": True}, {"east": "outflow"},
                    {"south": "moving", "east": "periodic", "north": "free_slip",
                     "west": "periodic"},
                    dict.fromkeys(me.SIDES, "periodic"))
+#: The flows with an inflow, which the low-Reynolds-number models alone take
+LOW_RE_INFLOWS = ({"east": "outflow", "north": "no_slip", "west": "inflow"}, {"west": "inflow"})
 
 
 @lru_cache(maxsize=None)
 def turbulence_setups():
     """The k-ε model in each of TURBULENT_FLOWS, with each time scheme, with a TVD limiter on
-    stretched cells, and beyond MAC4 and the DGSEM. julia/write_scripts.py takes them as
-    candidates."""
+    stretched cells, and beyond MAC4 and the DGSEM, and the low-Reynolds-number models in
+    each of TURBULENT_FLOWS and LOW_RE_INFLOWS and with each time scheme.
+    julia/write_scripts.py takes them as candidates."""
     found = [me.Options(viscosity="k_epsilon", **flow) for flow in TURBULENT_FLOWS]
     found += [me.Options(viscosity="k_epsilon", time_scheme=scheme, **flow)
               for scheme in me.TIME_SCHEMES for flow in TURBULENT_FLOWS[:3]]
@@ -127,14 +130,21 @@ def turbulence_setups():
                          y_spacing="south")]
     found += [me.Options(viscosity="k_epsilon", discretization=name)
               for name in ("mac4", "dgsem")]
+    found += [me.Options(viscosity=model, **flow) for model in me.LOW_RE_MODELS
+              for flow in TURBULENT_FLOWS + LOW_RE_INFLOWS]
+    found += [me.Options(viscosity=model, time_scheme=scheme) for model in me.LOW_RE_MODELS
+              for scheme in me.TIME_SCHEMES]
     return tuple(dict.fromkeys(me.normalise(options) for options in found))
 
 
-#: Each of the package's problems, in each of its variants.
+#: Each of the package's problems, in each of its variants, and the turbulent channel with
+#: each turbulence model.
 PROBLEM_VARIANTS = ({"problem": "step"}, {"problem": "step", "inlet": True},
                     {"problem": "heated_cavity"}, {"problem": "rayleigh_benard"},
                     {"problem": "rayleigh_benard", "periodic": True},
-                    {"problem": "turbulent_channel"}, {"problem": "turbulent_step"})
+                    {"problem": "turbulent_channel"}, {"problem": "turbulent_step"},
+                    *({"problem": "turbulent_channel", "viscosity": model}
+                      for model in me.LOW_RE_MODELS))
 
 
 @lru_cache(maxsize=None)
@@ -241,15 +251,16 @@ def test_the_setups_are_every_pairing_of_the_sides_with_or_without_a_scalar():
     assert len(setups()) == flows + with_scalar == 98574
     # and each with any of the viscosities but a turbulence model, and a density that is
     # constant, prescribed, or, with a scalar that does not push the flow, a function of it;
-    # or, without a scalar or an inflow, with a turbulence model, of constant density: 20
-    # south-north pairs that are not periodic, and 16 east-west ones
+    # or, without a scalar, with a turbulence model, of constant density: k-ε without an
+    # inflow, 20 south-north pairs that are not periodic and 16 east-west ones, and a
+    # low-Reynolds-number model with any
     buoyant = sum(options.buoyancy for options in setups())
     densities = 2 * flows + 3 * (with_scalar - buoyant) + buoyant
     on_uniform_cells = me.all_options(problem="cavity", x_spacing="uniform", y_spacing="uniform",
                                       discretization="mac2", convection="central",
                                       time_scheme="rk3cn", second_scalar=False)
     laminar = len(me.VISCOSITIES) - len(me.TURBULENCE_MODELS)
-    turbulent = len(me.TURBULENCE_MODELS) * (20 + 1) * (16 + 1)
+    turbulent = (20 + 1) * (16 + 1) + len(me.LOW_RE_MODELS) * flows
     assert sum(1 for _ in on_uniform_cells) == laminar * densities + turbulent
     # by each discretization
     # and on any of the five spacings along each direction, whatever the rest
@@ -409,15 +420,26 @@ def test_the_equations_are_well_formed():
             assert balanced(piece), piece
 
 
+def model_keyword(reference):
+    """The keyword of a turbulence model's constructor that a Julia reference names, or None
+    for a reference to anything else."""
+    name, _, keyword = reference.partition(":")
+    return keyword if name in me.TURBULENCE_TYPES.values() else None
+
+
 def test_a_symbol_means_the_same_in_every_setup_of_a_problem():
     # but for the source of nu: viscosity(pb) where it is constant, the model where one sets
-    # it. Each of the package's problems names its own: the step's Re is not the cavity's.
+    # it, and for the turbulence models' constants, each the keyword of its own model. Each
+    # of the package's problems names its own: the step's Re is not the cavity's.
     for problem, found in sections_by_problem().items():
         by_tex = {}
         for symbol in dict.fromkeys(symbol for section in found for symbol in section.symbols):
             first = by_tex.setdefault(symbol.tex, symbol)
             assert first.meaning == symbol.meaning, (problem, symbol.tex)
-            assert first.julia == symbol.julia or symbol.tex == r"\nu", (problem, symbol.tex)
+            keyword = model_keyword(symbol.julia)
+            assert (first.julia == symbol.julia or symbol.tex == r"\nu"
+                    or keyword is not None and model_keyword(first.julia) == keyword), (
+                problem, symbol.tex)
     assert set(sections_by_problem()) == set(me.PROBLEMS)
     assert {symbol.julia for symbol in distinct_symbols() if symbol.tex == r"\nu"} == {
         "IncompressibleCFD.viscosity", "WithViscosity.model"}
@@ -797,6 +819,157 @@ def test_the_summary_and_assumptions_name_the_turbulence():
     assert found[1] == "The mean flow is two-dimensional, and no body force acts on it."
     assert any("Boussinesq's hypothesis" in text for text in found)
     assert any("Reynolds-averaged" in text for text in found)
+
+
+# ── the low-Reynolds-number k-ε models ───────────────────────────────────────
+
+LAUNDER_SHARMA = me.Options(viscosity="launder_sharma")
+CHIEN = me.Options(viscosity="chien")
+LOW_RE = (LAUNDER_SHARMA, CHIEN)
+
+
+@pytest.mark.parametrize("options", LOW_RE)
+def test_a_low_reynolds_number_model_closes_a_flow_as_the_k_epsilon_model_does(options):
+    assert options.turbulent and options.low_re and not KEPSILON.low_re
+    assert me.choices("density", options) == {"constant": "Constant"}
+    assert me.normalise(replace(options, scalar=True)) == me.Options(scalar=True)
+    assert me.to_query(options) == {"viscosity": options.viscosity}
+    assert me.from_config(me.to_config(options)) == options
+    titles = [found.title for found in me.sections(options)]
+    assert titles == ["Mass and momentum", "Turbulence model", "Damping functions",
+                      "Initial condition", "Boundary conditions", "Turbulence boundary conditions",
+                      "Lid speed", "Discretization", "Convection", "Time stepping",
+                      "Stepping k and ε"]
+    kind = me.TURBULENCE_TYPES[options.viscosity]
+    assert f"`WithViscosity(problem, {kind}())`" in section(options, "Mass and momentum").after
+
+
+def test_launder_and_sharma_s_model_takes_the_dissipation_less_its_value_at_the_wall():
+    model = section(LAUNDER_SHARMA, "Turbulence model")
+    assert model.equations == (
+        r"\frac{\partial k}{\partial t} + \nabla \cdot (\mathbf{u}\, k) = \nabla \cdot "
+        r"\left[\left(\nu + \frac{\nu_t}{\sigma_k}\right) \nabla k\right] + P_k - "
+        r"\tilde{\varepsilon} - 2 \nu |\nabla \sqrt{k}|^2",
+        r"\frac{\partial \tilde{\varepsilon}}{\partial t} + \nabla \cdot (\mathbf{u}\, "
+        r"\tilde{\varepsilon}) = \nabla \cdot \left[\left(\nu + "
+        r"\frac{\nu_t}{\sigma_\varepsilon}\right) \nabla \tilde{\varepsilon}\right] + "
+        r"\frac{\tilde{\varepsilon}}{k} \left(C_1 P_k - C_2 f_2 \tilde{\varepsilon}\right) "
+        r"+ 2 \nu \nu_t \vert \nabla \nabla \mathbf{u} \vert^2",
+        r"\nu_t = C_\mu f_\mu \frac{k^2}{\tilde{\varepsilon}}, \quad P_k = \nu_t "
+        r"\dot{\gamma}^2, \quad \dot{\gamma} = \sqrt{2\, \mathbf{S} : \mathbf{S}}")
+    found = {symbol.tex: symbol.julia for symbol in model.symbols}
+    assert {r"C_\mu": "LaunderSharmaKEpsilon:Cμ", "C_1": "LaunderSharmaKEpsilon:C1",
+            "C_2": "LaunderSharmaKEpsilon:C2", r"\sigma_k": "LaunderSharmaKEpsilon:σk",
+            r"\sigma_\varepsilon": "LaunderSharmaKEpsilon:σε"}.items() <= found.items()
+    # LaunderSharmaKEpsilon's defaults
+    for value in ("$C_\\mu = 0.09$", "$C_1 = 1.44$", "$C_2 = 1.92$", "$\\sigma_k = 1$",
+                  "$\\sigma_\\varepsilon = 1.3$"):
+        assert value in model.after
+    assert "OpenFOAM's `LaunderSharmaKE`" in model.text
+    damping = section(LAUNDER_SHARMA, "Damping functions")
+    assert damping.equations == (
+        r"f_\mu = \exp\left(-\frac{3.4}{(1 + \mathrm{Re}_t / 50)^2}\right), \quad "
+        r"f_2 = 1 - 0.3 \exp(-\mathrm{Re}_t^2)",
+        r"\mathrm{Re}_t = \frac{k^2}{\nu \tilde{\varepsilon}}")
+    assert "`MAC2(4, Ny; y = ClusteredSpacing(2.5))`" in damping.after
+
+
+def test_chien_s_model_takes_the_distance_from_the_nearest_wall():
+    model = section(CHIEN, "Turbulence model")
+    assert model.equations[0].endswith(
+        r"+ P_k - \tilde{\varepsilon} - \frac{2 \nu k}{d^2}")
+    assert model.equations[1].endswith(
+        r"\left(C_1 P_k - C_2 f_2 \tilde{\varepsilon}\right) - "
+        r"\frac{2 \nu \tilde{\varepsilon}}{d^2}\, e^{-y^+ / 2}")
+    for value in ("$C_\\mu = 0.09$", "$C_1 = 1.35$", "$C_2 = 1.8$"):
+        assert value in model.after
+    assert "NASA's Turbulence Modeling Resource" in model.text
+    damping = section(CHIEN, "Damping functions")
+    assert damping.equations == (
+        r"f_\mu = 1 - e^{-0.0115\, y^+}, \quad f_2 = 1 - \frac{0.4}{1.8} "
+        r"\exp\left(-\left(\frac{\mathrm{Re}_t}{6}\right)^2\right)",
+        r"\mathrm{Re}_t = \frac{k^2}{\nu \tilde{\varepsilon}}, \quad "
+        r"y^+ = \frac{u_\tau d}{\nu}, \quad "
+        r"u_\tau = \sqrt{\nu \left|\frac{\partial u_t}{\partial n}\right|}")
+    assert "at least 4 cells across the walls" in damping.after
+    # Without a no-slip wall d is infinite, and there is no sublayer to resolve
+    box = me.normalise(replace(CHIEN, **dict.fromkeys(me.SIDES, "periodic")))
+    assert section(box, "Damping functions").after == (
+        "Without a no-slip wall $d = \\infty$: the terms in $d$ vanish and $f_\\mu = 1$.")
+    assert section(me.normalise(replace(box, viscosity="launder_sharma")),
+                   "Damping functions").after == ""
+    assert not any("$y^+$" in text for text in me.assumptions(box))
+
+
+@pytest.mark.parametrize("options", LOW_RE)
+def test_k_and_the_dissipation_vanish_on_a_no_slip_wall(options):
+    kind = me.TURBULENCE_TYPES[options.viscosity]
+    wall = r"k = 0, \quad \tilde{\varepsilon} = 0 \qquad \mathrm{at}\ y = 0"
+    conditions = section(options, "Turbulence boundary conditions")
+    assert conditions.equations[0] == wall
+    assert "by default zero on a no-slip wall, `Dirichlet(0.0)`" in conditions.text
+    assert f"`{kind}(bcs = (k = sides, ε = sides))`" in conditions.text
+    assert "`wall_shear_stress`" in conditions.after
+    # An inflow brings its own values, and the walls then take theirs from the same bcs
+    inflow = section(me.normalise(replace(options, west="inflow")),
+                     "Turbulence boundary conditions")
+    assert inflow.equations[-1] == (
+        r"k = k_{\mathrm{W}}(y, t), \quad \tilde{\varepsilon} = "
+        r"\tilde{\varepsilon}_{\mathrm{W}}(y, t) \qquad \mathrm{at}\ x = 0")
+    assert {symbol.julia for symbol in inflow.symbols} == {f"{kind}:bcs"}
+    assert "a no-slip wall then takes its `Dirichlet(0.0)` from them too" in inflow.text
+    # A moving wall is a no-slip wall, and a free-slip one takes no flux
+    layer = section(me.normalise(replace(options, south="moving", east="periodic",
+                                         north="free_slip")), "Turbulence boundary conditions")
+    assert layer.equations[0] == wall
+    assert layer.equations[-1].startswith(r"\frac{\partial k}{\partial y} = 0")
+    initial = section(options, "Initial condition")
+    assert initial.equations[1] == (r"k(x, y, 0) = k_0, \quad \tilde{\varepsilon}(x, y, 0) = "
+                                    r"\tilde{\varepsilon}_0")
+    references = {symbol.tex: symbol.julia for symbol in initial.symbols}
+    assert references[r"k_0, \tilde{\varepsilon}_0"] == f"{kind}:initial"
+    assert f"as `{kind}` has them without `initial` values" in initial.text
+
+
+def test_mac2_steps_a_low_reynolds_number_model_with_its_diffusion_along_y_implicit():
+    factors = {
+        "launder_sharma": r"a_k = 1 + \Delta t_{\mathrm{s}}\, \frac{\tilde{\varepsilon} + 2 \nu "
+                          r"|\nabla \sqrt{k}|^2}{k}, \quad a_\varepsilon = 1 + "
+                          r"\Delta t_{\mathrm{s}}\, C_2 f_2 \frac{\tilde{\varepsilon}}{k}",
+        "chien": r"a_k = 1 + \Delta t_{\mathrm{s}} \left(\frac{\tilde{\varepsilon}}{k} + "
+                 r"\frac{2 \nu}{d^2}\right), \quad a_\varepsilon = 1 + \Delta t_{\mathrm{s}} "
+                 r"\left(C_2 f_2 \frac{\tilde{\varepsilon}}{k} + \frac{2 \nu}{d^2}\, "
+                 r"e^{-y^+ / 2}\right)"}
+    for options in LOW_RE:
+        stepping = section(options, "Stepping k and ε")
+        assert stepping.equations[0] == (r"a_k k' - \Delta t_{\mathrm{s}}\, \partial_y "
+                                         r"(\Gamma_k\, \partial_y k') = k + "
+                                         r"\Delta t_{\mathrm{s}} R_k")
+        assert stepping.equations[4] == factors[options.viscosity]
+        assert stepping.equations[-2] == section(KEPSILON, "Stepping k and ε").equations[2]
+        assert stepping.equations[-1].endswith(
+            r"\Gamma = \nu + \frac{\nu_t}{\min(\sigma_k, \sigma_\varepsilon)}")
+        assert "a tridiagonal system along each column of cells" in stepping.text
+        kind = me.TURBULENCE_TYPES[options.viscosity]
+        assert f"`{kind}(scheme = …)`, `VanLeer()` by default" in stepping.text
+    # Launder & Sharma's source of the dissipation is explicit; Chien's is in its factor
+    assert section(LAUNDER_SHARMA, "Stepping k and ε").equations[3].endswith(
+        r"+ 2 \nu \nu_t \vert \nabla \nabla \mathbf{u} \vert^2")
+    assert section(CHIEN, "Stepping k and ε").equations[3].endswith(
+        r"C_1 \frac{\tilde{\varepsilon}}{k} P_k")
+
+
+def test_the_summary_and_assumptions_name_the_low_reynolds_number_model():
+    assert me.summary(LAUNDER_SHARMA).endswith(
+        " The flow is turbulent, closed by Launder & Sharma's low-Reynolds-number k-ε model.")
+    assert me.summary(CHIEN).endswith(
+        " The flow is turbulent, closed by Chien's low-Reynolds-number k-ε model.")
+    for options in LOW_RE:
+        found = me.assumptions(options)
+        assert any("the model's damping functions carry it across the viscous sublayer" in text
+                   for text in found)
+        assert any(text.startswith("The grid resolves the viscous sublayer") for text in found)
+        assert not any("log law" in text for text in found)
 
 
 # ── the grid ─────────────────────────────────────────────────────────────────
@@ -1456,7 +1629,10 @@ def test_no_problem_is_within_mac4_and_blocks_and_turbulence_are_within_mac2_alo
         assert dgsem == (["The DGSEM takes no solid blocks, which MAC2 alone takes."]
                          * me.Options(**variant).blocks
                          + ["The DGSEM takes no turbulence model, which MAC2 alone takes."]
-                         * (variant["problem"] in me.TURBULENT_PROBLEMS))
+                         * (variant["problem"] in me.TURBULENT_PROBLEMS)
+                         # A model that resolves the channel's sublayer clusters its cells
+                         + ["The DGSEM has uniform elements only."]
+                         * (variant.get("viscosity") in me.LOW_RE_MODELS))
     assert me.unsupported(me.Options(problem="heated_cavity", discretization="mac4")) == [
         "MAC4 carries no scalar."]
     assert me.unsupported(me.Options(problem="step", discretization="mac4")) == [
@@ -1506,10 +1682,16 @@ def test_the_step_s_inlet_channel_ends_in_the_block_below_it():
     assert "Erturk (2008)" in conditions.text
 
 
-def test_the_turbulent_problems_take_the_k_epsilon_model():
+def test_the_turbulent_problems_take_their_turbulence_models():
+    # The channel takes any of them, and the step the k-ε model alone, as the package's types do
+    assert me.choices("viscosity", me.Options(problem="turbulent_channel")) == {
+        model: me.VISCOSITIES[model] for model in me.TURBULENCE_MODELS}
+    assert me.choices("viscosity", me.Options(problem="turbulent_step")) == {
+        "k_epsilon": me.VISCOSITIES["k_epsilon"]}
+    assert me.normalise(me.Options(problem="turbulent_step", viscosity="chien")).viscosity == (
+        "k_epsilon")
     for problem in me.TURBULENT_PROBLEMS:
         options = me.Options(problem=problem)
-        assert me.choices("viscosity", options) == {"k_epsilon": me.VISCOSITIES["k_epsilon"]}
         assert options.turbulent and me.normalise(options).viscosity == "k_epsilon"
         assert me.choices("density", options) is None
         titles = [found.title for found in me.sections(options)]
@@ -1551,6 +1733,63 @@ def test_a_force_drives_the_turbulent_channel_between_two_walls():
     # RK3CN with it, on stretched cells too
     assert list(me.choices("time_scheme", options)) == list(me.TIME_SCHEMES)
     assert me.choices("y_spacing", options) == me.SPACINGS["y"]
+
+
+def test_a_low_reynolds_number_model_s_turbulence_decays_away_in_the_laminar_cavity():
+    # simulate's residual, the change of k and ε relative to their size, then stays up
+    # until they underflow
+    for options in LOW_RE:
+        assert options.decaying
+        assert section(options, "Stepping k and ε").after.endswith(
+            "decay away at a steady rate, which keeps this up until they underflow, near "
+            "$t = 400$: a run there goes up to a time `tend`.")
+    # An inflow brings it in, the k-ε model's wall functions keep it up, and so does the
+    # channel's shear
+    for options in (me.Options(viscosity="chien", west="inflow", east="outflow"),
+                    me.Options(viscosity="k_epsilon"),
+                    me.Options(problem="turbulent_channel", viscosity="chien")):
+        options = me.normalise(options)
+        assert not options.decaying
+        assert section(options, "Stepping k and ε").after.endswith("falls below `tol`.")
+
+
+@pytest.mark.parametrize("model", me.LOW_RE_MODELS)
+def test_a_low_reynolds_number_model_clusters_the_channel_s_cells_at_both_walls(model):
+    # Its cells have to resolve the viscous sublayer at both walls
+    options = me.normalise(me.Options(problem="turbulent_channel", viscosity=model))
+    assert options.y_spacing == "both"
+    assert me.choices("y_spacing", options) == {"both": me.SPACINGS["y"]["both"]}
+    assert me.choices("x_spacing", options) == me.SPACINGS["x"]
+    assert section(options, "Grid").equations[-1].startswith(r"s_y(\xi) = ")
+    # The k-ε model's wall functions take any cells, and so does a low-Reynolds-number model
+    # in the cavity
+    assert me.choices("y_spacing", me.Options(problem="turbulent_channel")) == me.SPACINGS["y"]
+    assert me.choices("y_spacing", me.Options(viscosity=model)) == me.SPACINGS["y"]
+
+
+@pytest.mark.parametrize("model", me.LOW_RE_MODELS)
+def test_the_turbulent_channel_takes_a_low_reynolds_number_model(model):
+    options = me.Options(problem="turbulent_channel", viscosity=model, y_spacing="both")
+    assert me.normalise(options) == options
+    assert me.to_query(options) == {"problem": "turbulent_channel", "viscosity": model,
+                                    "y_spacing": "both"}
+    titles = [found.title for found in me.sections(options)]
+    assert titles[:6] == ["Mass and momentum", "Turbulence model", "Damping functions",
+                          "Initial condition", "Boundary conditions",
+                          "Turbulence boundary conditions"]
+    kind = me.TURBULENCE_TYPES[model]
+    assert f"Its `model = {kind}()` is" in section(options, "Mass and momentum").after
+    assert section(options, "Turbulence boundary conditions").equations == (
+        r"k = 0, \quad \tilde{\varepsilon} = 0 \qquad \mathrm{at}\ y = 0",
+        r"k(0, y, t) = k(L, y, t), \quad \tilde{\varepsilon}(0, y, t) = "
+        r"\tilde{\varepsilon}(L, y, t)",
+        r"k = 0, \quad \tilde{\varepsilon} = 0 \qquad \mathrm{at}\ y = 2")
+    references = {symbol.tex: symbol.julia for symbol in me.symbols(options)}
+    assert references[r"C_\mu"] == f"{kind}:Cμ"
+    who = {"launder_sharma": "Launder & Sharma's", "chien": "Chien's"}[model]
+    assert me.summary(options).endswith(f"closed by {who} low-Reynolds-number k-ε model. Its "
+                                        "cells are uniform along $x$ and clustered toward both "
+                                        "sides along $y$.")
 
 
 def test_the_turbulent_step_s_inflow_brings_turbulence_past_a_block():
@@ -1919,3 +2158,12 @@ def test_code_too_wide_for_its_width_breaks_after_a_bracket_or_a_dot():
     # The heated cavity's Julia names, wider than the symbol table's column for them
     rows = [("$T$", "temperature", "`DifferentiallyHeatedCavity(scalars)`", "(1)")]
     assert me._pdf("", [], [], rows)[1] == []
+
+
+def test_rk3cn_takes_the_package_s_step_on_the_channel_s_cells_clustered_at_its_walls():
+    for model in ("launder_sharma", "chien"):
+        options = me.normalise(me.Options(problem="turbulent_channel", viscosity=model))
+        stepping = section(options, "Time stepping")
+        assert "the package's example of the channel, `dt = 0.05`" in stepping.after
+    kepsilon = me.normalise(me.Options(problem="turbulent_channel", viscosity="k_epsilon"))
+    assert "`dt = 0.05`" not in section(kepsilon, "Time stepping").after

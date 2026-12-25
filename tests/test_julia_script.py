@@ -46,13 +46,18 @@ def test_every_setup_has_a_script_that_builds_it_and_runs_it():
         assert "using IncompressibleCFD\n" in code
         # A turbulence model gives the explicit schemes no default step
         explicit = options.turbulent and options.time_scheme != "rk3cn"
-        step = js._turbulent_dt(options) if explicit else ""
-        dt = f"dt = {step}, " if explicit else ""
-        # and the steps it needs where simulate's 400 000 fall short
-        maxit = js._maxit(options, step) if explicit else None
+        # and RK3CN on the cells that resolve the channel's viscous sublayer the package's
+        # example's
+        step = js._turbulent_dt(options) if options.turbulent else ""
+        assert bool(step) == (explicit or js._resolves_sublayer(options))
+        dt = f"dt = {step}, " if step else ""
+        # A low-Reynolds-number model's turbulence decaying away, up to a time; otherwise the
+        # steps a run to the steady state needs where simulate's 400 000 fall short
+        maxit = js._maxit(options, step) if step else None
         steps = f"maxit = {maxit:_}, " if maxit else ""
+        end = f"tend = {js._DECAYED_TEND}" if options.decaying else f"{steps}tol = 1e-6"
         scheme = js._SCHEMES[options.time_scheme]
-        assert f"s = simulate(pb, disc, {scheme}; {dt}{steps}tol = 1e-6)" in code
+        assert f"s = simulate(pb, disc, {scheme}; {dt}{end})" in code
         assert ("struct Setup <: Problem" in code) == (options.problem == "cavity"
                                                        and not options.cavity_walls)
         scalars = "(; c, T)" if options.second_scalar else "(; c)"
@@ -145,6 +150,9 @@ def test_the_scalar_takes_its_conditions_and_its_options():
      "MAC2(64, 64)"),
     ({"problem": "turbulent_channel"},
      "TurbulentChannel(Re_τ = 1000.0, L = 1.0, model = KEpsilon())", "MAC2(4, 32)"),
+    ({"problem": "turbulent_channel", "viscosity": "chien"},
+     "TurbulentChannel(Re_τ = 1000.0, L = 1.0, model = ChienKEpsilon())",
+     "MAC2(4, 64; y = ClusteredSpacing(2.5))"),
     ({"problem": "turbulent_step"},
      "TurbulentBackwardStep(Re = 34300.0, upstream = 100.0, downstream = 50.0, Tu = 0.01,\n"
      "                           ratio = 10.0, model = KEpsilon())", "MAC2(1200, 72)"),
@@ -156,9 +164,10 @@ def test_each_problem_s_script_builds_its_type_at_its_defaults(variant, problem,
     assert f"\ndisc = {disc}\n" in code
     assert "struct Setup" not in code and "WithScalars" not in code
     # A block takes RK3, as the package's README runs it, and with a turbulence model a step
-    # of its own
+    # of its own, as does the channel's with a model that resolves its sublayer
     scheme = "RK3()" if options.blocks else "RK3CN()"
-    dt = "dt = 0.02, " if options.problem == "turbulent_step" else ""
+    dt = ("dt = 0.02, " if options.problem == "turbulent_step"
+          else "dt = 0.05, " if js._resolves_sublayer(options) else "")
     assert f"s = simulate(pb, disc, {scheme}; {dt}tol = 1e-6)" in code
 
 
@@ -176,6 +185,20 @@ def test_the_turbulent_problems_take_cells_of_their_own():
     assert "disc = MAC2(4, 4)" in js.script(channel, cells=8)
     assert "disc = DGSEM(1, 1, 4)" in js.script(replace(channel, discretization="dgsem"),
                                                 cells=16)
+    # As many across it, clustered at the walls as the package's example has them, with a
+    # model that resolves the viscous sublayer: on 64, the first centres lie at y⁺ = 1.1
+    for model in me.LOW_RE_MODELS:
+        resolving = replace(channel, viscosity=model)
+        code = js.script(resolving)
+        assert "\ndisc = MAC2(4, 64; y = ClusteredSpacing(2.5))\n" in code
+        assert "# centres of those next to the walls lie at y⁺ = 1.1, which the model" in code
+        code = js.script(resolving, cells=16, tend=0.05)
+        assert "\ndisc = MAC2(4, 16; y = ClusteredSpacing(2.5))\n" in code
+        assert "lie at y⁺ = 5.8," in code
+        # The clustering along x stays the page's
+        assert ("disc = MAC2(4, 64; x = ClusteredSpacing(1.5),\n"
+                "            y = ClusteredSpacing(2.5))") in js.script(
+            replace(resolving, x_spacing="both"))
     # An eighth as many, an even number and at least 2, along each unit of length of the
     # step, whose block's edges then lie on grid lines
     step = me.Options(problem="turbulent_step")
@@ -215,6 +238,20 @@ def test_the_k_epsilon_model_wraps_the_problem():
     code = js.script(me.Options(viscosity="k_epsilon", east="outflow"))
     assert "pb = WithViscosity(pb, KEpsilon())" in code
     assert code.index("pb = Setup(") < code.index("pb = WithViscosity(")
+
+
+@pytest.mark.parametrize("model, kind", [("launder_sharma", "LaunderSharmaKEpsilon"),
+                                         ("chien", "ChienKEpsilon")])
+def test_a_low_reynolds_number_model_keeps_k_and_epsilon_zero_on_the_walls_by_an_inflow(
+        model, kind):
+    assert f"\npb = WithViscosity(pb, {kind}())\n" in js.script(me.Options(viscosity=model))
+    code = js.script(me.Options(viscosity=model, east="outflow", north="no_slip",
+                                west="inflow"))
+    # The bcs replace all the model's own, so the walls take their zero from them too
+    assert ("condition(bc, value) = bc isa Inflow ? Dirichlet(value) : bc isa NoSlip ? "
+            "Dirichlet(0.0) :\n"
+            "                       bc isa Periodic ? Periodic() : Neumann()\n") in code
+    assert f"pb = WithViscosity(pb, {kind}(bcs = (k = sides(k_in), ε = sides(ε_in))))" in code
 
 
 @pytest.mark.parametrize("problem, steps, maxits", [
@@ -267,6 +304,43 @@ def test_the_explicit_schemes_take_smaller_steps_on_clustered_cells(problem, x, 
                              x_spacing=x, y_spacing=y)
         assert me.normalise(options) == options
         assert f"; dt = {step}, tol = 1e-6)" in js.script(options)
+
+
+@pytest.mark.parametrize("x, y, steps", [
+    # Steady by t ≈ 40: on uniform or mapped cells within simulate's 400 000 steps
+    *((x, y, {scheme: "2e-4" for scheme in ("euler", "ab2", "rk3")})
+      for x, y in (("uniform", "uniform"), ("mapped", "uniform"))),
+    ("both", "uniform", {"euler": "5e-5, maxit = 1_200_000", "ab2": "2.5e-5, maxit = 2_400_000",
+                         "rk3": "6e-5, maxit = 1_000_000"}),
+    *((x, y, {"euler": "1.2e-5, maxit = 5_000_000", "ab2": "6e-6, maxit = 10_000_000",
+              "rk3": "1.5e-5, maxit = 4_000_000"})
+      for x, y in (("west", "uniform"), ("both", "north"))),
+])
+def test_the_cavity_with_an_inflow_takes_steps_of_its_own(x, y, steps):
+    # Its low-Reynolds-number models take a larger eddy viscosity than the closed cavity's
+    for model in me.LOW_RE_MODELS:
+        for scheme, step in steps.items():
+            options = me.Options(viscosity=model, time_scheme=scheme, x_spacing=x,
+                                 y_spacing=y, west="inflow")
+            assert me.normalise(options) == options
+            code = js.script(options)
+            assert f"; dt = {step}, tol = 1e-6)" in code
+            assert ("The flow is steady by t ≈ 40" in code) == ("maxit" in step)
+
+
+@pytest.mark.parametrize("model", me.LOW_RE_MODELS)
+def test_a_run_goes_up_to_a_time_where_a_low_reynolds_number_model_s_turbulence_decays(model):
+    # In the cavity's laminar flow k and ε decay away, and simulate's residual does not drop
+    # until they underflow
+    code = js.script(me.Options(viscosity=model))
+    assert "\ns = simulate(pb, disc, RK3CN(); tend = 30.0)\n" in code
+    assert "the run goes up to t = 30, past the" in code.replace("\n# ", " ")
+    assert "s = simulate(pb, disc, RK3CN(); tend = 0.05)" in js.script(me.Options(viscosity=model),
+                                                                     cells=16, tend=0.05)
+    # An inflow brings them in, and the k-ε model's wall functions keep them up
+    for options in (me.Options(viscosity=model, west="inflow", east="outflow"),
+                    me.Options(viscosity="k_epsilon")):
+        assert "\ns = simulate(pb, disc, RK3CN(); tol = 1e-6)\n" in js.script(options)
 
 
 @pytest.mark.parametrize("model, constructor", [
@@ -452,3 +526,19 @@ def test_the_step_s_benchmark_makes_the_gallery_s_calls():
     assert set(header[1:]) == set(va.STEP_POINTS | va.STEP_CENTRES)
     assert balanced(code)
 
+
+
+@pytest.mark.parametrize("model", ["launder_sharma", "chien"])
+def test_the_channel_s_cells_that_resolve_its_sublayer_take_steps_of_their_own(model):
+    steps = {"euler": "5e-6, maxit = 42_000_000", "ab2": "2.5e-6, maxit = 84_000_000",
+             "rk3": "2.5e-5, maxit = 8_400_000", "rk3cn": "0.05"}
+    for x in ("uniform", "east"):
+        for scheme, step in steps.items():
+            options = me.Options(problem="turbulent_channel", viscosity=model, x_spacing=x,
+                                 y_spacing="both", time_scheme=scheme)
+            assert me.normalise(options) == options
+            code = js.script(options)
+            assert f"; dt = {step}, tol = 1e-6)" in code
+            # RK3CN's says whose step it is
+            assert ("the step of the package's example of the channel\n" in code) == (
+                scheme == "rk3cn")

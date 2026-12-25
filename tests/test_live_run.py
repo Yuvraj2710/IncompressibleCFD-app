@@ -552,6 +552,17 @@ def test_a_turbulent_run_has_the_shear_stress_of_its_walls():
 
 
 @julia
+@pytest.mark.parametrize("model", me.LOW_RE_MODELS)
+def test_a_low_reynolds_number_run_has_the_shear_stress_of_its_walls(model):
+    # k vanishes on the walls, where the stress is the viscous one
+    run = live_run.run(js.script(me.Options(viscosity=model), cells=8, tend=0.05))
+    assert run.walls.why is None
+    assert [side.side for side in run.walls.stress] == ["south", "east", "north", "west"]
+    assert all(np.isfinite(side.values).all() for side in run.walls.stress)
+    assert np.abs(run.walls.stress[2].values).max() > 0
+
+
+@julia
 def test_a_run_s_history_ends_at_the_residual_it_stopped_at():
     run = live_run.run(js.script(me.Options(), cells=16))
     history = run.history
