@@ -64,18 +64,6 @@ _TURBULENT_DT = {
 #: problem's grid of 64 cells. Where reaching it takes more steps of dt than simulate's
 #: 400 000, a run to it allows half as many again as it needs.
 _STEADY_BY = {"cavity": 22, "turbulent_channel": 140, "turbulent_step": 250}
-#: With an inflow, the k-ε model takes the values of k and ε the inflow brings, and the
-#: flow's conditions on the other sides.
-_INFLOW_TURBULENCE = [
-    "# An inflow brings k and ε, here of a turbulence intensity of 5% and an eddy viscosity 10",
-    "# times the fluid's; the other sides take the flow's conditions",
-    "k_in = 1.5 * 0.05^2",
-    "ε_in = 0.09 * k_in^2 / (10 * IncompressibleCFD.viscosity(pb))",
-    "condition(bc, value) = bc isa Inflow ? Dirichlet(value) : bc isa Periodic ? Periodic() : "
-    "Neumann()",
-    "sides(value) = map(bc -> condition(bc, value), IncompressibleCFD.boundary_conditions(pb))",
-    "pb = WithViscosity(pb, KEpsilon(bcs = (k = sides(k_in), ε = sides(ε_in))))",
-]
 _DENSITY_MODELS = {
     "prescribed": "PrescribedDensity((x, y, t) -> 1.0; bounds = (1.0, 1.0))",
     # The values of the scalars at a point, by name: here the one scalar, c
@@ -238,8 +226,7 @@ def _problem(o: me.Options) -> list[str]:
     if o.turbulent:
         lines += ["", "# The k-ε model of turbulence, with wall functions: its eddy viscosity joins "
                   "the fluid's,", "# which Re still sets"]
-        lines += (_INFLOW_TURBULENCE if any(o.condition(side) == "inflow" for side in me.SIDES)
-                  else ["pb = WithViscosity(pb, KEpsilon())"])
+        lines.append("pb = WithViscosity(pb, KEpsilon())")
     elif o.viscosity != "constant":
         lines += ["", "# The viscosity, which Re no longer sets",
                   f"pb = WithViscosity(pb, {_VISCOSITY_MODELS[o.viscosity]})"]

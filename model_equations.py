@@ -284,7 +284,13 @@ def choices(name: str, options: Options) -> Optional[dict]:
     if name == "ramp":
         return BOOLEAN if options.lid else None
     if name == "viscosity":
-        return _without(VISCOSITIES, *TURBULENCE_MODELS) if options.scalar else VISCOSITIES
+        if options.scalar:
+            return _without(VISCOSITIES, *TURBULENCE_MODELS)
+        # Beyond an inflow next to a wall the package's k-ε model can take an eddy viscosity
+        # without bound, from ε extrapolated to near zero, so an inflow leaves it out
+        if any(options.condition(side) == "inflow" for side in SIDES):
+            return _without(VISCOSITIES, "k_epsilon")
+        return VISCOSITIES
     if name == "scalar":
         return BOOLEAN
     if name.startswith("scalar_") and name.removeprefix("scalar_") in SIDES:
@@ -1051,10 +1057,9 @@ _FAR_SIDES = {"turbulent_channel": {"east": "L", "north": "2"},
 
 def _turbulence_side_equation(o: Options, side: str) -> tuple[str, tuple[Symbol, ...]]:
     """The condition of k and ε on one side, with the symbols it brings."""
-    across, at, letter = _SIDE[side]
+    across, at, _ = _SIDE[side]
     far = _FAR_SIDES.get(o.problem, {"east": "L_x", "north": "L_y"})
     at = far.get(side, at)
-    along = _along(side)
     where = rf" \qquad \mathrm{{at}}\ {across} = {at}"
     condition = o.condition(side)
     if condition == "periodic":
@@ -1062,14 +1067,9 @@ def _turbulence_side_equation(o: Options, side: str) -> tuple[str, tuple[Symbol,
                 ("(0, y, t)", f"({far['east']}, y, t)"))
         return (rf"k{ends[0]} = k{ends[1]}, \quad "
                 rf"\varepsilon{ends[0]} = \varepsilon{ends[1]}", ())
-    if condition == "inflow" and o.problem == "turbulent_step":
+    if condition == "inflow":
         return (r"k = k_{\mathrm{in}}, \quad \varepsilon = \varepsilon_{\mathrm{in}}" + where,
                 (SYMBOL_INFLOW_TURBULENCE,))
-    if condition == "inflow":
-        k, epsilon = rf"k_{{\mathrm{{{letter}}}}}", rf"\varepsilon_{{\mathrm{{{letter}}}}}"
-        return (rf"k = {k}({along}, t), \quad \varepsilon = {epsilon}({along}, t){where}",
-                (Symbol(f"{k}, {epsilon}", f"values of $k$ and $\\varepsilon$ that the {side} "
-                        "inflow brings", "KEpsilon:bcs"),))
     return (rf"\frac{{\partial k}}{{\partial {across}}} = 0, \quad "
             rf"\frac{{\partial \varepsilon}}{{\partial {across}}} = 0{where}", ())
 
@@ -1093,9 +1093,6 @@ def _turbulence_boundary_conditions(o: Options) -> Section:
                 "free-slip wall or an outflow. `KEpsilon(bcs = (k = sides, ε = sides))` gives "
                 "conditions of one's own, each side's `Dirichlet`, `Neumann` or `Periodic`, as a "
                 "scalar's.")
-    if o.problem == "cavity" and any(o.condition(side) == "inflow" for side in SIDES):
-        text += (" An inflow needs the values of $k$ and $\\varepsilon$ it brings, as in "
-                 "`Dirichlet((s, t) -> k)`, $s$ being the coordinate along the side.")
     walls = "At a no-slip wall, the block's sides among them," if o.blocks else "At a no-slip wall"
     after = (f"{walls} the wall functions set $\\varepsilon$ in the cells next to it, "
              "[eq:Wall functions], whatever its condition." if _walls(o) else "")

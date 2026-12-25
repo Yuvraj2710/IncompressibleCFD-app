@@ -210,14 +210,11 @@ def test_each_viscosity_model_wraps_the_problem(model, constructor):
     assert f"pb = WithViscosity(pb, {constructor}" in js.script(me.Options(viscosity=model))
 
 
-def test_the_k_epsilon_model_wraps_the_problem_with_an_inflow_s_k_and_epsilon():
+def test_the_k_epsilon_model_wraps_the_problem():
     assert "\npb = WithViscosity(pb, KEpsilon())\n" in js.script(me.Options(viscosity="k_epsilon"))
-    code = js.script(me.Options(viscosity="k_epsilon", east="outflow", north="no_slip",
-                                west="inflow"))
-    assert ("k_in = 1.5 * 0.05^2\n"
-            "ε_in = 0.09 * k_in^2 / (10 * IncompressibleCFD.viscosity(pb))\n") in code
-    assert "pb = WithViscosity(pb, KEpsilon(bcs = (k = sides(k_in), ε = sides(ε_in))))" in code
-    assert code.index("pb = Setup(") < code.index("k_in = ")
+    code = js.script(me.Options(viscosity="k_epsilon", east="outflow"))
+    assert "pb = WithViscosity(pb, KEpsilon())" in code
+    assert code.index("pb = Setup(") < code.index("pb = WithViscosity(")
 
 
 @pytest.mark.parametrize("problem, steps, maxits", [
