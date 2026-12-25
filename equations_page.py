@@ -75,9 +75,10 @@ HELP = {
     "ramp": "Speed the lid up smoothly over the time tramp, rather than start it at full speed.",
     "viscosity": "A constant viscosity, or one that varies: prescribed in space and time, or "
                  "with the strain rate, as in a power-law fluid, a Bingham plastic or a Carreau "
-                 "fluid; or, in a flow without a scalar, a k-ε model of turbulence, whose eddy "
-                 "viscosity joins the fluid's: with wall functions, or one of Launder & Sharma's "
-                 "and Chien's, which resolve the viscous sublayer.",
+                 "fluid; or, in a flow without a scalar, a model of turbulence, whose eddy "
+                 "viscosity joins the fluid's: the k-ε model with wall functions, or a model that "
+                 "resolves the viscous sublayer: Launder & Sharma's or Chien's low-Reynolds-number "
+                 "k-ε model, Wilcox's k-ω, Menter's SST or Spalart–Allmaras.",
     "density": "A constant density, or one that varies: prescribed in space and time, or a "
                "function of the scalar, which carries it. The density stays constant where "
                "the scalar's buoyancy pushes the flow, as the Boussinesq approximation has it, "

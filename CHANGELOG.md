@@ -49,6 +49,12 @@ release notes.
   the equations of k and ε̃, zero on a no-slip wall, each model's damping functions and
   near-wall terms, and how MAC2 steps them, with their symbols and Julia scripts; CI runs
   their scripts.
+- The model equations page takes the package's k-ω models and Spalart–Allmaras, `KOmega`,
+  `KOmegaSST` and `SpalartAllmaras`, in the cavity and the turbulent channel: the equations
+  of their fields, ω held at its sublayer value next to a no-slip wall, SST's blending
+  functions and Spalart–Allmaras's, which read the distance to the nearest wall, and how
+  MAC2 steps them, with their symbols and Julia scripts; CI runs their scripts. An inflow
+  leaves SST out, its flow from an inflow to an outflow never settling.
 
 ### Changed
 

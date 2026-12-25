@@ -11,35 +11,34 @@ The **Getting started** page explains what the package solves and how to install
 it. The **Model equations** page sets out the equations the package solves for a setup
 picked in the sidebar, a lid-driven cavity with a condition on each side, of a constant or
 varying viscosity and density, that may carry one or two scalars, each passive or buoyant,
-or be turbulent, closed by the k-ε model with wall functions or a low-Reynolds-number one,
-or one of the package's own problems, the backward-facing step, the differentially heated
-cavity, Rayleigh–Bénard convection and the turbulent channel and backward-facing step, on
-uniform or stretched cells, discretized by MAC2, with central, blended or TVD-limited
-convection, by MAC4 or by
-the DGSEM, and stepped in time by Euler, AB2, RK3 or RK3CN, with each symbol's Julia
-keyword, field or method, and downloads them as LaTeX, as a PDF that the browser makes, or
-as the Julia script that runs the setup, and saves the setup as a JSON file that it opens
-again; each Julia name of its
-symbols opens its entry in the **API reference**, which shows each name the package
-exports, with its documentation, the signatures and keywords of its methods and a type's
-fields, and searches them. The
-**Verification** page shows the observed orders of MAC2,
-MAC4 and the DGSEM in space, and of each time scheme on each of them, against the package's
-manufactured solutions, and of MAC2 and the DGSEM on seven flows with exact solutions, with
-the errors in L∞. The **Lid-driven cavity** page of the validation gallery sets
-the package's centreline profiles against Ghia, Ghia & Shin (1982) at Re = 100 and
-Botella & Peyret (1998) at Re = 1000, with their errors in L∞ and the order at which they
-fall. The **Backward-facing step** page sets the eddies of Gartling's (1990) step at Re =
-800, on MAC2 and the DGSEM, against his and three independent studies, and its profiles
-against Erturk (2008). The **Natural and mixed convection** page sets the differentially
-heated cavity against de Vahl Davis (1983), Hortmann et al. (1990) and Le Quéré (1991), the
-onset of Rayleigh–Bénard convection against the linear theory and the box heated from below
-against Ouertatani et al. (2008), the cavity with a hot lid against Iwatsu et al. (1993) and
-two later studies, and the oscillating flow of the 8:1 tall cavity against Christon, Gresho &
-Sutton (2002). The **Non-Newtonian fluids** page sets the cavity filled with a Bingham plastic
-against Syrakos, Georgiou & Alexandrou (2013, 2014), and with power-law fluids against
-Neofytou (2005) and Li et al. (2014), with the errors in L∞. The solver is Julia, which
-does not run in the browser: the gallery shows results worked out beforehand (see
+or be turbulent, closed by the k-ε model with wall functions or a model that resolves the
+viscous sublayer: a low-Reynolds-number k-ε model, a k-ω model or Spalart–Allmaras; or one
+of the package's own problems, the backward-facing step, the differentially heated cavity,
+Rayleigh–Bénard convection and the turbulent channel and backward-facing step, on uniform
+or stretched cells, discretized by MAC2, with central, blended or TVD-limited convection,
+by MAC4 or by the DGSEM, and stepped in time by Euler, AB2, RK3 or RK3CN, with each
+symbol's Julia keyword, field or method, and downloads them as LaTeX, as a PDF that the
+browser makes, or as the Julia script that runs the setup, and saves the setup as a JSON
+file that it opens again; each Julia name of its symbols opens its entry in the **API
+reference**, which shows each name the package exports, with its documentation, the
+signatures and keywords of its methods and a type's fields, and searches them. The
+**Verification** page shows the observed orders of MAC2, MAC4 and the DGSEM in space, and
+of each time scheme on each of them, against the package's manufactured solutions, and of
+MAC2 and the DGSEM on seven flows with exact solutions, with the errors in L∞. The
+**Lid-driven cavity** page of the validation gallery sets the package's centreline
+profiles against Ghia, Ghia & Shin (1982) at Re = 100 and Botella & Peyret (1998) at Re =
+1000, with their errors in L∞ and the order at which they fall. The **Backward-facing
+step** page sets the eddies of Gartling's (1990) step at Re = 800, on MAC2 and the DGSEM,
+against his and three independent studies, and its profiles against Erturk (2008). The
+**Natural and mixed convection** page sets the differentially heated cavity against de
+Vahl Davis (1983), Hortmann et al. (1990) and Le Quéré (1991), the onset of
+Rayleigh–Bénard convection against the linear theory and the box heated from below against
+Ouertatani et al. (2008), the cavity with a hot lid against Iwatsu et al. (1993) and two
+later studies, and the oscillating flow of the 8:1 tall cavity against Christon, Gresho &
+Sutton (2002). The **Non-Newtonian fluids** page sets the cavity filled with a Bingham
+plastic against Syrakos, Georgiou & Alexandrou (2013, 2014), and with power-law fluids
+against Neofytou (2005) and Li et al. (2014), with the errors in L∞. The solver is Julia,
+which does not run in the browser: the gallery shows results worked out beforehand (see
 Precomputed results). Where the app runs locally, the **Run a simulation** page runs the
 setup of the model equations page with the package, on a coarse grid, through juliacall,
 charts its residual after each step, sets the cavity's centreline profiles against their
