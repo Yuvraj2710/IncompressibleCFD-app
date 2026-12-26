@@ -18,6 +18,10 @@ release notes.
   Moser (2015), the log law and Dean's (1978) correlation, and with the models that resolve
   the viscous sublayer at Re_τ ≈ 180 to 590 against Moser, Kim & Mansour (1999) and Lee &
   Moser, with the bulk velocities on three grids.
+- The turbulent backward-facing step on the **Turbulent flows** page: Driver &
+  Seegmiller's (1985) step with the k-ε model on three grids against their measurements, as
+  NASA's Turbulence Modeling Resource gives them: the boundary layer ahead of the step, the
+  profiles of u and −u'v', the skin friction and the reattachment.
 - The run page maps a run's fields: its speed, with arrows along the velocity, its pressure
   and each scalar, on the run's cells, or on equal cells at whose centres the DGSEM's
   polynomials are taken.

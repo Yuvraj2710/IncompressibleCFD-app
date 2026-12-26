@@ -14,10 +14,12 @@ import pandas as pd
 import streamlit as st
 
 import validation as va
-from charts import GREY, ORANGE, TEAL, described, provenance
+from charts import GREY, ORANGE, TEAL, described, profile, provenance
 
 REPOSITORY = "https://github.com/Yuvraj2710/IncompressibleCFD"
 EXAMPLE = f"{REPOSITORY}/tree/master/examples/turbulent_channel"
+STEP_EXAMPLE = f"{REPOSITORY}/tree/master/examples/turbulent_backward_step"
+TMR = "https://turbmodels.larc.nasa.gov/backstep_val.html"
 #: The grids of the models that resolve the sublayer, cells across the channel.
 GRIDS = (64, 128, 256)
 
@@ -237,6 +239,137 @@ def resolved() -> None:
     provenance("turbulent_channel_low_re.csv")
 
 
+def step_grids() -> None:
+    """The step's three grids against the measured boundary layer and reattachment, and their
+    profiles' largest deviations from the measured."""
+    runs = va.read("turbulent_step.csv")
+    references = va.read("turbulent_step_references.csv")
+    measured_cf = va.read("driver_seegmiller_cf.csv").column("cf")[0]
+    x_r = va.value(references, "value", quantity="x_r")
+    error = va.value(references, "error", quantity="x_r")
+    rows = [{"Level": str(row["level"]), "Cells": f"{row['Nx']} × {row['Ny']}",
+             "y⁺ at x/H = −4": f"{row['y_plus']:.1f}", "Re_θ": f"{row['Re_theta']:.0f}",
+             "C_f at x/H = −4": f"{row['cf']:.2e}", "Re_H": f"{row['Re_H']:,.0f}",
+             "x_r": f"{row['x_r']:.3f}", "against the measured": va.percent(va.relative(
+                 row["x_r"], x_r))}
+            for row in va.rows(runs)]
+    rows.append({"Level": "Driver & Seegmiller", "Cells": "", "y⁺ at x/H = −4": "",
+                 "Re_θ": "≈ 5000", "C_f at x/H = −4": f"{measured_cf:.2e}", "Re_H": "36,000",
+                 "x_r": f"{x_r:.2f} ± {error:.2f}", "against the measured": ""})
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+    stations = {f"dev_{name}": f"x/H = {x}" for name, x in
+                (("m4", "−4"), ("1", "1"), ("4", "4"), ("6", "6"), ("10", "10"))}
+    st.markdown("The largest deviation of $u/U_\\mathrm{ref}$ from each measured profile:")
+    st.dataframe(pd.DataFrame([{"Level": row["level"]}
+                               | {label: f"{row[name]:.3f}" for name, label in stations.items()}
+                               for row in va.rows(runs)]), hide_index=True)
+    found = va.rows(runs)
+    cf = [va.relative(row["cf"], measured_cf) for row in found]
+    shift = [b["x_r"] - a["x_r"] for a, b in zip(found, found[1:])]
+    st.markdown(
+        "The boundary layer ahead of the step is the experiment's: $\\mathrm{Re}_\\theta$ = "
+        f"{min(runs.column('Re_theta')):.0f} to {max(runs.column('Re_theta')):.0f} against "
+        f"about 5000, and $C_f$ {100 * min(cf):.0f}% to {100 * max(cf):.0f}% above the measured, "
+        "within its uncertainty of 7%. The reattachment falls short of the measured on every "
+        f"grid, by {-100 * va.relative(found[-1]['x_r'], x_r):.1f}% on the finest, as the k-ε "
+        "model is known to put it; it moves with the grid, by "
+        + " and ".join(f"{d:.3f}" for d in shift)
+        + ", and what moves it is the height of the cells either side of the step's top, where "
+        "the wall functions take the log law ahead of the step and the shear layer starts "
+        "behind it.")
+
+
+def step_profiles() -> None:
+    """A grid's profiles of u and −u'v' at the measured stations, its skin friction and its
+    peaks of −u'v', against the measured."""
+    runs = va.read("turbulent_step.csv")
+    profiles = va.read("turbulent_step_profiles.csv")
+    measured = va.read("driver_seegmiller_profiles.csv")
+    levels = runs.column("level")
+    level = st.selectbox("Grid", levels, index=len(levels) - 1, key="step_level",
+                         format_func=lambda n: f"Level {n}, {va.value(runs, 'Nx', level=n)} × "
+                                               f"{va.value(runs, 'Ny', level=n)} cells")
+    label = f"k-ε, level {level}"
+    cited = va.source(measured)
+    stations = sorted({row["x_H"] for row in va.rows(profiles)})
+    for tab, x in zip(st.tabs([f"x/H = {x:g}" for x in stations]), stations):
+        with tab:
+            found = va.rows(profiles, level=level, x_H=x)
+            points = va.rows(measured, x_H=x)
+            ys = [row["y_H"] for row in found]
+            left, right = st.columns(2)
+            with left:
+                profile("u/U_ref", "y/H", (ys, [row["u"] for row in found]),
+                        ([row["y_H"] for row in points], [row["u_Uref"] for row in points]),
+                        label, cited, f"x/H = {x:g}", upright=True)
+            with right:
+                profile("−u'v'/U_ref²", "y/H", (ys, [row["uv"] for row in found]),
+                        ([row["y_H"] for row in points], [-row["uv_Uref2"] for row in points]),
+                        label, cited, f"x/H = {x:g}", upright=True)
+    friction = va.read("turbulent_step_cf.csv")
+    measured_cf = va.read("driver_seegmiller_cf.csv")
+    found = va.rows(friction, level=level)
+    model = pd.DataFrame({"x/H": [row["x_H"] for row in found],
+                          "C_f": [row["cf"] for row in found], "curve": label})
+    points = pd.DataFrame({"x/H": measured_cf.column("x_H"), "C_f": measured_cf.column("cf"),
+                           "low": [c - e for c, e in zip(measured_cf.column("cf"),
+                                                         measured_cf.column("cf_error"))],
+                           "high": [c + e for c, e in zip(measured_cf.column("cf"),
+                                                          measured_cf.column("cf_error"))],
+                           "curve": va.source(measured_cf).split(",")[0]})
+    curves = [label, points["curve"][0]]
+    colour = alt.Color("curve:N", title=None, sort=curves, legend=alt.Legend(orient="bottom"),
+                       scale=alt.Scale(domain=curves, range=[TEAL, ORANGE]))
+    x_axis = alt.X("x/H:Q", title="x/H", scale=alt.Scale(domain=[-10, 40], nice=False))
+    tooltip = ["curve", alt.Tooltip("x/H:Q", format=".3g"), alt.Tooltip("C_f:Q", format=".3e")]
+    chart = alt.layer(
+        alt.Chart(pd.DataFrame({"C_f": [0]})).mark_rule(color=GREY).encode(y="C_f:Q"),
+        alt.Chart(model).mark_line().encode(x=x_axis, y=alt.Y("C_f:Q", title="C_f"),
+                                            color=colour, tooltip=tooltip),
+        alt.Chart(points).mark_errorbar().encode(x=x_axis, y=alt.Y("low:Q", title="C_f"),
+                                                 y2="high:Q", color=colour),
+        alt.Chart(points).mark_point(filled=True, size=50, opacity=1).encode(
+            x=x_axis, y="C_f:Q", color=colour, tooltip=tooltip))
+    described(chart.properties(title="Skin friction on the lower walls"),
+              f"The skin friction C_f on the floor ahead of the step and the wall behind it, from "
+              f"x/H = −10 to 40: the k-ε model on level {level}, a line through {len(model)} "
+              f"nodes, and the {len(points)} points of {va.source(measured_cf)}, with their "
+              "uncertainty. It is negative in the recirculation and vanishes at the "
+              "reattachment.",
+              pd.concat([model, points[["x/H", "C_f", "curve"]]]).rename(
+                  columns={"curve": "Curve"}))
+    peaks = va.read("turbulent_step_peaks.csv")
+    st.markdown(f"The peak of $-\\overline{{u'v'}}/U_\\mathrm{{ref}}^2$ across the shear "
+                f"layer on level {level}, the model's being $\\nu_t\\,\\partial u/\\partial y$:")
+    st.dataframe(pd.DataFrame([{"x/H": f"{row['x_H']:g}",
+                                "k-ε (at y/H)": f"{row['uv']:.5f} ({row['y_H']:.2f})",
+                                "measured (at y/H)": f"{row['measured']:.5f} "
+                                                     f"({row['y_measured']:.2f})",
+                                "difference": va.percent(va.relative(row["uv"],
+                                                                     row["measured"]))}
+                               for row in va.rows(peaks, level=level)]), hide_index=True)
+
+
+def turbulent_step() -> None:
+    """Driver & Seegmiller's (1985) step with the k-ε model on three grids."""
+    st.header("Turbulent backward-facing step")
+    st.markdown(
+        "Driver & Seegmiller's (1985) step, a validation case of NASA's [Turbulence Modeling "
+        f"Resource]({TMR}): a turbulent boundary layer separates at a step of height $H$, and "
+        "the shear layer it becomes reattaches to the wall behind it at $x/H = 6.26 \\pm 0.10$. "
+        "`TurbulentBackwardStep()` sets it up, in lengths of $H$: a channel 8 high over the "
+        "step and 9 behind it, entered 100 ahead of the step at a uniform velocity, so that "
+        "its boundary layers grow to the experiment's $\\mathrm{Re}_\\theta \\approx 5000$ at "
+        "$x/H = -4$, where the reference velocity $U_\\mathrm{ref}$ is taken on the centreline, "
+        "and $\\mathrm{Re}_H = U_\\mathrm{ref} H/\\nu$ = 36,000. The k-ε model with wall "
+        "functions, on MAC2 with van Leer's limiter and RK3 to a residual of $10^{-5}$, on "
+        f"three grids from the package's [example]({STEP_EXAMPLE}), each halving the cells of "
+        "the one before:")
+    step_grids()
+    step_profiles()
+    provenance("turbulent_step.csv")
+
+
 st.title("Turbulent flows")
 st.markdown(
     "The Reynolds-averaged flows of the package's turbulence models, against direct numerical "
@@ -252,3 +385,4 @@ st.markdown(
     f"4 cells along it are enough. The package's [example]({EXAMPLE}) runs it.")
 wall_functions()
 resolved()
+turbulent_step()
