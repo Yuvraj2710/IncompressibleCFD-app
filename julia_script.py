@@ -277,7 +277,7 @@ def _package_problem(o: me.Options, cells: int) -> list[str]:
                 "pb = TurbulentBackwardStep(Re = 34300.0, upstream = 100.0, downstream = 50.0, "
                 "Tu = 0.01,",
                 "                           ratio = 10.0, model = KEpsilon())"]
-    if o.phase:
+    if o.immiscible:
         return _phase_problem(o, cells)
     ends = ", ends = :conducting" if o.ends == "conducting" else ""
     if o.turbulent_convection:
@@ -298,16 +298,29 @@ def _package_problem(o: me.Options, cells: int) -> list[str]:
 
 
 def _phase_problem(o: me.Options, cells: int) -> list[str]:
-    """The lines that build one of the package's problems of a phase field, its interface two
-    cells wide, as the package's examples have it, and the rest at its type's defaults."""
+    """The lines that build one of the package's problems of two fluids: of a phase field, its
+    interface two cells wide, as the package's examples have it, or of a volume fraction, and
+    the rest at its type's defaults."""
     width = f"width = 2 / {_cells(o, cells)[0]}"
+    if o.problem == "dam_break":
+        return ["# Martin & Moyce's dam break: the tank's length and height, in units of the "
+                "column's width a,",
+                "# the width a in metres, gravity, and water's and air's densities, viscosities "
+                "and surface",
+                "# tension, in SI units",
+                "pb = DamBreak(length = 5.0, height = 2.5, a = 0.05715, g = 9.81, "
+                "ρ = (998.2, 1.204),",
+                "              μ = (1.002e-3, 1.81e-5), σ = 0.0728)"]
     if o.problem == "static_drop":
         comment = ("The drop: its radius R, the side L of the box, the fluids' viscosity, the "
-                   "surface tension, the interface's width, two cells, and the mobility"
+                   "surface tension, "
+                   + ("the interface's width, two cells, and the mobility" if o.phase else
+                      "and a volume fraction")
                    + (", in a periodic box" if o.periodic else "")
                    + (", and the two fluids, the drop's density and viscosity first"
                       if o.two_fluids else ""))
-        rest = [width + ", mobility = 1e-3" + (", periodic = true" if o.periodic else "")]
+        rest = [(width + ", mobility = 1e-3" if o.phase else "vof = true")
+                + (", periodic = true" if o.periodic else "")]
         if o.two_fluids:
             rest.append("fluids = TwoFluids(densities = (1.0, 0.1), viscosities = (0.1, 0.01))")
         return ["# " + line for line in _wrap(comment, 90)] + [
@@ -320,6 +333,9 @@ def _phase_problem(o: me.Options, cells: int) -> list[str]:
                 "# the surface tension, the interface's width, two cells, and the mobility",
                 "pb = CapillaryWave(λ = 1.0, H = 1.5, amplitude = 0.01, viscosity = 1 / "
                 f"sqrt(3000), tension = 1.0,\n                   {width}, mobility = 1e-4)"]
+    if o.problem == "rising_bubble" and o.vof:
+        return ["# Hysing et al.'s bubble: case 1 or 2, a volume fraction, and gravity",
+                "pb = RisingBubble(case = 1, vof = true, gravity = 0.98)"]
     if o.problem == "rising_bubble":
         return ["# Hysing et al.'s bubble: case 1 or 2, the interface's width, two cells, the "
                 "mobility and gravity",
@@ -331,9 +347,11 @@ def _phase_problem(o: me.Options, cells: int) -> list[str]:
             f"1e-3,\n                    {width}, mobility = 1e-4)"]
 
 
-#: How far a run of a phase field's flow that does not settle goes: the capillary wave 25 of its
-#: radians, 25 / √(σk³/2), Hysing et al.'s t = 3, and the instability to t√(Ag) = 3.
-_PHASE_TEND = {"capillary_wave": "2.25", "rising_bubble": "3.0", "rayleigh_taylor": "4.25"}
+#: How far a run of two fluids' flow that does not settle goes: the capillary wave 25 of its
+#: radians, 25 / √(σk³/2), Hysing et al.'s t = 3, the instability to t√(Ag) = 3, and the dam
+#: break to t = 2.5.
+_PHASE_TEND = {"capillary_wave": "2.25", "rising_bubble": "3.0", "rayleigh_taylor": "4.25",
+               "dam_break": "2.5"}
 #: Why it goes so far.
 _PHASE_TEND_COMMENTS = {
     "capillary_wave": "The wave oscillates for long: the run goes to 25 of its radians, t = "
@@ -342,6 +360,8 @@ _PHASE_TEND_COMMENTS = {
                      "have it",
     "rayleigh_taylor": "The fluids fall for ever: the run goes to t√(Ag) = 3, as the "
                        "package's example has it",
+    "dam_break": "The water sloshes about the tank for long: the run goes to t = 2.5, as the "
+                 "package's example has it",
 }
 
 
@@ -365,7 +385,10 @@ def _cells(o: me.Options, cells: int) -> tuple[int, int]:
     if o.problem == "turbulent_step":
         per_unit = 2 * max(cells // 16, 1)
         return 150 * per_unit, 9 * per_unit
-    if o.phase:
+    if o.problem == "dam_break":
+        # The tank, 5 × 2.5, on square cells, as the package's example has it
+        return 2 * max(cells // 2, 1), max(cells // 2, 1)
+    if o.immiscible:
         return cells, {"static_drop": 1, "capillary_wave": 3, "rising_bubble": 2,
                        "rayleigh_taylor": 4}[o.problem] * cells
     if o.problem != "step":

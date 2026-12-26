@@ -36,13 +36,23 @@ PROBLEMS = {
     "capillary_wave": "Capillary wave",
     "rising_bubble": "Rising bubble",
     "rayleigh_taylor": "Rayleigh–Taylor instability",
+    "dam_break": "Dam break",
 }
 #: The package's problems that buoyancy drives, whose type carries a temperature T.
 BUOYANT_PROBLEMS = ("heated_cavity", "rayleigh_benard")
 #: The package's turbulent problems, whose type carries a turbulence model.
 TURBULENT_PROBLEMS = ("turbulent_channel", "turbulent_step")
-#: The package's problems of two immiscible fluids, whose type carries a phase field φ.
-PHASE_PROBLEMS = ("static_drop", "capillary_wave", "rising_bubble", "rayleigh_taylor")
+#: The package's problems of two immiscible fluids, which a phase field φ or a volume
+#: fraction c tells apart.
+PHASE_PROBLEMS = ("static_drop", "capillary_wave", "rising_bubble", "rayleigh_taylor",
+                  "dam_break")
+#: How the fluids are told apart: by a phase field's diffuse interface, or by a volume fraction's
+#: sharp one.
+INTERFACES = {"phase_field": "Phase field", "vof": "Volume of fluid"}
+#: How each problem of two fluids may tell them apart, as its type takes it.
+_PROBLEM_INTERFACES = {"static_drop": ("phase_field", "vof"), "capillary_wave": ("phase_field",),
+                       "rising_bubble": ("phase_field", "vof"),
+                       "rayleigh_taylor": ("phase_field",), "dam_break": ("vof",)}
 #: The sides of the backward-facing step, as BackwardFacingStep and TurbulentBackwardStep set
 #: them.
 _STEP_SIDES = {"south": "no_slip", "east": "outflow", "north": "no_slip", "west": "inflow"}
@@ -164,6 +174,7 @@ class Options:
     periodic: bool = False
     ends: str = "insulated"
     two_fluids: bool = False
+    interface: str = "phase_field"
     south: str = "no_slip"
     east: str = "no_slip"
     north: str = "moving"
@@ -233,17 +244,26 @@ class Options:
         return (self.problem == "step" and self.inlet) or self.problem == "turbulent_step"
 
     @property
-    def phase(self) -> bool:
-        """Whether the setup is one of the package's flows of two immiscible fluids, whose
-        type carries a phase field φ."""
+    def immiscible(self) -> bool:
+        """Whether the setup is one of the package's flows of two immiscible fluids."""
         return self.problem in PHASE_PROBLEMS
+
+    @property
+    def phase(self) -> bool:
+        """Whether a phase field φ tells the two fluids apart."""
+        return self.immiscible and self.interface == "phase_field"
+
+    @property
+    def vof(self) -> bool:
+        """Whether a volume fraction c tells the two fluids apart."""
+        return self.immiscible and self.interface == "vof"
 
     @property
     def fluids(self) -> bool:
         """Whether the fluids have densities and viscosities of their own, as TwoFluids gives
-        them: in the rising bubble and the Rayleigh–Taylor instability, and in the static drop
-        where the visitor picks two fluids."""
-        return (self.problem in ("rising_bubble", "rayleigh_taylor")
+        them: in the rising bubble, the Rayleigh–Taylor instability and the dam break, and in
+        the static drop where the visitor picks two fluids."""
+        return (self.problem in ("rising_bubble", "rayleigh_taylor", "dam_break")
                 or self.problem == "static_drop" and self.two_fluids)
 
     @property
@@ -325,6 +345,7 @@ EXAMPLES = {
     "Static drop of two fluids, held by its surface tension": Options(
         problem="static_drop", two_fluids=True),
     "Rising bubble": Options(problem="rising_bubble"),
+    "Dam break": Options(problem="dam_break", interface="vof", convection="van_leer"),
     "Bingham plastic in a lid-driven cavity": Options(viscosity="bingham"),
     "Power-law fluid in a lid-driven cavity": Options(viscosity="power_law"),
     "Lid-driven cavity of a density the scalar carries": Options(
@@ -342,12 +363,14 @@ def choices(name: str, options: Options) -> Optional[dict]:
 
     A problem of the package sets all but its discretization itself: the step may have an
     inlet channel, Rayleigh–Bénard convection and the static drop may be periodic, the static
-    drop may be of two fluids, the turbulent channel takes
+    drop may be of two fluids, and it and the rising bubble a phase field or a volume fraction,
+    the turbulent channel takes
     any of the turbulence models, and the turbulent step the k-ε model with wall functions,
     the only one of them that TurbulentBackwardStep takes. A solid block, below the step's
     inlet channel or ahead of the turbulent step, takes the explicit time schemes only, RK3
     first, as the package's README has it, and uniform cells, on whose grid lines its edges
-    lie. In the cavity, a periodic side pairs with the side across from it: north is
+    lie. A volume fraction takes uniform cells too, square ones, as MAC2 tracks it
+    on them only. In the cavity, a periodic side pairs with the side across from it: north is
     periodic exactly when south is, and west exactly when east is. A scalar is periodic on
     the sides where the flow is, and only there. A second scalar goes beside the first. A
     turbulence model closes a flow without a scalar: the page leaves out the eddy
@@ -363,6 +386,9 @@ def choices(name: str, options: Options) -> Optional[dict]:
         return BOOLEAN if options.problem in ("rayleigh_benard", "static_drop") else None
     if name == "two_fluids":
         return BOOLEAN if options.problem == "static_drop" else None
+    if name == "interface":
+        return ({key: INTERFACES[key] for key in _PROBLEM_INTERFACES[options.problem]}
+                if options.immiscible else None)
     if name == "ends":
         return ENDS if options.problem == "heated_cavity" else None
     if name == "viscosity" and options.problem == "heated_cavity":
@@ -428,7 +454,7 @@ def choices(name: str, options: Options) -> Optional[dict]:
     if name == "convection":
         return CONVECTIONS
     if name in ("x_spacing", "y_spacing"):
-        if options.blocks:
+        if options.blocks or options.vof:
             return {"uniform": SPACINGS[name[0]]["uniform"]}
         if options.turbulent_convection:
             # The sublayers on all four walls need fine cells there
@@ -465,7 +491,7 @@ def normalise(options: Options) -> Options:
 _TRUE, _FALSE = "yes", "no"
 #: Every value each option that is not yes or no can take, in any setup.
 _ALL_VALUES = {"problem": PROBLEMS} | {side: CONDITIONS for side in SIDES} | {
-    "ends": ENDS, "viscosity": VISCOSITIES, "density": DENSITIES, "discretization": DISCRETIZATIONS,
+    "ends": ENDS, "interface": INTERFACES, "viscosity": VISCOSITIES, "density": DENSITIES, "discretization": DISCRETIZATIONS,
     "convection": CONVECTIONS,
     "time_scheme": TIME_SCHEMES,
     "x_spacing": SPACINGS["x"], "y_spacing": SPACINGS["y"]} | {
@@ -2018,6 +2044,8 @@ def unsupported(options: Options) -> list[str]:
             reasons.append(f"{name} refuses a variable viscosity.")
         if o.phase:
             reasons.append(f"{name} carries no phase field, which MAC2 alone carries.")
+        if o.vof:
+            reasons.append(f"{name} tracks no volume fraction, which MAC2 alone tracks.")
         if o.density != "constant":
             reasons.append(f"{name} refuses a variable density.")
         if o.convection != "central":
@@ -2179,6 +2207,11 @@ def _convection(o: Options) -> Section:
                   "`MAC2(...; scalar_scheme)` can change: the package's example of the "
                   "Rayleigh–Taylor instability convects it with `VanLeer()`, which keeps it "
                   "within 1.06 as the interface rolls up.")
+    if o.vof:
+        after += (" The volume fraction is not convected by the scheme: MAC2 moves it "
+                  "geometrically, [eq:Tracking the volume fraction]."
+                  + (" The package's example of the dam break convects the velocity with "
+                     "`VanLeer()`." if o.problem == "dam_break" else ""))
     if o.problem == "turbulent_step" and scheme == "central":
         after += (" Behind the turbulent step central differences leave wiggles in the "
                   "channel's core that never settle: the package's example convects the "
@@ -2294,15 +2327,21 @@ def _time_stepping(o: Options) -> Section:
     if o.density != "constant" and scheme != "euler":
         after += (" With a variable density the pressure term is split as Dodd & Ferrante "
                   "(2014) split it, which keeps the scheme second order in time.")
-    if o.fluids and scheme != "euler":
+    if o.phase and o.fluids and scheme != "euler":
         after += (" With two fluids the pressure term is split as Dodd & Ferrante (2014) split "
                   "it, which keeps the scheme second order in time.")
-    if not o.phase:
+    if not o.immiscible:
         return Section("Time stepping", text, tuple(equations), tuple(symbols), after)
     # The phase field is phi and the surface tension sigma: the pressure increment and the
     # safety factor take other symbols
     found = _renamed(Section("Time stepping", text, tuple(equations), tuple(symbols), after),
                      {r"\phi": r"\delta p", r"\sigma": "C"})
+    if o.vof:
+        return replace(found, after=found.after + (
+            " With a volume fraction the step is held as well to $\\Delta / U$, so that each "
+            "half-step moves the interface by at most half a cell at the velocity scale, and "
+            "to capillary waves of the wavenumber $\\pi / \\Delta$, which the explicit "
+            "surface tension carries."))
     return replace(found, after=found.after + (
         " With a phase field the step is held as well to its convection, to capillary waves "
         "of the wavenumber $\\pi / h$ on the narrowest cells, which the explicit capillary "
@@ -2348,7 +2387,7 @@ PROBLEM_TYPES = {"step": "BackwardFacingStep", "heated_cavity": "DifferentiallyH
                  "rayleigh_benard": "RayleighBenard", "turbulent_channel": "TurbulentChannel",
                  "turbulent_step": "TurbulentBackwardStep", "static_drop": "StaticDrop",
                  "capillary_wave": "CapillaryWave", "rising_bubble": "RisingBubble",
-                 "rayleigh_taylor": "RayleighTaylor"}
+                 "rayleigh_taylor": "RayleighTaylor", "dam_break": "DamBreak"}
 _NO_SLIP = r"u = 0, \quad v = 0 \qquad \mathrm{at}\ "
 _FLOWS = ("Its mass and momentum balance as the Navier–Stokes equations, with the convective "
           "term in divergence form, as the package discretizes it. `simulate` solves them, to a "
@@ -2530,44 +2569,68 @@ def _buoyant_sections(o: Options) -> list[Section]:
             _turbulence_boundary_conditions(o), temperature_conditions]
 
 
-# The two immiscible fluids of a phase field, as the package's PhaseField and TwoFluids have them
+# The two immiscible fluids of a phase field, as the package's PhaseField and TwoFluids have
+# them, or of a volume fraction, as its VolumeOfFluid has them
 SYMBOL_CHEMICAL = Symbol(r"\mu_c", "chemical potential of the phase field")
-SYMBOL_MOBILITY = Symbol("M", "mobility of the phase field", "PhaseField:mobility")
-SYMBOL_WIDTH = Symbol(r"\varepsilon", "width of the interface", "PhaseField:width")
-SYMBOL_TENSION = Symbol(r"\sigma", "surface tension", "PhaseField:tension")
 SYMBOL_MIXING = Symbol(r"\lambda", "mixing energy")
-SYMBOL_DENSITIES = Symbol(r"\rho_1, \rho_2", "densities of the fluids at $\\phi = 1$ and "
-                          "$\\phi = -1$", "TwoFluids:densities")
-SYMBOL_VISCOSITIES = Symbol(r"\mu_1, \mu_2", "dynamic viscosities of the fluids at "
-                            "$\\phi = 1$ and $\\phi = -1$", "TwoFluids:viscosities")
+SYMBOL_CURVATURE = Symbol(r"\kappa", "curvature of the interface")
+SYMBOL_SMOOTHED = Symbol(r"\bar{c}", "volume fraction smoothed over the $3 \\times 3$ cells "
+                         "around each cell")
 SYMBOL_NORMAL = Symbol("n", "coordinate normal to a wall")
 SYMBOL_PHASE_P = Symbol("p", "pressure")
-#: Each phase-field problem's box.
+#: Each problem of two fluids' box.
 _PHASE_BOXES = {"static_drop": ("L", "L"), "capillary_wave": (r"\ell", "2H"),
-                "rising_bubble": ("1", "2"), "rayleigh_taylor": ("1", "4")}
-#: Each phase-field problem's fluid at φ = 1 and at φ = -1.
+                "rising_bubble": ("1", "2"), "rayleigh_taylor": ("1", "4"),
+                "dam_break": ("L", "H")}
+#: Each problem of two fluids' first fluid, at φ = 1 or c = 1, and its second.
 _PHASE_FLUIDS = {"static_drop": ("the drop", "the fluid around it"),
                  "capillary_wave": ("the fluid below", "the fluid above"),
                  "rising_bubble": ("the fluid around the bubble", "the bubble"),
-                 "rayleigh_taylor": ("the heavier fluid, above", "the lighter fluid, below")}
+                 "rayleigh_taylor": ("the heavier fluid, above", "the lighter fluid, below"),
+                 "dam_break": ("the water", "the air")}
+#: The keyword that sets each problem's surface tension, where one does.
+_TENSIONS = {"static_drop": "StaticDrop:tension", "capillary_wave": "CapillaryWave:tension",
+             "rayleigh_taylor": "RayleighTaylor:tension"}
 
 
 def _phase_symbols(o: Options) -> dict[str, Symbol]:
-    """The symbols of a phase-field problem's sizes, by name."""
+    """The symbols of a problem of two fluids, by name."""
     kind = PROBLEM_TYPES[o.problem]
+    first, second = _PHASE_FLUIDS[o.problem]
+    dam = o.problem == "dam_break"
     return {
-        "phi": Symbol(r"\phi", "phase field: 1 in " + _PHASE_FLUIDS[o.problem][0] + ", -1 in "
-                      + _PHASE_FLUIDS[o.problem][1], f"{kind}.scalars"),
+        "phi": Symbol(r"\phi", f"phase field: 1 in {first}, -1 in {second}", f"{kind}.scalars"),
+        "c": Symbol("c", f"volume fraction: the fraction of each cell that {first} fills",
+                    f"{kind}.scalars"),
+        "M": Symbol("M", "mobility of the phase field", f"{kind}:mobility"),
+        "eps": Symbol(r"\varepsilon", "width of the interface", f"{kind}:width"),
+        "sigma": Symbol(r"\sigma", "surface tension" + (", in units of $\\hat{\\rho}_1 \\hat{g} "
+                                                        "a^2$" if dam else ""),
+                        _TENSIONS.get(o.problem, "")),
+        "rho": Symbol(r"\rho_1, \rho_2", f"densities of {first} and {second}",
+                      "" if dam else "TwoFluids:densities"),
+        "mu": Symbol(r"\mu_1, \mu_2", f"dynamic viscosities of {first} and {second}",
+                     "" if dam else "TwoFluids:viscosities"),
         "R": Symbol("R", "radius of the drop", "StaticDrop:R"),
-        "L": Symbol("L", "side of the box", "StaticDrop:L"),
+        "L": (Symbol("L", "length of the tank, in units of the column's width", "DamBreak:length")
+              if dam else Symbol("L", "side of the box", "StaticDrop:L")),
         "ell": Symbol(r"\ell", "wavelength of the wave, the box's length", "CapillaryWave:λ"),
-        "H": Symbol("H", "depth of each fluid at rest", "CapillaryWave:H"),
+        "H": (Symbol("H", "height of the tank, in units of the column's width", "DamBreak:height")
+              if dam else Symbol("H", "depth of each fluid at rest", "CapillaryWave:H")),
         "a": Symbol("a_0", "amplitude of the interface's wave at first", f"{kind}:amplitude"),
         "g": Symbol("g", "gravity", "RisingBubble:gravity"),
         "A": Symbol("A", "Atwood number, $(\\rho_1 - \\rho_2) / (\\rho_1 + \\rho_2)$",
                     "RayleighTaylor:atwood"),
         "Re": Symbol(r"\mathrm{Re}", "Reynolds number, $1 / \\nu$, in units of the box's width "
                      "and of $\\sqrt{\\text{width} / g}$", "RayleighTaylor:reynolds"),
+        "column": Symbol("a", "width of the water column, in metres", "DamBreak:a"),
+        "gravity": Symbol(r"\hat{g}", "gravity, in metres per second squared", "DamBreak:g"),
+        "densities": Symbol(r"\hat{\rho}_1, \hat{\rho}_2", "densities of water and air, in "
+                            "kilograms per cubic metre", "DamBreak:ρ"),
+        "viscosities": Symbol(r"\hat{\mu}_1, \hat{\mu}_2", "dynamic viscosities of water and "
+                              "air, in pascal seconds", "DamBreak:μ"),
+        "tension": Symbol(r"\hat{\sigma}", "surface tension between water and air, in newtons "
+                          "per metre", "DamBreak:σ"),
     }
 
 
@@ -2577,16 +2640,21 @@ def _phase_momentum(o: Options) -> Section:
     kind = PROBLEM_TYPES[o.problem]
     size = _phase_symbols(o)
     width, height = _PHASE_BOXES[o.problem]
+    field, force, own = ((r"\phi", r"\mu_c \nabla \phi", "Phase field") if o.phase else
+                         ("c", r"\sigma \kappa \nabla c", "Volume fraction"))
     text = (f"Two immiscible incompressible fluids fill the box $(0, {width}) \\times "
-            f"(0, {height})$, told apart by the phase field $\\phi$. " + _FLOWS
-            + " The interface pulls on the flow with the capillary force "
-            "$\\mu_c \\nabla \\phi$, [eq:Phase field].")
-    gravity = {"rising_bubble": r" - g\, \mathbf{e}_y",
-               "rayleigh_taylor": r" - \mathbf{e}_y"}.get(o.problem, "")
+            f"(0, {height})$, told apart by the "
+            + ("phase field" if o.phase else "volume fraction") + f" ${field}$. " + _FLOWS
+            + f" The interface pulls on the flow with the capillary force ${force}$, "
+            f"[eq:{own}].")
+    gravity = {"rising_bubble": r" - g\, \mathbf{e}_y", "rayleigh_taylor": r" - \mathbf{e}_y",
+               "dam_break": r" - \mathbf{e}_y"}.get(o.problem, "")
+    interface = ((SYMBOL_CHEMICAL, size["phi"]) if o.phase else
+                 (SYMBOL_CURVATURE, size["sigma"], size["c"]))
     if not o.fluids:
         equations = (r"\nabla \cdot \mathbf{u} = 0",
-                     _MOMENTUM + r"\nu \nabla^2 \mathbf{u} + \mu_c \nabla \phi")
-        symbols = (SYMBOL_U, SYMBOL_PHASE_P, SYMBOL_T, SYMBOL_NU, SYMBOL_CHEMICAL, size["phi"])
+                     _MOMENTUM + r"\nu \nabla^2 \mathbf{u} + " + force)
+        symbols = (SYMBOL_U, SYMBOL_PHASE_P, SYMBOL_T, SYMBOL_NU, *interface)
         after = (f"Both fluids have the density 1 and the kinematic viscosity $\\nu$, which "
                  f"`{kind}(viscosity = …)` sets"
                  + (", 0.1 by default." if o.problem == "static_drop" else
@@ -2594,27 +2662,45 @@ def _phase_momentum(o: Options) -> Section:
                  + " The equations are nondimensional, and $p$ is the pressure, the density "
                  "being 1.")
         return Section("Mass and momentum", text, equations, symbols, after)
-    text += (" The fluids have densities and viscosities of their own, which vary across the "
-             "interface linearly in $\\phi$, clamped to $[-1, 1]$ so that its small overshoots "
-             "take neither below the lesser fluid's. Where the mobility carries $\\phi$ across "
-             "the interface, mass moves with it, at the flux $\\mathbf{J}$ that Dong & Shen "
-             "(2012) add, which keeps the balance of kinetic energy.")
-    equations = [r"\nabla \cdot \mathbf{u} = 0",
-                 r"\frac{\partial \mathbf{u}}{\partial t} + \nabla \cdot (\mathbf{u} \otimes "
-                 r"\mathbf{u}) = \frac{1}{\rho} \left(-\nabla p + \nabla \cdot [2 \mu\, "
-                 r"\mathbf{S}(\mathbf{u})] + \mu_c \nabla \phi - \mathbf{J} \cdot \nabla "
-                 r"\mathbf{u}\right)" + gravity,
-                 _STRAIN,
-                 r"\rho = \frac{\rho_1 + \rho_2}{2} + \frac{\rho_1 - \rho_2}{2}\, \hat{\phi}, "
-                 r"\quad \mu = \frac{\mu_1 + \mu_2}{2} + \frac{\mu_1 - \mu_2}{2}\, \hat{\phi}, "
-                 r"\quad \hat{\phi} = \max(-1, \min(1, \phi))",
-                 r"\mathbf{J} = -\frac{\rho_1 - \rho_2}{2}\, M \nabla \mu_c"]
-    symbols = [SYMBOL_U, SYMBOL_PHASE_P, SYMBOL_T,
-               Symbol(r"\rho", "density, linear in $\\phi$ between the fluids'"),
-               Symbol(r"\mu", "dynamic viscosity, linear in $\\phi$ between the fluids'"),
-               SYMBOL_STRAIN, SYMBOL_CHEMICAL, Symbol(r"\mathbf{J}", "mass flux of the "
-                                                      "mobility's diffusion"),
-               size["phi"], SYMBOL_DENSITIES, SYMBOL_VISCOSITIES, SYMBOL_MOBILITY]
+    density = Symbol(r"\rho", "density, varying across the interface between the fluids'")
+    viscosity = Symbol(r"\mu", "dynamic viscosity, varying across the interface between the "
+                       "fluids'")
+    if o.phase:
+        text += (" The fluids have densities and viscosities of their own, which vary across "
+                 "the interface linearly in $\\phi$, clamped to $[-1, 1]$ so that its small "
+                 "overshoots take neither below the lesser fluid's. Where the mobility carries "
+                 "$\\phi$ across the interface, mass moves with it, at the flux $\\mathbf{J}$ "
+                 "that Dong & Shen (2012) add, which keeps the balance of kinetic energy.")
+        equations = [r"\nabla \cdot \mathbf{u} = 0",
+                     r"\frac{\partial \mathbf{u}}{\partial t} + \nabla \cdot (\mathbf{u} "
+                     r"\otimes \mathbf{u}) = \frac{1}{\rho} \left(-\nabla p + \nabla \cdot "
+                     r"[2 \mu\, \mathbf{S}(\mathbf{u})] + \mu_c \nabla \phi - \mathbf{J} \cdot "
+                     r"\nabla \mathbf{u}\right)" + gravity,
+                     _STRAIN,
+                     r"\rho = \frac{\rho_1 + \rho_2}{2} + \frac{\rho_1 - \rho_2}{2}\, "
+                     r"\hat{\phi}, \quad \mu = \frac{\mu_1 + \mu_2}{2} + \frac{\mu_1 - \mu_2}{2}"
+                     r"\, \hat{\phi}, \quad \hat{\phi} = \max(-1, \min(1, \phi))",
+                     r"\mathbf{J} = -\frac{\rho_1 - \rho_2}{2}\, M \nabla \mu_c"]
+        symbols = [SYMBOL_U, SYMBOL_PHASE_P, SYMBOL_T, density, viscosity, SYMBOL_STRAIN,
+                   SYMBOL_CHEMICAL, Symbol(r"\mathbf{J}", "mass flux of the mobility's "
+                                           "diffusion"),
+                   size["phi"], size["rho"], size["mu"], size["M"]]
+    else:
+        text += (" The fluids have densities and viscosities of their own: across the "
+                 "interface the density varies linearly in $\\bar{c}$, the volume fraction "
+                 "smoothed over the $3 \\times 3$ cells around each cell, and the viscosity "
+                 "harmonically in $c$, the mean that keeps the shear stress across the "
+                 "interface continuous.")
+        equations = [r"\nabla \cdot \mathbf{u} = 0",
+                     r"\frac{\partial \mathbf{u}}{\partial t} + \nabla \cdot (\mathbf{u} "
+                     r"\otimes \mathbf{u}) = \frac{1}{\rho} \left(-\nabla p + \nabla \cdot "
+                     r"[2 \mu\, \mathbf{S}(\mathbf{u})] + \sigma \kappa \nabla c\right)" + gravity,
+                     _STRAIN,
+                     r"\rho = \rho_2 + (\rho_1 - \rho_2)\, \bar{c}, \quad \frac{1}{\mu} = "
+                     r"\frac{c}{\mu_1} + \frac{1 - c}{\mu_2}"]
+        symbols = [SYMBOL_U, SYMBOL_PHASE_P, SYMBOL_T, density, viscosity, SYMBOL_STRAIN,
+                   SYMBOL_CURVATURE, size["sigma"], size["c"], SYMBOL_SMOOTHED, size["rho"],
+                   size["mu"]]
     if o.problem == "rayleigh_taylor":
         equations.append(r"\rho_{1,2} = 1 \pm A, \quad \mu_{1,2} = \nu\, \rho_{1,2}, \quad "
                          r"\nu = \frac{1}{\mathrm{Re}}")
@@ -2623,6 +2709,17 @@ def _phase_momentum(o: Options) -> Section:
                  "$\\sqrt{\\text{width} / g}$ that of time, so that gravity is 1. "
                  "`RayleighTaylor(atwood = 0.5, reynolds = 3000)` gives both fluids the "
                  "kinematic viscosity $\\nu$.")
+    elif o.problem == "dam_break":
+        equations.append(r"\rho_1 = 1, \quad \rho_2 = \frac{\hat{\rho}_2}{\hat{\rho}_1}, \quad "
+                         r"\mu_{1,2} = \frac{\hat{\mu}_{1,2}}{\hat{\rho}_1\, a \sqrt{\hat{g} a}}, "
+                         r"\quad \sigma = \frac{\hat{\sigma}}{\hat{\rho}_1 \hat{g} a^2}")
+        symbols += [SYMBOL_UP, size["densities"], size["viscosities"], size["column"],
+                    size["gravity"], size["tension"]]
+        after = ("The equations are nondimensional, as Martin & Moyce (1952) have them: the "
+                 "column's width $a$ is the unit of length and $\\sqrt{a / \\hat{g}}$ that of "
+                 "time, so that gravity is 1. `DamBreak()` takes water's and air's densities, "
+                 "viscosities and surface tension at 20 degrees Celsius, in a column 0.05715 "
+                 "metres wide under the gravity 9.81.")
     elif o.problem == "rising_bubble":
         symbols += [size["g"], SYMBOL_UP]
         after = ("`RisingBubble(case = 1)` is the first case of Hysing et al.'s (2009) "
@@ -2641,7 +2738,7 @@ def _phase_momentum(o: Options) -> Section:
 def _phase_field(o: Options) -> Section:
     """The Cahn–Hilliard equation of the phase field, as the package's PhaseField has it."""
     kind = PROBLEM_TYPES[o.problem]
-    phi = _phase_symbols(o)["phi"]
+    size = _phase_symbols(o)
     after = ("The chemical potential is the derivative of the free energy "
              "$\\lambda \\int (|\\nabla \\phi|^2 / 2 + (\\phi^2 - 1)^2 / (4 \\varepsilon^2))$. "
              "The equation conserves $\\int \\phi$: the fluids keep their volumes, but for "
@@ -2665,7 +2762,32 @@ def _phase_field(o: Options) -> Section:
          r"M \nabla^2 \mu_c",
          r"\mu_c = \frac{\lambda}{\varepsilon^2} (\phi^3 - \phi) - \lambda \nabla^2 \phi",
          r"\lambda = \frac{3 \sigma \varepsilon}{2 \sqrt{2}}"),
-        (phi, SYMBOL_CHEMICAL, SYMBOL_MOBILITY, SYMBOL_WIDTH, SYMBOL_MIXING, SYMBOL_TENSION),
+        (size["phi"], SYMBOL_CHEMICAL, size["M"], size["eps"], SYMBOL_MIXING, size["sigma"]),
+        after)
+
+
+def _volume_fraction(o: Options) -> Section:
+    """The volume fraction's transport, as the package's VolumeOfFluid has it."""
+    size = _phase_symbols(o)
+    first, second = _PHASE_FLUIDS[o.problem]
+    made = "`DamBreak`" if o.problem == "dam_break" else f"`{PROBLEM_TYPES[o.problem]}(vof = true)`"
+    after = ("MAC2 takes the curvature and the force at the faces where the pressure gradient "
+             "acts, so that the pressure can balance the force exactly, the balanced force of "
+             "Francois et al. (2006): at rest with a uniform curvature $p = \\sigma \\kappa c$ "
+             "plus a constant.")
+    if o.problem in ("static_drop", "rising_bubble"):
+        after += (" The pressure inside a drop of radius $R$ then exceeds the pressure outside "
+                  "it by $\\sigma / R$, Laplace's law.")
+    return Section(
+        "Volume fraction",
+        f"The volume fraction $c$ is the fraction of each cell that {first} fills: 1 in it, 0 in "
+        f"{second}, and between them in the cells the interface crosses. {made} carries it as "
+        "its scalar $c$, a `VolumeOfFluid`, which the flow carries without diffusion, so that "
+        "the interface stays sharp. The surface tension $\\sigma$ pulls on the flow with the "
+        "force $\\sigma \\kappa \\nabla c$, $\\kappa$ being the interface's curvature.",
+        (r"\frac{\partial c}{\partial t} + \nabla \cdot (\mathbf{u}\, c) = 0",
+         r"\kappa = -\nabla \cdot \frac{\nabla c}{|\nabla c|}"),
+        (size["c"], SYMBOL_CURVATURE, size["sigma"]),
         after)
 
 
@@ -2682,63 +2804,82 @@ _PHASE_INITIAL = {
     "rayleigh_taylor": (r"\phi(x, y, 0) = \tanh\left(\frac{y - 2 - a_0 \cos(2 \pi x)}"
                         r"{\sqrt{2}\, \varepsilon}\right)"),
 }
-#: How each phase-field problem's interface starts, in words.
+#: Each volume fraction's problem's volume fraction at first.
+_FRACTION_INITIAL = {
+    "static_drop": (r"c(x, y, 0) = 1\ \mathrm{where}\ r < R,\ 0\ \mathrm{elsewhere}, \quad "
+                    r"r = \sqrt{\left(x - \frac{L}{2}\right)^2 + \left(y - \frac{L}{2}\right)^2}"),
+    "rising_bubble": (r"c(x, y, 0) = 1\ \mathrm{where}\ r > \frac{1}{4},\ 0\ \mathrm{elsewhere},"
+                      r" \quad r = \sqrt{\left(x - \frac{1}{2}\right)^2 + "
+                      r"\left(y - \frac{1}{2}\right)^2}"),
+    "dam_break": r"c(x, y, 0) = 1\ \mathrm{where}\ x < 1,\ y < 2,\ 0\ \mathrm{elsewhere}",
+}
+#: How each problem's interface starts, in words.
 _PHASE_START = {
     "static_drop": "a circle of radius $R$ at the centre of the box",
     "capillary_wave": "a wave of amplitude $a_0$ about $y = H$, a wavelength $\\ell$ long",
     "rising_bubble": "a circle of radius 1/4 centred at $(1/2, 1/2)$",
     "rayleigh_taylor": "a wave of amplitude $a_0$ about $y = 2$, the box's width long",
+    "dam_break": "the side of a column of water 1 wide and 2 high against the west wall",
 }
 
 
 def _phase_sides(o: Options) -> tuple[list[str], list[str]]:
-    """The velocity's and the phase field's conditions on the sides of the box."""
+    """The velocity's and the phase field's, or the volume fraction's, conditions on the sides
+    of the box."""
     width, height = _PHASE_BOXES[o.problem]
+    field = r"\phi" if o.phase else "c"
     no_flux = (r"\frac{\partial \phi}{\partial n} = 0, \quad \frac{\partial \mu_c}{\partial n} "
-               r"= 0 \qquad \mathrm{at}\ ")
+               r"= 0 \qquad \mathrm{at}\ " if o.phase else
+               r"\frac{\partial c}{\partial n} = 0 \qquad \mathrm{at}\ ")
     x_periodic = (rf"\mathbf{{u}}(0, y, t) = \mathbf{{u}}({width}, y, t), \quad "
                   rf"p(0, y, t) = p({width}, y, t)")
     if o.problem == "static_drop" and o.periodic:
         return ([x_periodic, r"\mathbf{u}(x, 0, t) = \mathbf{u}(x, L, t), \quad "
                  r"p(x, 0, t) = p(x, L, t)"],
-                [r"\phi(0, y, t) = \phi(L, y, t), \quad \phi(x, 0, t) = \phi(x, L, t)"])
-    if o.problem == "static_drop":
-        return ([_NO_SLIP + "x = 0,\\ L", _NO_SLIP + "y = 0,\\ L"],
-                [no_flux + "x = 0,\\ L", no_flux + "y = 0,\\ L"])
-    periodic_phi = rf"\phi(0, y, t) = \phi({width}, y, t)"
+                [rf"{field}(0, y, t) = {field}(L, y, t), \quad "
+                 rf"{field}(x, 0, t) = {field}(x, L, t)"])
+    if o.problem in ("static_drop", "dam_break"):
+        return ([_NO_SLIP + f"x = 0,\\ {width}", _NO_SLIP + f"y = 0,\\ {height}"],
+                [no_flux + f"x = 0,\\ {width}", no_flux + f"y = 0,\\ {height}"])
+    periodic_field = rf"{field}(0, y, t) = {field}({width}, y, t)"
     if o.problem == "capillary_wave":
         return ([r"\frac{\partial u}{\partial y} = 0, \quad v = 0 \qquad \mathrm{at}\ "
                  r"y = 0,\ 2H", x_periodic],
-                [no_flux + "y = 0,\\ 2H", periodic_phi])
+                [no_flux + "y = 0,\\ 2H", periodic_field])
     if o.problem == "rising_bubble":
         return ([_NO_SLIP + "y = 0,\\ 2", r"u = 0, \quad \frac{\partial v}{\partial x} = 0 "
                  r"\qquad \mathrm{at}\ x = 0,\ 1"],
                 [no_flux + "y = 0,\\ 2", no_flux + "x = 0,\\ 1"])
-    return ([_NO_SLIP + "y = 0,\\ 4", x_periodic], [no_flux + "y = 0,\\ 4", periodic_phi])
+    return ([_NO_SLIP + "y = 0,\\ 4", x_periodic], [no_flux + "y = 0,\\ 4", periodic_field])
 
 
-#: How each phase-field problem's sides hold the velocity, in words.
+#: How each problem's sides hold the velocity, in words.
 _PHASE_WALLS = {
     "capillary_wave": ("The south and north walls are free-slip, and the flow repeats along "
                        "$x$ with the wavelength $\\ell$."),
     "rising_bubble": "The south and north walls are no-slip and the east and west free-slip.",
     "rayleigh_taylor": ("The south and north walls are no-slip, and the flow repeats along "
                         "$x$ with the box's width."),
+    "dam_break": "Every wall of the tank is at rest and no-slip.",
 }
 
 
 def _phase_sections(o: Options) -> list[Section]:
     """Two immiscible fluids, told apart by a phase field: the static drop, the capillary
-    wave, the rising bubble, or the Rayleigh–Taylor instability."""
+    wave, the rising bubble, or the Rayleigh–Taylor instability; or by a volume fraction: the
+    static drop, the rising bubble, or the dam break."""
     kind = PROBLEM_TYPES[o.problem]
     size = _phase_symbols(o)
     starts = {"static_drop": ("R", "L"), "capillary_wave": ("H", "a", "ell"),
-              "rising_bubble": (), "rayleigh_taylor": ("a",)}[o.problem]
+              "rising_bubble": (), "rayleigh_taylor": ("a",), "dam_break": ()}[o.problem]
     initial = Section(
         "Initial condition",
-        f"Both fluids start at rest, the interface {_PHASE_START[o.problem]}, the profile "
-        f"across it a flat interface's, as `{kind}` sets it.",
-        (r"\mathbf{u}(x, y, 0) = \mathbf{0}", _PHASE_INITIAL[o.problem]),
+        f"Both fluids start at rest, the interface {_PHASE_START[o.problem]}, "
+        + (f"the profile across it a flat interface's, as `{kind}` sets it." if o.phase else
+           f"as `{kind}` sets it: MAC2 starts each cell from the fraction of it that the first "
+           "fluid fills."),
+        (r"\mathbf{u}(x, y, 0) = \mathbf{0}",
+         _PHASE_INITIAL[o.problem] if o.phase else _FRACTION_INITIAL[o.problem]),
         tuple(size[name] for name in starts))
     flow, phase = _phase_sides(o)
     periodic = o.problem == "static_drop" and o.periodic
@@ -2746,18 +2887,22 @@ def _phase_sections(o: Options) -> list[Section]:
              if periodic else "Every wall is at rest and no-slip."
              if o.problem == "static_drop" else _PHASE_WALLS[o.problem])
     conditions = Section(
-        "Boundary conditions", walls, tuple(flow), (),
+        "Boundary conditions", walls, tuple(flow),
+        (size["L"], size["H"]) if o.problem == "dam_break" else (),
         "No side fixes the pressure, so it is determined only up to a constant, which the "
         "solver leaves out of its pressure equation.")
+    name = "phase field" if o.phase else "volume fraction"
+    through = ("Neither $\\phi$ nor $\\mu_c$ flows through a wall" if o.phase else
+               "No fluid crosses a wall")
     phase_conditions = Section(
-        "Phase field boundary conditions",
-        "The phase field is periodic with the flow, `Periodic()`." if periodic else
-        "Neither $\\phi$ nor $\\mu_c$ flows through a wall, `Neumann()`, so that the interface "
-        "meets it at right angles" + (", and the phase field is periodic with the flow, "
-                                      "`Periodic()`." if o.condition("east") == "periodic"
-                                      else "."),
+        name[0].upper() + name[1:] + " boundary conditions",
+        f"The {name} is periodic with the flow, `Periodic()`." if periodic else
+        through + ", `Neumann()`, so that the interface meets it at right angles"
+        + (f", and the {name} is periodic with the flow, `Periodic()`."
+           if o.condition("east") == "periodic" else "."),
         tuple(phase), () if periodic else (SYMBOL_NORMAL,))
-    return [_phase_momentum(o), _phase_field(o), initial, conditions, phase_conditions]
+    return [_phase_momentum(o), _phase_field(o) if o.phase else _volume_fraction(o), initial,
+            conditions, phase_conditions]
 
 
 def _phase_stepping(o: Options) -> Section:
@@ -2784,6 +2929,56 @@ def _phase_stepping(o: Options) -> Section:
         "five-point stencil, $\\nabla^4$ as two of them, which lets the implicit solve and the "
         "explicit terms take the same one. The capillary force $\\mu_c \\nabla \\phi$ is "
         "explicit.")
+
+
+def _vof_stepping(o: Options) -> Section:
+    """How MAC2 moves the volume fraction, and takes its curvature, with each step."""
+    equations = [r"c_i' = c_i - (F_{i+1/2} - F_{i-1/2}) + \tilde{c}_i\, (s_{i+1/2} - "
+                 r"s_{i-1/2}), \quad s = \frac{u\, \Delta t}{2 \Delta}",
+                 r"\kappa = -\frac{h''}{(1 + h'^2)^{3/2}\, \Delta}, \quad h' = \frac{h_+ - h_-}"
+                 r"{2}, \quad h'' = h_+ - 2 h_0 + h_-",
+                 r"f_{i+1/2} = \sigma \kappa_{i+1/2}\, \frac{c_{i+1} - c_i}{\Delta}"]
+    symbols = [Symbol("c_i, c_i'", "volume fraction of the $i$-th cell along a sweep, before "
+                      "and after it"),
+               Symbol("F_{i+1/2}, F_{i-1/2}", "volumes of the first fluid, in cells, that cross "
+                      "the cell's faces in the half-step"),
+               Symbol(r"\tilde{c}_i", "1 where the cell is more than half full at the "
+                      "half-step's start, 0 elsewhere"),
+               Symbol("s", "Courant number of a face over the half-step"),
+               Symbol(r"\Delta", "side of the square cells"),
+               Symbol("h_-, h_0, h_+", "heights of the interface in the columns through the "
+                      "cell and its two neighbours"),
+               Symbol("h', h''", "first and second differences of the heights"),
+               Symbol(r"f_{i+1/2}, \kappa_{i+1/2}", "surface tension's force and curvature at "
+                      "face $i + 1/2$")]
+    after = ("The curvature comes from Popinet's (2009) height functions, in each cell the "
+             "interface crosses: the columns through it and its two neighbours across the "
+             "direction nearest the normal give the heights, and where they do not, a parabola "
+             "fitted to the interface's positions does. At a face the curvature is the mean of "
+             "its two cells', and the force takes the difference of $c$ across it as the "
+             "pressure gradient does, which balances them.")
+    if o.fluids:
+        equations.append(r"\bar{c}_{i,j} = \frac{1}{16} \sum_{k, l = -1}^{1} 2^{2 - |k| - |l|}"
+                         r"\, c_{i+k, j+l}")
+        symbols.append(Symbol(r"\bar{c}_{i,j}", "smoothed volume fraction of cell $(i, j)$, "
+                              "from which the density follows"))
+        after += (" The density of two fluids follows $\\bar{c}$, $c$ smoothed with the "
+                  "weights 4 at the centre, 2 at the sides and 1 at the corners, as Basilisk's "
+                  "filtered option has it, and every projection is settled, by conjugate "
+                  "gradients that the fast pressure solve preconditions, rather than "
+                  "extrapolated: across the sharp interface the split pressure's error grows.")
+    return Section(
+        "Tracking the volume fraction",
+        "MAC2 holds $c$ at the centres of square cells and reconstructs the interface in each "
+        "cell it crosses as a straight segment (PLIC), its normal from the $3 \\times 3$ cells "
+        "around and its position from $c$. It moves the fluids across the faces "
+        "geometrically, half a step at each step's start with the velocity there and half at "
+        "its end with the new velocity, one direction after the other, with Weymouth & Yue's "
+        "(2010) correction $\\tilde{c}_i$, which keeps $c$ within $[0, 1]$ while "
+        "$|s| \\leq 1/2$ and conserves each fluid's volume to rounding error; a half-step whose "
+        "largest $|s|$ exceeds 1/2 is split into equal parts. The flow's terms in between take "
+        "the fluids' density, viscosity and curvature halfway through the step.",
+        tuple(equations), tuple(symbols), after)
 
 
 SYMBOL_TURBULENT_PRANDTL = Symbol(r"\sigma_t", "turbulent Prandtl number",
@@ -2979,7 +3174,7 @@ def sections(options: Options) -> list[Section]:
     found = (_cavity_sections(o) if o.problem == "cavity" else
              _step_sections(o) if o.problem == "step" else
              _turbulent_sections(o) if o.problem in TURBULENT_PROBLEMS else
-             _phase_sections(o) if o.phase else
+             _phase_sections(o) if o.immiscible else
              _buoyant_sections(o))
     found.append(_discretization(o))
     if o.discretization == "mac2":
@@ -2987,6 +3182,8 @@ def sections(options: Options) -> list[Section]:
     found.append(_time_stepping(o))
     if o.phase and o.discretization == "mac2":
         found.append(_phase_stepping(o))
+    if o.vof and o.discretization == "mac2":
+        found.append(_vof_stepping(o))
     if o.turbulent and o.discretization == "mac2":
         found.append(_turbulence_stepping(o))
     if (o.x_spacing, o.y_spacing) != ("uniform", "uniform"):
@@ -3129,7 +3326,8 @@ def _problem_summary(o: Options) -> str:
                 "boundary layers along the channel's walls, passes a step and leaves through an "
                 "outflow on the east side, closed by the k-ε model with wall functions.")
     if o.problem == "static_drop":
-        return ("A static drop, told from the fluid around it by a phase field: a circular drop "
+        return ("A static drop, told from the fluid around it by "
+                + ("a phase field" if o.phase else "a volume fraction") + ": a circular drop "
                 "at rest in a box " + ("periodic along $x$ and $y$" if o.periodic else
                                        "of no-slip walls")
                 + (", ten times as dense and as viscous as the fluid around it"
@@ -3142,9 +3340,14 @@ def _problem_summary(o: Options) -> str:
                 "tension makes it oscillate.")
     if o.problem == "rising_bubble":
         return ("Hysing et al.'s (2009) rising bubble: a bubble, told from the heavier fluid "
-                "around it by a phase field, rises under gravity in a box of no-slip floor and "
+                "around it by " + ("a phase field" if o.phase else "a volume fraction")
+                + ", rises under gravity in a box of no-slip floor and "
                 "ceiling and free-slip sides, the fluids of densities and viscosities of their "
                 "own.")
+    if o.problem == "dam_break":
+        return ("Martin & Moyce's (1952) dam break: a column of water, told from the air "
+                "around it by a volume fraction, collapses under gravity in a tank of no-slip "
+                "walls.")
     if o.problem == "rayleigh_taylor":
         return ("A single-mode Rayleigh–Taylor instability: a heavier fluid "
                 "over a lighter one, told apart by a phase field, its interface a small wave, "
@@ -3353,17 +3556,21 @@ def _problem_assumptions(o: Options) -> list[str]:
                     "viscosity.",
                     "The outflow lies far enough downstream to leave the flow ahead of it "
                     "undisturbed."]))
-    if o.phase:
+    if o.immiscible:
         found = ["The fluids are incompressible, Newtonian and immiscible, "
-                 + ("each with a constant density and viscosity of its own, linear in the "
-                    "phase field across the interface." if o.fluids else
-                    "with the same constant density and viscosity."),
+                 + ("with the same constant density and viscosity." if not o.fluids else
+                    "each with a constant density and viscosity of its own, linear in the "
+                    "phase field across the interface." if o.phase else
+                    "each with a constant density and viscosity of its own, the density linear "
+                    "in the smoothed volume fraction and the viscosity harmonic in it."),
                  "The flow is two-dimensional, and no body force acts on it but the capillary "
-                 "force" + (" and gravity." if o.problem in ("rising_bubble", "rayleigh_taylor")
-                            else "."),
+                 "force" + (" and gravity." if o.problem in ("rising_bubble", "rayleigh_taylor",
+                                                             "dam_break") else "."),
                  "The interface is diffuse, a width $\\varepsilon$ wide, and its surface tension "
                  "constant: the phase field obeys the Cahn–Hilliard equation, at a constant "
-                 "mobility.",
+                 "mobility." if o.phase else
+                 "The interface is sharp, a straight segment in each cell it crosses, and its "
+                 "surface tension constant.",
                  "The equations are nondimensional.",
                  "No side fixes the pressure, which is determined only up to a constant."]
         if o.condition("east") == "periodic":
@@ -3456,7 +3663,7 @@ _TEX_SPECIAL = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "#": r"\#", "
                 "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}",
                 "$": r"\$", "β": r"\ensuremath{\beta}",
                 "γ": r"\ensuremath{\gamma}", "ε": r"\ensuremath{\varepsilon}",
-                "κ": r"\ensuremath{\kappa}", "λ": r"\ensuremath{\lambda}", "μ": r"\ensuremath{\mu}", "σ": r"\ensuremath{\sigma}",
+                "κ": r"\ensuremath{\kappa}", "λ": r"\ensuremath{\lambda}", "μ": r"\ensuremath{\mu}", "ρ": r"\ensuremath{\rho}", "σ": r"\ensuremath{\sigma}",
                 "τ": r"\ensuremath{\tau}", "ν": r"\ensuremath{\nu}",
                 "ω": r"\ensuremath{\omega}", "á": r"\'{a}",
                 # ν̃, ν with a combining tilde, as one character

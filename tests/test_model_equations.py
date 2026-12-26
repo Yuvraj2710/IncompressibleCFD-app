@@ -150,9 +150,12 @@ PROBLEM_VARIANTS = ({"problem": "step"}, {"problem": "step", "inlet": True},
                     {"problem": "heated_cavity", "ends": "conducting"},
                     *({"problem": "heated_cavity", "viscosity": model, "ends": ends}
                       for model in me.RESOLVING_MODELS for ends in me.ENDS),
-                    *({"problem": "static_drop", "periodic": periodic, "two_fluids": two}
-                      for periodic in (False, True) for two in (False, True)),
-                    *({"problem": problem} for problem in me.PHASE_PROBLEMS[1:]))
+                    *({"problem": "static_drop", "periodic": periodic, "two_fluids": two,
+                       "interface": interface}
+                      for periodic in (False, True) for two in (False, True)
+                      for interface in me.INTERFACES),
+                    *({"problem": problem} for problem in me.PHASE_PROBLEMS[1:]),
+                    {"problem": "rising_bubble", "interface": "vof"})
 
 
 @lru_cache(maxsize=None)
@@ -166,6 +169,8 @@ def problem_setups():
               for variant in PROBLEM_VARIANTS]
     found += [me.Options(problem=problem, time_scheme=scheme) for problem in me.PHASE_PROBLEMS
               for scheme in me.TIME_SCHEMES]
+    found += [me.Options(problem=problem, interface="vof", time_scheme=scheme)
+              for problem in ("static_drop", "rising_bubble") for scheme in me.TIME_SCHEMES]
     return tuple(me.normalise(options) for options in found)
 
 
@@ -993,8 +998,8 @@ def test_stretched_cells_only_add_the_grid():
         if (options.x_spacing, options.y_spacing, options.discretization) != (
                 "uniform", "uniform", "mac2"):
             continue
-        if options.blocks:
-            continue                        # a block takes uniform cells only
+        if options.blocks or options.vof:
+            continue                        # a block or a volume fraction takes uniform cells only
         uniform = me.sections(options)
         for x, y in (("west", "uniform"), ("uniform", "mapped"), ("both", "north")):
             stretched = me.sections(replace(options, x_spacing=x, y_spacing=y))
@@ -1597,7 +1602,8 @@ def test_a_problem_of_the_package_sets_all_but_its_discretization():
                {"periodic"} if options.problem == "rayleigh_benard" else
                {"ends", "viscosity"} if options.problem == "heated_cavity" else
                {"viscosity"} if options.problem in me.TURBULENT_PROBLEMS else
-               {"periodic", "two_fluids"} if options.problem == "static_drop" else set())
+               {"periodic", "two_fluids", "interface"} if options.problem == "static_drop" else
+               {"interface"} if options.immiscible else set())
         assert shown == {"problem", *own, "discretization", "convection", "time_scheme",
                          "x_spacing", "y_spacing"}
     # What the cavity's sidebar had goes back to its defaults, and comes back with the cavity
@@ -1647,7 +1653,9 @@ def test_no_problem_is_within_mac4_and_blocks_and_turbulence_are_within_mac2_alo
                          + ["The DGSEM takes no turbulence model, which MAC2 alone takes."]
                          * me.Options(**variant).turbulent
                          + ["The DGSEM carries no phase field, which MAC2 alone carries."]
-                         * me.Options(**variant).phase
+                         * me.normalise(me.Options(**variant)).phase
+                         + ["The DGSEM tracks no volume fraction, which MAC2 alone tracks."]
+                         * me.normalise(me.Options(**variant)).vof
                          # A model that resolves the channel's sublayer clusters its cells
                          + ["The DGSEM has uniform elements only."]
                          * (variant.get("viscosity") in me.RESOLVING_MODELS))
@@ -1673,9 +1681,9 @@ def test_a_phase_field_obeys_the_cahn_hilliard_equation_and_pulls_on_the_flow():
         r"\lambda = \frac{3 \sigma \varepsilon}{2 \sqrt{2}}")
     assert "Laplace's law" in phase.after
     references = {symbol.tex: symbol.julia for symbol in me.symbols(drop)}
-    assert references["M"] == "PhaseField:mobility"
-    assert references[r"\varepsilon"] == "PhaseField:width"
-    assert references[r"\sigma"] == "PhaseField:tension"
+    assert references["M"] == "StaticDrop:mobility"
+    assert references[r"\varepsilon"] == "StaticDrop:width"
+    assert references[r"\sigma"] == "StaticDrop:tension"
     assert references[r"\phi"] == "StaticDrop.scalars"
     # The pressure increment and the safety factor give phi and sigma up
     stepping = section(drop, "Time stepping")
@@ -1722,6 +1730,54 @@ def test_each_phase_field_problem_has_the_sides_of_its_type():
         assert "Stepping the phase field" not in [
             found.title for found in me.sections(me.Options(problem="static_drop",
                                                             discretization=name))]
+
+
+def test_a_volume_fraction_carries_a_sharp_interface_and_its_surface_tension():
+    drop = me.Options(problem="static_drop", interface="vof")
+    assert [found.title for found in me.sections(drop)] == [
+        "Mass and momentum", "Volume fraction", "Initial condition", "Boundary conditions",
+        "Volume fraction boundary conditions", "Discretization", "Convection", "Time stepping",
+        "Tracking the volume fraction"]
+    momentum = section(drop, "Mass and momentum")
+    assert momentum.equations[1].endswith(r"\nu \nabla^2 \mathbf{u} + \sigma \kappa \nabla c")
+    fraction = section(drop, "Volume fraction")
+    assert fraction.equations == (
+        r"\frac{\partial c}{\partial t} + \nabla \cdot (\mathbf{u}\, c) = 0",
+        r"\kappa = -\nabla \cdot \frac{\nabla c}{|\nabla c|}")
+    assert "Laplace's law" in fraction.after and "Francois et al. (2006)" in fraction.after
+    references = {symbol.tex: symbol.julia for symbol in me.symbols(drop)}
+    assert references["c"] == "StaticDrop.scalars"
+    assert references[r"\sigma"] == "StaticDrop:tension"
+    tracking = section(drop, "Tracking the volume fraction")
+    assert "Weymouth & Yue's (2010)" in tracking.text
+    assert "Popinet's (2009) height functions" in tracking.after
+    assert "Basilisk" not in tracking.after
+    assert "MAC2 moves it geometrically" in section(drop, "Convection").after
+    # Two fluids: the density follows the smoothed fraction and the viscosity is harmonic
+    two = me.Options(problem="rising_bubble", interface="vof")
+    assert (r"\rho = \rho_2 + (\rho_1 - \rho_2)\, \bar{c}, \quad \frac{1}{\mu} = "
+            r"\frac{c}{\mu_1} + \frac{1 - c}{\mu_2}") in section(two, "Mass and momentum").equations
+    assert r"\mathbf{J}" not in " ".join(section(two, "Mass and momentum").equations)
+    assert "Basilisk" in section(two, "Tracking the volume fraction").after
+    assert "Dodd & Ferrante" not in section(two, "Time stepping").after
+    # A volume fraction takes uniform square cells on MAC2 alone
+    assert me.choices("x_spacing", drop) == {"uniform": me.SPACINGS["x"]["uniform"]}
+    assert me.unsupported(replace(drop, discretization="dgsem")) == [
+        "The DGSEM tracks no volume fraction, which MAC2 alone tracks."]
+
+
+def test_the_dam_break_is_a_volume_fraction_in_a_walled_tank():
+    dam = me.normalise(me.Options(problem="dam_break"))
+    assert dam.vof and dam.fluids and not dam.phase
+    assert me.choices("interface", dam) == {"vof": me.INTERFACES["vof"]}
+    assert {dam.condition(side) for side in me.SIDES} == {"no_slip"}
+    momentum = section(dam, "Mass and momentum")
+    assert momentum.equations[1].endswith(r" - \mathbf{e}_y")
+    assert "Martin & Moyce (1952)" in momentum.after
+    references = {symbol.tex: symbol.julia for symbol in me.symbols(dam)}
+    assert references[r"\hat{\rho}_1, \hat{\rho}_2"] == "DamBreak:ρ"
+    assert references["L"] == "DamBreak:length" and references["H"] == "DamBreak:height"
+    assert me.summary(dam).startswith("Martin & Moyce's (1952) dam break")
 
 
 def test_the_step_enters_as_a_parabola_and_leaves_through_an_outflow():

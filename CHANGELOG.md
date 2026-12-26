@@ -40,6 +40,11 @@ release notes.
   Hysing et al.'s (2009) rising bubble and the Rayleigh–Taylor instability, with the
   Cahn–Hilliard equation, the capillary force, TwoFluids' density, viscosity and Dong &
   Shen's (2012) mass flux, and their scripts.
+- Volumes of fluid on the **Model equations** page: the static drop and the rising bubble
+  told apart by a volume fraction rather than a phase field, and Martin & Moyce's (1952)
+  dam break, with the sharp interface's PLIC reconstruction and geometric sweeps, the
+  balanced-force surface tension from height functions, two fluids' smoothed density and
+  harmonic viscosity, and their scripts.
 - The run page maps a run's fields: its speed, with arrows along the velocity, its pressure
   and each scalar, on the run's cells, or on equal cells at whose centres the DGSEM's
   polynomials are taken.

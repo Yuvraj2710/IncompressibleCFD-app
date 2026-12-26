@@ -89,9 +89,12 @@ def candidates() -> list[me.Options]:
                 {"problem": "heated_cavity", "ends": "conducting"},
                 *({"problem": "heated_cavity", "viscosity": model, "ends": ends}
                   for model in me.RESOLVING_MODELS for ends in me.ENDS),
-                *({"problem": "static_drop", "periodic": periodic, "two_fluids": two}
-                  for periodic in (False, True) for two in (False, True)),
-                *({"problem": problem} for problem in me.PHASE_PROBLEMS[1:])]
+                *({"problem": "static_drop", "periodic": periodic, "two_fluids": two,
+                   "interface": interface}
+                  for periodic in (False, True) for two in (False, True)
+                  for interface in me.INTERFACES),
+                *({"problem": problem} for problem in me.PHASE_PROBLEMS[1:]),
+                {"problem": "rising_bubble", "interface": "vof"}]
     found += [me.Options(discretization=name, **problem) for problem in problems
               for name in me.DISCRETIZATIONS]
     found += [me.Options(x_spacing="both", y_spacing="mapped", **problem) for problem in problems]
@@ -102,6 +105,8 @@ def candidates() -> list[me.Options]:
     found += [me.Options(problem="turbulent_step", convection="van_leer")]
     found += [me.Options(problem=problem, time_scheme=scheme) for problem in me.PHASE_PROBLEMS
               for scheme in me.TIME_SCHEMES]
+    found += [me.Options(problem=problem, interface="vof", time_scheme=scheme)
+              for problem in ("static_drop", "rising_bubble") for scheme in me.TIME_SCHEMES]
     # simulate refuses a setup beyond its discretization
     return [me.normalise(options) for options in found if not me.unsupported(options)]
 
