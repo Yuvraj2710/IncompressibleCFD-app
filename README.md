@@ -44,7 +44,9 @@ wall functions against Lee & Moser (2015), the log law and Dean's (1978) correla
 with the models that resolve the viscous sublayer against Moser, Kim & Mansour (1999) and
 Lee & Moser, and Driver & Seegmiller's (1985) backward-facing step with the k-ε model on
 three grids against their measurements: the boundary layer ahead of the step, the
-profiles, the skin friction and the reattachment. The solver is Julia,
+profiles, the skin friction and the reattachment, and the self-similar mixing layer and
+plane jet with four models against the spreading rates NASA TM 110446 recommends and its
+own similarity solutions. The solver is Julia,
 which does not run in the browser: the gallery shows results worked out beforehand (see
 Precomputed results). Where the app runs locally, the **Run a simulation** page runs the
 setup of the model equations page with the package, on a coarse grid, through juliacall,

@@ -33,6 +33,11 @@ package_version = "0.8.0"
 script = "slow/cavity_re1000.jl"
 sources_sha256 = "056700be3c346ba7e1c6fbe0e40cc04c1fe03ec79a3df87b11257be54994418e"
 
+["bradbury_plane_jet.csv"]
+package_version = "0.8.0"
+script = "slow/free_shear_flows.jl"
+sources_sha256 = "dd8fe6c7ce78d5032c614aaf5a32854cd85dd1a94de27aec85814ca6b6ec2a75"
+
 ["cavity_re1000_errors.csv"]
 package_version = "0.8.0"
 script = "slow/cavity_re1000.jl"
@@ -98,6 +103,26 @@ package_version = "0.8.0"
 script = "slow/exact_solutions.jl"
 sources_sha256 = "68ec0dad4994c5a1d17b58da8c67deddf8edb8e171ccda42f2de6872631209c5"
 
+["free_shear_flows.csv"]
+package_version = "0.8.0"
+script = "slow/free_shear_flows.jl"
+sources_sha256 = "dd8fe6c7ce78d5032c614aaf5a32854cd85dd1a94de27aec85814ca6b6ec2a75"
+
+["free_shear_flows_freestream.csv"]
+package_version = "0.8.0"
+script = "slow/free_shear_flows.jl"
+sources_sha256 = "dd8fe6c7ce78d5032c614aaf5a32854cd85dd1a94de27aec85814ca6b6ec2a75"
+
+["free_shear_flows_profiles.csv"]
+package_version = "0.8.0"
+script = "slow/free_shear_flows.jl"
+sources_sha256 = "dd8fe6c7ce78d5032c614aaf5a32854cd85dd1a94de27aec85814ca6b6ec2a75"
+
+["free_shear_flows_references.csv"]
+package_version = "0.8.0"
+script = "slow/free_shear_flows.jl"
+sources_sha256 = "dd8fe6c7ce78d5032c614aaf5a32854cd85dd1a94de27aec85814ca6b6ec2a75"
+
 ["ghia_re100_u.csv"]
 package_version = "0.8.0"
 script = "fast/cavity_re100.jl"
@@ -147,6 +172,11 @@ sources_sha256 = "20b66fd6ebde41e9e18f61661f0345a87b17ede67767c33fdf2f737c8dc3f8
 package_version = "0.8.0"
 script = "slow/turbulent_channel_low_re.jl"
 sources_sha256 = "5e4ab0ebb696685450e1f1269ae3d2899a1f65e4eaa9043cea2282c561b9d33b"
+
+["liepmann_laufer_mixing_layer.csv"]
+package_version = "0.8.0"
+script = "slow/free_shear_flows.jl"
+sources_sha256 = "dd8fe6c7ce78d5032c614aaf5a32854cd85dd1a94de27aec85814ca6b6ec2a75"
 
 ["mixed_convection.csv"]
 package_version = "0.8.0"

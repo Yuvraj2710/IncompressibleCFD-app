@@ -437,3 +437,36 @@ def test_the_step_s_boundary_layer_is_the_experiment_s_and_its_reattachment_fall
     for row in va.rows(va.read("turbulent_step_peaks.csv"), level=2):
         if row["x_H"] > 1:
             assert row["uv"] > row["measured"]
+
+
+def test_the_free_shear_flows_reproduce_the_tm_s_solutions_and_spread_the_mixing_layer_slowly():
+    rates = va.read("free_shear_flows.csv")
+    references = va.read("free_shear_flows_references.csv")
+    assert all(row["residual"] < 1e-10 for row in va.rows(rates))
+    tm = {"k-epsilon": "TM k-epsilon", "SST": "TM SST", "Spalart-Allmaras": "TM Spalart-Allmaras"}
+    for flow in ("mixing layer", "plane jet"):
+        for model in ("k-epsilon", "k-omega", "SST", "Spalart-Allmaras"):
+            found = [row["rate"] for row in va.rows(rates, flow=flow, model=model)]
+            assert len(found) == 4
+            # The grids barely matter: the last change in the fifth digit at most
+            assert abs(found[-1] - found[-2]) < 1e-4
+            if model in tm:
+                reference = va.value(references, "low", flow=flow, source=tm[model])
+                within = 0.02 if model == "SST" else 0.005
+                assert abs(va.relative(found[-1], reference)) < within
+    measured = va.value(references, "low", flow="mixing layer", source="measured") / 0.9
+    # Every model spreads the mixing layer too slowly, k-ω by over 40%; Spalart–Allmaras
+    # spreads the jet over 25% too fast
+    finest = {(row["flow"], row["model"]): row["rate"] for row in va.rows(rates, n=6401)}
+    assert all(finest["mixing layer", m] < measured
+               for m in ("k-epsilon", "k-omega", "SST", "Spalart-Allmaras"))
+    assert finest["mixing layer", "k-omega"] < 0.6 * measured
+    assert finest["plane jet", "Spalart-Allmaras"] > 1.25 * va.value(
+        references, "high", flow="plane jet", source="measured")
+    # The k-ε model and SST ignore the free streams; Wilcox's k-ω does not
+    free = va.read("free_shear_flows_freestream.csv")
+    for model, most in (("k-epsilon", 1e-4), ("SST", 1e-4), ("k-omega", 1)):
+        found = [row["rate"] for row in va.rows(free, flow="mixing layer", model=model)]
+        assert max(found) - min(found) < most
+    found = [row["rate"] for row in va.rows(free, flow="mixing layer", model="k-omega")]
+    assert found == sorted(found) and found[-1] - found[0] > 0.02
