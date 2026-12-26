@@ -331,3 +331,11 @@ def channel_deviation(y_plus: list[float], u: list[float], reference_y_plus: lis
     ys, us = [0.0, *y_plus], [0.0, *u]
     return max(abs(interpolate(ys, us, y) / found - 1)
                for y, found in zip(reference_y_plus, reference_u))
+
+
+#: The turbulence models of manufactured_turbulence's study, as its table names them, and their
+#: fields.
+TURBULENCE_MODELS = {"k-epsilon": "k-ε", "Launder-Sharma": "Launder–Sharma", "Chien": "Chien",
+                     "k-omega": "k-ω", "SST": "SST", "Spalart-Allmaras": "Spalart–Allmaras"}
+TURBULENCE_FIELDS = {"velocity": "velocity", "pressure": "pressure", "k": "k", "epsilon": "ε",
+                     "omega": "ω", "nu_tilde": "ν̃", "c": "c"}

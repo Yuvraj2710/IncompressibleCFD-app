@@ -32,6 +32,9 @@ release notes.
   profiles of v and θ and the hot plate's Nusselt number, with the measured peaks and the
   runs' largest deviations from ERCOFTAC's case 79, whose profiles, licensed CC BY-NC-SA
   4.0, the app does not store.
+- The **Verification** page's orders with each turbulence model: MAC2's errors and orders in
+  the velocity, the pressure and each of the model's fields against the package's
+  manufactured turbulence, without a scalar and with a buoyant one.
 - The run page maps a run's fields: its speed, with arrows along the velocity, its pressure
   and each scalar, on the run's cells, or on equal cells at whose centres the DGSEM's
   polynomials are taken.

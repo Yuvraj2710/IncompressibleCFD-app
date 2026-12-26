@@ -362,13 +362,15 @@ def test_the_verification_page_shows_the_orders_in_space_and_time():
     assert not at.exception
     assert at.title[0].value == "Verification"
     assert [header.value for header in at.main.header] == [
-        "In space", "In time", "Flows with exact solutions"]
-    # Velocity and pressure in space, and the time schemes on three discretizations
-    assert len(at.main.get("vega_lite_chart")) == 2 + 3
+        "In space", "In time", "Flows with exact solutions", "With a turbulence model"]
+    # Velocity and pressure in space, the time schemes on three discretizations, and each
+    # turbulence model's fields
+    assert len(at.main.get("vega_lite_chart")) == 2 + 3 + 6
     assert [tab.label for tab in at.main.tabs] == list(
-        dict.fromkeys(va.read("exact_solutions.csv").column("solution")))
+        dict.fromkeys(va.read("exact_solutions.csv").column("solution"))) + [
+        "k-ε", "Launder–Sharma", "Chien", "k-ω", "SST", "Spalart–Allmaras"]
     captions = [caption.value for caption in at.main.caption]
-    assert sum(caption.startswith("Worked out beforehand by") for caption in captions) == 3
+    assert sum(caption.startswith("Worked out beforehand by") for caption in captions) == 4
 
 
 def test_the_verification_tables_hold_the_committed_errors():
@@ -384,6 +386,13 @@ def test_the_verification_tables_hold_the_committed_errors():
     exact = [frame for frame in frames if "Orders away" in frame]
     assert len(exact) == len(set(va.read("exact_solutions.csv").column("solution")))
     assert len(exact[0]) == 7
+    turbulence = [frame for frame in frames if "Field" in frame]
+    assert len(turbulence) == 6
+    # The k-ε model's velocity, pressure, k and ε, then with c too
+    assert list(turbulence[0]["Field"]) == ["velocity", "pressure", "k", "ε"] * 2 + ["c"]
+    _, errors = va.series(va.read("mms_turbulence.csv"), "n", "error", model="k-epsilon",
+                          scalar="none", field="k")
+    assert list(turbulence[0]["Error, finest"])[2] == f"{errors[-1]:.2e}"
 
 
 def test_the_navigation_puts_verification_with_the_package():
