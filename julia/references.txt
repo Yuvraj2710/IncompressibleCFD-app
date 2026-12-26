@@ -28,6 +28,7 @@ ChienKEpsilon:initial
 ChienKEpsilon:σk
 ChienKEpsilon:σε
 ClusteredSpacing.β
+ConservativeLevelSet:width
 DGSEM.Kx
 DGSEM.Ky
 DGSEM.p

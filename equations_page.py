@@ -69,7 +69,7 @@ HELP = {
                "pick, and the turbulent channel's turbulence model, which you pick too. The "
                "static drop, the capillary wave, the rising bubble, the Rayleigh–Taylor "
                "instability and the dam break are two immiscible fluids, told apart by a phase "
-               "field or a volume fraction.",
+               "field, a volume fraction or a conservative level set.",
     "inlet": "An inlet channel ahead of the step, its floor a solid block, as Erturk (2008) has "
              "it, rather than the inflow at the step, as Gartling (1990) has it.",
     "periodic": "Rayleigh–Bénard convection in a layer periodic along x, rather than a box "
@@ -78,8 +78,10 @@ HELP = {
     "two_fluids": "A drop ten times as dense and as viscous as the fluid around it, as "
                   "TwoFluids gives them, rather than of the same density and viscosity.",
     "interface": "How the two fluids are told apart: by a phase field, whose diffuse interface "
-                 "the Cahn–Hilliard equation carries, or by a volume fraction, whose sharp "
-                 "interface MAC2 reconstructs in each cell and moves geometrically, on uniform "
+                 "the Cahn–Hilliard equation carries; by a volume fraction, whose sharp "
+                 "interface MAC2 reconstructs in each cell and moves geometrically; or by a "
+                 "conservative level set, a volume fraction smoothed across the interface, "
+                 "which a reinitialization keeps a cell or so wide. The last two take uniform "
                  "square cells.",
     "ends": "Insulated floor and ceiling, as de Vahl Davis (1983) has them, or conducting ones, "
             "at a temperature linear between the hot wall and the cold one, as nearly as "

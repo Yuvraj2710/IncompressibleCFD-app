@@ -94,7 +94,9 @@ def candidates() -> list[me.Options]:
                   for periodic in (False, True) for two in (False, True)
                   for interface in me.INTERFACES),
                 *({"problem": problem} for problem in me.PHASE_PROBLEMS[1:]),
-                {"problem": "rising_bubble", "interface": "vof"}]
+                {"problem": "rising_bubble", "interface": "vof"},
+                {"problem": "rising_bubble", "interface": "level_set"},
+                {"problem": "dam_break", "interface": "level_set"}]
     found += [me.Options(discretization=name, **problem) for problem in problems
               for name in me.DISCRETIZATIONS]
     found += [me.Options(x_spacing="both", y_spacing="mapped", **problem) for problem in problems]
@@ -105,8 +107,9 @@ def candidates() -> list[me.Options]:
     found += [me.Options(problem="turbulent_step", convection="van_leer")]
     found += [me.Options(problem=problem, time_scheme=scheme) for problem in me.PHASE_PROBLEMS
               for scheme in me.TIME_SCHEMES]
-    found += [me.Options(problem=problem, interface="vof", time_scheme=scheme)
-              for problem in ("static_drop", "rising_bubble") for scheme in me.TIME_SCHEMES]
+    found += [me.Options(problem=problem, interface=interface, time_scheme=scheme)
+              for problem in ("static_drop", "rising_bubble") for interface in ("vof", "level_set")
+              for scheme in me.TIME_SCHEMES]
     # simulate refuses a setup beyond its discretization
     return [me.normalise(options) for options in found if not me.unsupported(options)]
 

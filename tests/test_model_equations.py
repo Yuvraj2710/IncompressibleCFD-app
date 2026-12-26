@@ -155,7 +155,9 @@ PROBLEM_VARIANTS = ({"problem": "step"}, {"problem": "step", "inlet": True},
                       for periodic in (False, True) for two in (False, True)
                       for interface in me.INTERFACES),
                     *({"problem": problem} for problem in me.PHASE_PROBLEMS[1:]),
-                    {"problem": "rising_bubble", "interface": "vof"})
+                    {"problem": "rising_bubble", "interface": "vof"},
+                    {"problem": "rising_bubble", "interface": "level_set"},
+                    {"problem": "dam_break", "interface": "level_set"})
 
 
 @lru_cache(maxsize=None)
@@ -169,8 +171,9 @@ def problem_setups():
               for variant in PROBLEM_VARIANTS]
     found += [me.Options(problem=problem, time_scheme=scheme) for problem in me.PHASE_PROBLEMS
               for scheme in me.TIME_SCHEMES]
-    found += [me.Options(problem=problem, interface="vof", time_scheme=scheme)
-              for problem in ("static_drop", "rising_bubble") for scheme in me.TIME_SCHEMES]
+    found += [me.Options(problem=problem, interface=interface, time_scheme=scheme)
+              for problem in ("static_drop", "rising_bubble") for interface in ("vof", "level_set")
+              for scheme in me.TIME_SCHEMES]
     return tuple(me.normalise(options) for options in found)
 
 
@@ -998,8 +1001,9 @@ def test_stretched_cells_only_add_the_grid():
         if (options.x_spacing, options.y_spacing, options.discretization) != (
                 "uniform", "uniform", "mac2"):
             continue
-        if options.blocks or options.vof:
-            continue                        # a block or a volume fraction takes uniform cells only
+        if options.blocks or options.tracked:
+            continue                        # a block, a volume fraction or a level set takes
+                                            # uniform cells only
         uniform = me.sections(options)
         for x, y in (("west", "uniform"), ("uniform", "mapped"), ("both", "north")):
             stretched = me.sections(replace(options, x_spacing=x, y_spacing=y))
@@ -1656,6 +1660,8 @@ def test_no_problem_is_within_mac4_and_blocks_and_turbulence_are_within_mac2_alo
                          * me.normalise(me.Options(**variant)).phase
                          + ["The DGSEM tracks no volume fraction, which MAC2 alone tracks."]
                          * me.normalise(me.Options(**variant)).vof
+                         + ["The DGSEM carries no level set, which MAC2 alone carries."]
+                         * me.normalise(me.Options(**variant)).level_set
                          # A model that resolves the channel's sublayer clusters its cells
                          + ["The DGSEM has uniform elements only."]
                          * (variant.get("viscosity") in me.RESOLVING_MODELS))
@@ -1769,7 +1775,7 @@ def test_a_volume_fraction_carries_a_sharp_interface_and_its_surface_tension():
 def test_the_dam_break_is_a_volume_fraction_in_a_walled_tank():
     dam = me.normalise(me.Options(problem="dam_break"))
     assert dam.vof and dam.fluids and not dam.phase
-    assert me.choices("interface", dam) == {"vof": me.INTERFACES["vof"]}
+    assert me.choices("interface", dam) == {key: me.INTERFACES[key] for key in ("vof", "level_set")}
     assert {dam.condition(side) for side in me.SIDES} == {"no_slip"}
     momentum = section(dam, "Mass and momentum")
     assert momentum.equations[1].endswith(r" - \mathbf{e}_y")
@@ -1778,6 +1784,47 @@ def test_the_dam_break_is_a_volume_fraction_in_a_walled_tank():
     assert references[r"\hat{\rho}_1, \hat{\rho}_2"] == "DamBreak:ρ"
     assert references["L"] == "DamBreak:length" and references["H"] == "DamBreak:height"
     assert me.summary(dam).startswith("Martin & Moyce's (1952) dam break")
+
+
+def test_a_conservative_level_set_carries_a_profile_that_a_reinitialization_keeps():
+    drop = me.Options(problem="static_drop", interface="level_set")
+    assert drop.level_set and drop.tracked and not drop.vof and not drop.phase
+    assert [found.title for found in me.sections(drop)] == [
+        "Mass and momentum", "Conservative level set", "Initial condition",
+        "Boundary conditions", "Level set boundary conditions", "Discretization", "Convection",
+        "Time stepping", "Tracking the level set"]
+    momentum = section(drop, "Mass and momentum")
+    assert momentum.equations[1].endswith(r"\nu \nabla^2 \mathbf{u} + \sigma \kappa \nabla \psi")
+    assert momentum.text.endswith("capillary force $\\sigma \\kappa \\nabla \\psi$, equation (3).")
+    level = section(drop, "Conservative level set")
+    assert level.equations[0] == r"\frac{\partial \psi}{\partial t} + \nabla \cdot (\mathbf{u}\, \psi) = 0"
+    assert "Olsson & Kreiss (2005)" in level.text and "Laplace's law" in level.after
+    references = {symbol.tex: symbol.julia for symbol in me.symbols(drop)}
+    assert references[r"\psi"] == "StaticDrop.scalars"
+    assert references["w"] == "ConservativeLevelSet:width"
+    assert references[r"\sigma"] == "StaticDrop:tension"
+    assert section(drop, "Initial condition").equations[1].startswith(r"\psi(x, y, 0) = ")
+    assert section(drop, "Level set boundary conditions").equations[0].startswith(
+        r"\frac{\partial \psi}{\partial n} = 0")
+    tracking = section(drop, "Tracking the level set")
+    assert "Shu & Osher's" in tracking.text and "Desjardins" in tracking.after
+    assert "settled" not in tracking.after
+    assert "MAC2 carries it with van Leer fluxes of its own" in section(drop, "Convection").after
+    assert "With a level set the step" in section(drop, "Time stepping").after
+    assert "a conservative level set" in me.summary(drop)
+    # Two fluids: the density linear and the viscosity harmonic in the clamped level set
+    two = me.Options(problem="rising_bubble", interface="level_set")
+    assert (r"\hat{\psi} = \max(0, \min(1, \psi))"
+            in section(two, "Mass and momentum").equations[-1])
+    assert "settled" in section(two, "Tracking the level set").after
+    dam = me.normalise(me.Options(problem="dam_break", interface="level_set"))
+    assert dam.level_set and "conservative level set" in me.summary(dam)
+    # A level set takes uniform square cells on MAC2 alone
+    assert me.choices("x_spacing", drop) == {"uniform": me.SPACINGS["x"]["uniform"]}
+    assert me.unsupported(replace(drop, discretization="mac4")) == [
+        "MAC4 carries no level set, which MAC2 alone carries."]
+    assert me.choices("interface", me.Options(problem="capillary_wave")) == {
+        "phase_field": me.INTERFACES["phase_field"]}
 
 
 def test_the_step_enters_as_a_parabola_and_leaves_through_an_outflow():
