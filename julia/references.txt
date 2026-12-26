@@ -9,6 +9,10 @@ Blend.γ
 Buoyancy:expansion
 Buoyancy:gravity
 Buoyancy:reference
+CapillaryWave.scalars
+CapillaryWave:H
+CapillaryWave:amplitude
+CapillaryWave:λ
 Carreau:index
 Carreau:infinite_shear
 Carreau:time
@@ -81,6 +85,9 @@ MAC2:x
 MAC2:y
 Neumann.derivative
 NoSlip.wall_velocity
+PhaseField:mobility
+PhaseField:tension
+PhaseField:width
 PowerLaw:bounds
 PowerLaw:consistency
 PowerLaw:index
@@ -91,6 +98,12 @@ RayleighBenard:L
 RayleighBenard:Pr
 RayleighBenard:Ra
 RayleighBenard:perturbation
+RayleighTaylor.scalars
+RayleighTaylor:amplitude
+RayleighTaylor:atwood
+RayleighTaylor:reynolds
+RisingBubble.scalars
+RisingBubble:gravity
 Scalar:diffusivity
 Scalar:initial
 Scalar:source
@@ -104,6 +117,9 @@ SpalartAllmaras:cw2
 SpalartAllmaras:initial
 SpalartAllmaras:κ
 SpalartAllmaras:σ
+StaticDrop.scalars
+StaticDrop:L
+StaticDrop:R
 TurbulentBackwardStep:Re
 TurbulentBackwardStep:Tu
 TurbulentBackwardStep:downstream
@@ -111,6 +127,8 @@ TurbulentBackwardStep:ratio
 TurbulentBackwardStep:upstream
 TurbulentChannel:L
 TurbulentChannel:Re_τ
+TwoFluids:densities
+TwoFluids:viscosities
 WithDensity.model
 WithScalars.scalars
 WithViscosity.model

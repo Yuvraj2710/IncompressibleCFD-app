@@ -29,9 +29,9 @@ def candidates() -> list[me.Options]:
     without a scalar of each kind, a second scalar, and each model, spacing and
     discretization that takes it; each turbulence model in flows of each kind of side and with each
     time scheme; and each of the package's problems on each discretization that takes it,
-    and on stretched cells, the turbulent ones with each time scheme they take, the channel
-    with each turbulence model and the step with the VanLeer limiter, as the package's
-    example convects it."""
+    and on stretched cells, the turbulent ones and those of a phase field with each time scheme
+    they take, the channel with each turbulence model and the step with the VanLeer limiter, as
+    the package's example convects it."""
     flows = list(me.all_options(problem="cavity", scalar=False, viscosity="constant",
                                 density="constant", x_spacing="uniform", y_spacing="uniform"))
     neumann = {f"scalar_{side}": "neumann" for side in me.SIDES}
@@ -88,7 +88,10 @@ def candidates() -> list[me.Options]:
                   for model in me.RESOLVING_MODELS),
                 {"problem": "heated_cavity", "ends": "conducting"},
                 *({"problem": "heated_cavity", "viscosity": model, "ends": ends}
-                  for model in me.RESOLVING_MODELS for ends in me.ENDS)]
+                  for model in me.RESOLVING_MODELS for ends in me.ENDS),
+                *({"problem": "static_drop", "periodic": periodic, "two_fluids": two}
+                  for periodic in (False, True) for two in (False, True)),
+                *({"problem": problem} for problem in me.PHASE_PROBLEMS[1:])]
     found += [me.Options(discretization=name, **problem) for problem in problems
               for name in me.DISCRETIZATIONS]
     found += [me.Options(x_spacing="both", y_spacing="mapped", **problem) for problem in problems]
@@ -97,6 +100,8 @@ def candidates() -> list[me.Options]:
     found += [me.Options(problem="turbulent_channel", viscosity=model, time_scheme=scheme)
               for model in me.RESOLVING_MODELS for scheme in me.TIME_SCHEMES]
     found += [me.Options(problem="turbulent_step", convection="van_leer")]
+    found += [me.Options(problem=problem, time_scheme=scheme) for problem in me.PHASE_PROBLEMS
+              for scheme in me.TIME_SCHEMES]
     # simulate refuses a setup beyond its discretization
     return [me.normalise(options) for options in found if not me.unsupported(options)]
 

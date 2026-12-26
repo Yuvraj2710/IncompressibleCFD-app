@@ -35,6 +35,11 @@ release notes.
 - The **Verification** page's orders with each turbulence model: MAC2's errors and orders in
   the velocity, the pressure and each of the model's fields against the package's
   manufactured turbulence, without a scalar and with a buoyant one.
+- Phase fields on the **Model equations** page: the static drop, walled or periodic, of the
+  fluid around it or of two fluids of their own density and viscosity, the capillary wave,
+  Hysing et al.'s (2009) rising bubble and the Rayleigh–Taylor instability, with the
+  Cahn–Hilliard equation, the capillary force, TwoFluids' density, viscosity and Dong &
+  Shen's (2012) mass flux, and their scripts.
 - The run page maps a run's fields: its speed, with arrows along the velocity, its pressure
   and each scalar, on the run's cells, or on equal cells at whose centres the DGSEM's
   polynomials are taken.
