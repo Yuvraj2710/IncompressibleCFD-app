@@ -15,9 +15,9 @@ or be turbulent, closed by the k-ε model with wall functions or a model that re
 viscous sublayer: a low-Reynolds-number k-ε model, a k-ω model or Spalart–Allmaras; or one
 of the package's own problems, the backward-facing step, the differentially heated cavity,
 laminar or turbulent, Rayleigh–Bénard convection, the turbulent channel and
-backward-facing step, and the two immiscible fluids of a phase field: the static drop, of
-one fluid or two, the capillary wave, the rising bubble and the Rayleigh–Taylor
-instability, on uniform or stretched cells, discretized by MAC2, with central,
+backward-facing step, and two immiscible fluids, told apart by a phase field or a volume
+fraction: the static drop, of one fluid or two, the capillary wave, the rising bubble, the
+Rayleigh–Taylor instability and the dam break, on uniform or stretched cells, discretized by MAC2, with central,
 blended or TVD-limited convection, by MAC4 or by the DGSEM, and stepped in time by Euler,
 AB2, RK3 or RK3CN, with each symbol's Julia keyword, field or method, and downloads them
 as LaTeX, as a PDF that the browser makes, or as the Julia script that runs the setup, and

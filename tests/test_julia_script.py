@@ -609,3 +609,15 @@ def test_a_phase_field_s_script_builds_its_problem_with_an_interface_two_cells_w
     assert "# Euler and AB2" not in js.script(me.Options(problem="rayleigh_taylor",
                                                           time_scheme="ab2",
                                                           convection="van_leer"))
+
+
+def test_a_volume_fraction_s_script_builds_its_problem_on_square_cells():
+    drop = js.script(me.Options(problem="static_drop", interface="vof"))
+    assert ("pb = StaticDrop(R = 0.25, L = 1.0, viscosity = 0.1, tension = 1.0,\n"
+            "                vof = true)") in drop
+    assert "pb = RisingBubble(case = 1, vof = true, gravity = 0.98)" in js.script(
+        me.Options(problem="rising_bubble", interface="vof"))
+    dam = js.script(me.Options(problem="dam_break"), cells=32)
+    assert "pb = DamBreak(length = 5.0, height = 2.5, a = 0.05715, g = 9.81," in dam
+    assert "disc = MAC2(32, 16)\n" in dam
+    assert "s = simulate(pb, disc, RK3CN(); tend = 2.5)" in dam
