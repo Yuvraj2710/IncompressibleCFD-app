@@ -1,7 +1,8 @@
 # Checks the committed results are current, as CI does: julia --project=julia julia/results/check.jl
-# [data folder]. Each was written by its script and common.jl as they stand, and by the package's
-# version; every script has results and every result its script; and the fast scripts, run again,
-# write the committed results to within rounding. Exits 1 on a failure.
+# [data folder]. Each was written by its script and common.jl as they stand, a fast one by the
+# package's version and a slow one by it or an earlier one, which a slow result, hours long, may
+# keep while its script does not change; every script has results and every result its script; and
+# the fast scripts, run again, write the committed results to within rounding. Exits 1 on a failure.
 include(joinpath(@__DIR__, "common.jl"))
 
 data = isempty(ARGS) ? DATA : abspath(ARGS[1])
@@ -17,8 +18,12 @@ for (file, entry) in sort(collect(manifest); by = first)
     elseif entry["sources_sha256"] != sources_sha256(script)
         fail("$file: $script, or common.jl, has changed since it was written")
     end
-    entry["package_version"] == package_version() ||
-        fail("$file: written by the package's version $(entry["package_version"]), not $(package_version())")
+    written, installed = VersionNumber(entry["package_version"]), VersionNumber(package_version())
+    if startswith(script, "fast/")
+        written == installed || fail("$file: written by the package's version $written, not $installed")
+    else
+        written <= installed || fail("$file: written by the package's version $written, later than $installed")
+    end
     isfile(joinpath(data, file)) || fail("$file: missing")
 end
 # The API's dump (julia/dump_api.jl) lives in data/ too, and is checked on its own
