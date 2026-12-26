@@ -83,6 +83,9 @@ release notes.
 
 ### Changed
 
+- CI runs the tests in parallel, a worker for each of the runner's cores, and measures
+  their coverage through Python's sys.monitoring, which takes the Tests job from over an
+  hour and a half to minutes.
 - The API reference lists the names the package's k-ε models add, `KEpsilon`,
   `ChienKEpsilon`, `LaunderSharmaKEpsilon`, `TurbulenceModel`, `TurbulentChannel`,
   `TurbulentBackwardStep`, `manufactured_turbulence` and `wall_shear_stress`, those of its

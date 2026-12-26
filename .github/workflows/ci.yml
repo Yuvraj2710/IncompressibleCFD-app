@@ -31,11 +31,15 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
       - name: Install
-        run: python -m pip install -r requirements.txt pytest pytest-cov pyflakes
+        run: python -m pip install -r requirements.txt pytest pytest-cov pytest-xdist pyflakes
       - name: Lint
         run: python -m pyflakes *.py tests
+      # In parallel, a worker for each of the runner's cores, with coverage measured through
+      # Python 3.12's sys.monitoring, which slows the tests far less than tracing each line
       - name: Run the tests
-        run: python -m pytest -rs tests --cov --cov-report=xml
+        env:
+          COVERAGE_CORE: sysmon
+        run: python -m pytest -n auto -rs tests --cov --cov-report=xml
       - name: Report the coverage to Codecov
         # Without the repository's CODECOV_TOKEN secret the upload fails, and the
         # tests still pass: the coverage is a report, not a gate on the site.
