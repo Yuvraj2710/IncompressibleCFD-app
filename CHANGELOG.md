@@ -22,6 +22,11 @@ release notes.
   Seegmiller's (1985) step with the k-ε model on three grids against their measurements, as
   NASA's Turbulence Modeling Resource gives them: the boundary layer ahead of the step, the
   profiles of u and −u'v', the skin friction and the reattachment.
+- The free shear flows on the **Turbulent flows** page: the self-similar plane mixing layer
+  and plane jet with the k-ε model, k-ω, SST and Spalart–Allmaras, their spreading rates on
+  four grids and with the free streams' eddy viscosity, and their profiles, against the
+  rates NASA TM 110446 recommends (Liepmann & Laufer 1947, Bradbury 1965) and its own
+  similarity solutions.
 - The run page maps a run's fields: its speed, with arrows along the velocity, its pressure
   and each scalar, on the run's cells, or on equal cells at whose centres the DGSEM's
   polynomials are taken.

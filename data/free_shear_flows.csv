@@ -1,0 +1,36 @@
+# The self-similar mixing layer and plane jet: each model's spreading rate on n nodes, the pseudo-time
+# steps and the residual; across the mixing layer the distance between (U/U1)^2 = 0.9 and 0.1, across
+# the jet the height where U/U_c = 1/2
+flow,model,n,rate,steps,residual
+mixing layer,k-epsilon,801,0.09831178752,1400,1.964958844e-12
+mixing layer,k-epsilon,1601,0.0983112826,1400,2.16751947e-12
+mixing layer,k-epsilon,3201,0.09831084876,1400,2.444049442e-12
+mixing layer,k-epsilon,6401,0.09831071577,1400,2.69829551e-12
+mixing layer,k-omega,801,0.0668273038,2200,9.804338664e-11
+mixing layer,k-omega,1601,0.06667630393,2400,1.498167331e-11
+mixing layer,k-omega,3201,0.0665904411,2400,1.160041234e-11
+mixing layer,k-omega,6401,0.06654105142,2600,5.764436498e-11
+mixing layer,SST,801,0.0993061984,1200,6.713159317e-11
+mixing layer,SST,1601,0.09923947175,1400,4.841488987e-12
+mixing layer,SST,3201,0.09919510179,1400,1.205154199e-12
+mixing layer,SST,6401,0.09917919764,1400,7.525029488e-12
+mixing layer,Spalart-Allmaras,801,0.1085849495,2400,6.702475904e-11
+mixing layer,Spalart-Allmaras,1601,0.1085839754,3400,1.680009341e-11
+mixing layer,Spalart-Allmaras,3201,0.1085846123,4400,2.648604078e-11
+mixing layer,Spalart-Allmaras,6401,0.1085847957,5800,5.517549545e-11
+plane jet,k-epsilon,801,0.1079984627,1600,4.642114091e-12
+plane jet,k-epsilon,1601,0.1080006211,1600,4.181968603e-12
+plane jet,k-epsilon,3201,0.1080011669,1600,3.725792528e-12
+plane jet,k-epsilon,6401,0.1080013039,1600,2.986617941e-12
+plane jet,k-omega,801,0.09805251676,2400,4.684519849e-11
+plane jet,k-omega,1601,0.09807163204,2400,7.798478944e-11
+plane jet,k-omega,3201,0.09808059641,2600,3.059809153e-11
+plane jet,k-omega,6401,0.09808486343,3600,3.468488552e-11
+plane jet,SST,801,0.1103784008,1600,3.060444342e-11
+plane jet,SST,1601,0.1103699423,19200,8.49401971e-11
+plane jet,SST,3201,0.1103630092,1400,2.149805134e-11
+plane jet,SST,6401,0.1103612648,1600,1.711551967e-11
+plane jet,Spalart-Allmaras,801,0.1435695629,2600,3.849095802e-11
+plane jet,Spalart-Allmaras,1601,0.1435718435,3400,7.210121316e-12
+plane jet,Spalart-Allmaras,3201,0.1435727068,4400,9.284530158e-11
+plane jet,Spalart-Allmaras,6401,0.1435729556,6800,6.137636366e-11

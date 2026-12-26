@@ -20,6 +20,13 @@ REPOSITORY = "https://github.com/Yuvraj2710/IncompressibleCFD"
 EXAMPLE = f"{REPOSITORY}/tree/master/examples/turbulent_channel"
 STEP_EXAMPLE = f"{REPOSITORY}/tree/master/examples/turbulent_backward_step"
 TMR = "https://turbmodels.larc.nasa.gov/backstep_val.html"
+SHEAR_EXAMPLE = f"{REPOSITORY}/tree/master/examples/free_shear_flows"
+#: The models of the free shear flows, as their tables name them, and as the page does.
+SHEAR_MODELS = {"k-epsilon": "k-ε", "k-omega": "k-ω", "SST": "SST",
+                "Spalart-Allmaras": "Spalart–Allmaras"}
+#: The free shear flows, with their measured profiles and the TM's shift of their origin.
+SHEAR_FLOWS = {"mixing layer": ("liepmann_laufer_mixing_layer.csv", "u_U1", 0.007, "U/U₁"),
+               "plane jet": ("bradbury_plane_jet.csv", "u_Uc", 0.0, "U/U_c")}
 #: The grids of the models that resolve the sublayer, cells across the channel.
 GRIDS = (64, 128, 256)
 
@@ -370,6 +377,114 @@ def turbulent_step() -> None:
     provenance("turbulent_step.csv")
 
 
+def shear_rate(references: va.Table, flow: str, source: str) -> str:
+    """A reference's spreading rate, or its range."""
+    low = va.value(references, "low", flow=flow, source=source)
+    high = va.value(references, "high", flow=flow, source=source)
+    centre = (low + high) / 2
+    if low == high:
+        return f"{low:.6g}"
+    # The mixing layer's measured rate, ±10%
+    if math.isclose(high - low, 0.2 * centre):
+        return f"{centre:.3g} ± 10%"
+    return f"{low:.3g} to {high:.3g}"
+
+
+def free_shear_flows() -> None:
+    """The self-similar mixing layer and plane jet with four models."""
+    rates = va.read("free_shear_flows.csv")
+    references = va.read("free_shear_flows_references.csv")
+    st.header("Free shear flows")
+    st.markdown(
+        "The plane mixing layer between a stream at $U_1$ and fluid at rest, and the plane jet "
+        "into fluid at rest, far downstream, where they are self-similar: as NASA TM 110446 "
+        "(Bardina, Huang & Coakley 1997) poses them, the thin-shear-layer equations in "
+        "$\\eta = y/x$, which the package's [example]({SHEAR_EXAMPLE}) solves with the "
+        "package's models, their constants and eddy viscosities, rather than MAC2. The "
+        "spreading rates are the TM's: across the mixing layer the distance between the "
+        "heights where $(U/U_1)^2$ = 0.9 and 0.1, across the jet the height where "
+        "$U/U_c = 1/2$. The TM recommends the measured rates of Liepmann & Laufer (1947) and "
+        "Bradbury (1965), and gives those of its own similarity solutions; its k-ω is Wilcox's "
+        "of 1988, over its range of the free streams' eddy viscosity."
+        .replace("{SHEAR_EXAMPLE}", SHEAR_EXAMPLE))
+    nodes = sorted({row["n"] for row in va.rows(rates)})
+    tm = {"k-epsilon": "TM k-epsilon", "k-omega": "TM k-omega (1988)", "SST": "TM SST",
+          "Spalart-Allmaras": "TM Spalart-Allmaras"}
+    rows = []
+    for flow in SHEAR_FLOWS:
+        for model, name in SHEAR_MODELS.items():
+            found = {row["n"]: row["rate"] for row in va.rows(rates, flow=flow, model=model)}
+            rows.append({"Flow": flow, "Model": name}
+                        | {f"n = {n}": f"{found[n]:.6f}" for n in nodes}
+                        | {"TM 110446": shear_rate(references, flow, tm[model]),
+                           "Measured": shear_rate(references, flow, "measured")})
+    st.markdown(f"The spreading rates on {', '.join(map(str, nodes))} nodes:")
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+    finest = {(row["flow"], row["model"]): row["rate"] for row in va.rows(rates, n=nodes[-1])}
+    mixing = {m: -va.relative(finest["mixing layer", m],
+                              va.value(references, "low", flow="mixing layer", source="measured")
+                              / 0.9) for m in SHEAR_MODELS}
+    low = va.value(references, "low", flow="plane jet", source="measured")
+    high = va.value(references, "high", flow="plane jet", source="measured")
+    jet = {m: finest["plane jet", m] for m in SHEAR_MODELS}
+
+    def against(rate: float) -> str:
+        return ("inside the measured range" if low <= rate <= high else
+                f"{100 * (rate / high - 1):.1f}% above it" if rate > high else
+                f"{100 * (1 - rate / low):.1f}% below it")
+    st.markdown(
+        "Every model spreads the mixing layer too slowly: "
+        + ", ".join(f"{SHEAR_MODELS[m]} by {100 * mixing[m]:.1f}%"
+                    for m in sorted(mixing, key=mixing.get))
+        + ", against the measurement's 10%. Across the jet "
+        + ", ".join(f"{SHEAR_MODELS[m]}'s rate lies {against(jet[m])}" for m in SHEAR_MODELS)
+        + ". The k-ε model and Spalart–Allmaras reproduce the TM's own solutions; SST lies "
+        "slightly below its, and the k-ω models' rates still change in the fifth digit on "
+        "finer grids.")
+    model = st.selectbox("Model", list(SHEAR_MODELS), format_func=SHEAR_MODELS.get,
+                         key="shear_model")
+    profiles = va.read("free_shear_flows_profiles.csv")
+    for tab, flow in zip(st.tabs([flow.capitalize() for flow in SHEAR_FLOWS]), SHEAR_FLOWS):
+        with tab:
+            file, column, shift, velocity = SHEAR_FLOWS[flow]
+            measured = va.read(file)
+            found = va.rows(profiles, flow=flow, model=model)
+            eta = [row["eta"] for row in found]
+            left, right = st.columns(2)
+            with left:
+                profile(velocity, "η = y/x", (eta, [row["U"] for row in found]),
+                        ([y + shift for y in measured.column("y_x")], measured.column(column)),
+                        SHEAR_MODELS[model], va.source(measured), f"the {flow}", upright=True)
+            with right:
+                profile("ν_t/(U x)", "η = y/x", (eta, [row["Nt"] for row in found]), None,
+                        SHEAR_MODELS[model], None, f"the {flow}", upright=True)
+    st.caption("The mixing layer's profiles are centred where $U/U_1 = 1/2$, and Liepmann & "
+               "Laufer's points displaced by the TM's 0.007.")
+    free = va.read("free_shear_flows_freestream.csv")
+    levels = sorted({row["N_inf"] for row in va.rows(free)})
+    st.markdown(
+        "The spreading rates on 3201 nodes with the free streams' eddy viscosity $N_\\infty = "
+        "\\nu_t/(U x)$ from $10^{-10}$ to $10^{-3}$, $k$ staying at $10^{-6}$, so that "
+        "$\\omega_\\infty = k_\\infty/N_\\infty$ falls as $N_\\infty$ rises:")
+    st.dataframe(pd.DataFrame([
+        {"Flow": flow, "Model": name}
+        | {f"N∞ = {level:.0e}": ("–" if math.isnan(rate) else f"{rate:.4f}")
+           for level, rate in zip(levels, [va.value(free, "rate", flow=flow, model=model,
+                                                    N_inf=level) for level in levels])}
+        for flow in SHEAR_FLOWS for model, name in SHEAR_MODELS.items()]), hide_index=True)
+    spread = {m: max(row["rate"] for row in va.rows(free, flow="mixing layer", model=m))
+              - min(row["rate"] for row in va.rows(free, flow="mixing layer", model=m))
+              for m in SHEAR_MODELS}
+    st.markdown(
+        "The k-ε model and SST do not depend on the free streams, their mixing layers' rates "
+        f"changing by {max(spread['k-epsilon'], spread['SST']):.1e} at most, as the TM found. "
+        "Spalart–Allmaras does only past $N_\\infty = 10^{-5}$. Wilcox's k-ω does throughout: "
+        "its rates rise as $\\omega_\\infty$ falls, by "
+        f"{spread['k-omega']:.4f} across the mixing layer, and at the TM's "
+        "$N_\\infty = 10^{-8}$ lie near their low ends.")
+    provenance("free_shear_flows.csv")
+
+
 st.title("Turbulent flows")
 st.markdown(
     "The Reynolds-averaged flows of the package's turbulence models, against direct numerical "
@@ -386,3 +501,4 @@ st.markdown(
 wall_functions()
 resolved()
 turbulent_step()
+free_shear_flows()

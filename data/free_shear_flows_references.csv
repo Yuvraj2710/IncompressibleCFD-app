@@ -1,0 +1,14 @@
+# Bardina, Huang & Coakley (1997), NASA TM 110446: the measured spreading rates it recommends, the
+# mixing layer's 0.115 +- 10%, and those of its similarity solutions; its k-omega is Wilcox's of 1988,
+# over its range of the free streams' eddy viscosity
+flow,source,low,high
+mixing layer,measured,0.1035,0.1265
+mixing layer,TM k-epsilon,0.098594,0.098594
+mixing layer,TM k-omega (1988),0.068,0.143
+mixing layer,TM SST,0.100237,0.100237
+mixing layer,TM Spalart-Allmaras,0.108637,0.108637
+plane jet,measured,0.1,0.11
+plane jet,TM k-epsilon,0.108,0.108
+plane jet,TM k-omega (1988),0.092,0.132
+plane jet,TM SST,0.112,0.112
+plane jet,TM Spalart-Allmaras,0.143,0.143

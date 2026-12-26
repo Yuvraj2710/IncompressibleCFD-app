@@ -244,22 +244,23 @@ def test_the_turbulent_page_shows_the_channel_from_the_data():
     assert not at.exception
     assert at.title[0].value == "Turbulent flows"
     assert [header.value for header in at.main.header] == [
-        "Turbulent channel", "Turbulent backward-facing step"]
+        "Turbulent channel", "Turbulent backward-facing step", "Free shear flows"]
     assert [tab.label for tab in at.main.tabs] == [
         f"Re_τ ≈ {re_tau}" for re_tau in (1000, 2000, 5200, 180, 395, 550, 590)] + [
-        f"x/H = {x}" for x in (-4, 1, 4, 6, 10)]
+        f"x/H = {x}" for x in (-4, 1, 4, 6, 10)] + ["Mixing layer", "Plane jet"]
     # U⁺ at each Re_τ of the wall functions, U⁺ and k⁺ at each of the sublayer's, and the
-    # step's u and −u'v' at each station with its skin friction
-    assert len(at.main.get("vega_lite_chart")) == 3 + 2 * 4 + 2 * 5 + 1
+    # step's u and −u'v' at each station with its skin friction, and the velocity and the eddy
+    # viscosity across each free shear flow
+    assert len(at.main.get("vega_lite_chart")) == 3 + 2 * 4 + 2 * 5 + 1 + 2 * 2
     captions = [caption.value for caption in at.main.caption]
-    assert sum(caption.startswith("Worked out beforehand by") for caption in captions) == 3
+    assert sum(caption.startswith("Worked out beforehand by") for caption in captions) == 4
 
 
 def test_spalart_allmaras_carries_no_k_to_chart():
     at = turbulent_page()
     at.selectbox(key="channel_model").select("Spalart-Allmaras").run()
     assert not at.exception
-    assert len(at.main.get("vega_lite_chart")) == 3 + 4 + 2 * 5 + 1
+    assert len(at.main.get("vega_lite_chart")) == 3 + 4 + 2 * 5 + 1 + 2 * 2
     assert len(at.main.info) == 4
 
 
@@ -300,6 +301,24 @@ def test_the_step_shows_each_grid_against_the_measurements():
     peaks, = [frame.value for frame in at.main.dataframe if "k-ε (at y/H)" in frame.value]
     found = va.rows(va.read("turbulent_step_peaks.csv"), level=0)
     assert list(peaks["k-ε (at y/H)"]) == [f"{row['uv']:.5f} ({row['y_H']:.2f})" for row in found]
+
+
+def test_the_free_shear_flows_show_each_model_s_spreading_rates_and_profiles():
+    at = turbulent_page()
+    frames = [frame.value for frame in at.main.dataframe]
+    rates, = [frame for frame in frames if "TM 110446" in frame]
+    found = va.read("free_shear_flows.csv")
+    assert list(rates["Model"]) == ["k-ε", "k-ω", "SST", "Spalart–Allmaras"] * 2
+    jet = rates[(rates["Flow"] == "plane jet") & (rates["Model"] == "k-ε")].iloc[0]
+    rate = va.value(found, "rate", flow="plane jet", model="k-epsilon", n=6401)
+    assert jet["n = 6401"] == f"{rate:.6f}"
+    assert jet["TM 110446"] == "0.108" and jet["Measured"] == "0.1 to 0.11"
+    assert list(rates["Measured"])[0] == "0.115 ± 10%"
+    free, = [frame for frame in frames if "N∞ = 1e-08" in frame]
+    assert len(free) == 8 and len(free.columns) == 2 + 6
+    # Another model changes the profiles
+    at.selectbox(key="shear_model").select("Spalart-Allmaras").run()
+    assert not at.exception
 
 
 def test_the_navigation_puts_turbulent_flows_after_non_newtonian_fluids():
