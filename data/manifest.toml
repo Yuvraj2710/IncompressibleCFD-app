@@ -68,6 +68,16 @@ package_version = "0.8.0"
 script = "fast/cavity_re100.jl"
 sources_sha256 = "c4fed2d948adf29c8a47b61d0ed16bf93228ffb2eaf1288d24d57ede41aca0d6"
 
+["driver_seegmiller_cf.csv"]
+package_version = "0.8.0"
+script = "slow/turbulent_step.jl"
+sources_sha256 = "8caa25d8eb2efbdfdd2903f035c8a2e0ccf7195c95d7dcb25b40e61eb0215e11"
+
+["driver_seegmiller_profiles.csv"]
+package_version = "0.8.0"
+script = "slow/turbulent_step.jl"
+sources_sha256 = "8caa25d8eb2efbdfdd2903f035c8a2e0ccf7195c95d7dcb25b40e61eb0215e11"
+
 ["erturk_re800_x15.csv"]
 package_version = "0.8.0"
 script = "slow/step_re800.jl"
@@ -317,3 +327,28 @@ sources_sha256 = "20b66fd6ebde41e9e18f61661f0345a87b17ede67767c33fdf2f737c8dc3f8
 package_version = "0.8.0"
 script = "slow/turbulent_channel.jl"
 sources_sha256 = "20b66fd6ebde41e9e18f61661f0345a87b17ede67767c33fdf2f737c8dc3f8a3"
+
+["turbulent_step.csv"]
+package_version = "0.8.0"
+script = "slow/turbulent_step.jl"
+sources_sha256 = "8caa25d8eb2efbdfdd2903f035c8a2e0ccf7195c95d7dcb25b40e61eb0215e11"
+
+["turbulent_step_cf.csv"]
+package_version = "0.8.0"
+script = "slow/turbulent_step.jl"
+sources_sha256 = "8caa25d8eb2efbdfdd2903f035c8a2e0ccf7195c95d7dcb25b40e61eb0215e11"
+
+["turbulent_step_peaks.csv"]
+package_version = "0.8.0"
+script = "slow/turbulent_step.jl"
+sources_sha256 = "8caa25d8eb2efbdfdd2903f035c8a2e0ccf7195c95d7dcb25b40e61eb0215e11"
+
+["turbulent_step_profiles.csv"]
+package_version = "0.8.0"
+script = "slow/turbulent_step.jl"
+sources_sha256 = "8caa25d8eb2efbdfdd2903f035c8a2e0ccf7195c95d7dcb25b40e61eb0215e11"
+
+["turbulent_step_references.csv"]
+package_version = "0.8.0"
+script = "slow/turbulent_step.jl"
+sources_sha256 = "8caa25d8eb2efbdfdd2903f035c8a2e0ccf7195c95d7dcb25b40e61eb0215e11"
