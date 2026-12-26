@@ -1,0 +1,7 @@
+# The DNS's bulk velocities U_b+: Lee & Moser's (2015) 1/u_tau, U_b being 1, and Moser, Kim &
+# Mansour's (1999) by the trapezoid rule over all the points of their mean profiles
+Re_tau,Ub_dns
+178.12,15.67873
+392.24,17.54475
+543.496,18.39939944
+587.19,18.65393

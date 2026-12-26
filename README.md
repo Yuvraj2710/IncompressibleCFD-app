@@ -37,7 +37,11 @@ Ouertatani et al. (2008), the cavity with a hot lid against Iwatsu et al. (1993)
 later studies, and the oscillating flow of the 8:1 tall cavity against Christon, Gresho &
 Sutton (2002). The **Non-Newtonian fluids** page sets the cavity filled with a Bingham
 plastic against Syrakos, Georgiou & Alexandrou (2013, 2014), and with power-law fluids
-against Neofytou (2005) and Li et al. (2014), with the errors in L∞. The solver is Julia,
+against Neofytou (2005) and Li et al. (2014), with the errors in L∞. The **Turbulent
+flows** page sets the turbulent channel's profiles against the DNS: with the k-ε model's
+wall functions against Lee & Moser (2015), the log law and Dean's (1978) correlation, and
+with the models that resolve the viscous sublayer against Moser, Kim & Mansour (1999) and
+Lee & Moser. The solver is Julia,
 which does not run in the browser: the gallery shows results worked out beforehand (see
 Precomputed results). Where the app runs locally, the **Run a simulation** page runs the
 setup of the model equations page with the package, on a coarse grid, through juliacall,

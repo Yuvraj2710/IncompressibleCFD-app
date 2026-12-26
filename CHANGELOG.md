@@ -13,6 +13,11 @@ release notes.
 
 ### Added
 
+- The **Turbulent flows** page of the validation gallery, opening with the turbulent
+  channel: U⁺ with the k-ε model's wall functions at Re_τ ≈ 1000 to 5200 against Lee &
+  Moser (2015), the log law and Dean's (1978) correlation, and with the models that resolve
+  the viscous sublayer at Re_τ ≈ 180 to 590 against Moser, Kim & Mansour (1999) and Lee &
+  Moser, with the bulk velocities on three grids.
 - The run page maps a run's fields: its speed, with arrows along the velocity, its pressure
   and each scalar, on the run's cells, or on equal cells at whose centres the DGSEM's
   polynomials are taken.

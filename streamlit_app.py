@@ -67,6 +67,8 @@ page = st.navigation({
                 icon=":material/heat:", url_path="natural-and-mixed-convection"),
         st.Page("non_newtonian_page.py", title="Non-Newtonian fluids",
                 icon=":material/water_drop:", url_path="non-newtonian-fluids"),
+        st.Page("turbulent_page.py", title="Turbulent flows", icon=":material/air:",
+                url_path="turbulent-flows"),
     ],
 })
 # A page that has a setup puts its link here as it runs; another page leaves none behind.
