@@ -233,6 +233,56 @@ def test_the_navigation_puts_non_newtonian_fluids_after_convection():
     assert 'url_path="non-newtonian-fluids"' in source
 
 
+# ── turbulent flows ──────────────────────────────────────────────────────────
+
+def turbulent_page():
+    return start().switch_page("turbulent_page.py").run()
+
+
+def test_the_turbulent_page_shows_the_channel_from_the_data():
+    at = turbulent_page()
+    assert not at.exception
+    assert at.title[0].value == "Turbulent flows"
+    assert [header.value for header in at.main.header] == ["Turbulent channel"]
+    assert [tab.label for tab in at.main.tabs] == [
+        f"Re_τ ≈ {re_tau}" for re_tau in (1000, 2000, 5200, 180, 395, 550, 590)]
+    # U⁺ at each Re_τ of the wall functions, and U⁺ and k⁺ at each of the sublayer's
+    assert len(at.main.get("vega_lite_chart")) == 3 + 2 * 4
+    captions = [caption.value for caption in at.main.caption]
+    assert sum(caption.startswith("Worked out beforehand by") for caption in captions) == 2
+
+
+def test_spalart_allmaras_carries_no_k_to_chart():
+    at = turbulent_page()
+    at.selectbox(key="channel_model").select("Spalart-Allmaras").run()
+    assert not at.exception
+    assert len(at.main.get("vega_lite_chart")) == 3 + 4
+    assert len(at.main.info) == 4
+
+
+def test_the_turbulent_tables_hold_the_committed_results():
+    at = turbulent_page()
+    frames = [frame.value for frame in at.main.dataframe]
+    wall, = [frame for frame in frames if "against Dean" in frame]
+    runs = va.read("turbulent_channel_wall.csv")
+    assert list(wall["N_y"]) == runs.column("Ny")
+    assert list(wall["U_b⁺"]) == [f"{ub:.3f}" for ub in runs.column("Ub")]
+    resolved, = [frame for frame in frames if "N_y = 256" in frame]
+    # Each model at each Re_τ, and the DNS's own row
+    assert len(resolved) == 4 * (len(va.CHANNEL_MODELS) + 1)
+    chien = resolved[resolved["Model"] == "Chien"].iloc[0]
+    ub = va.value(va.read("turbulent_channel_low_re.csv"), "Ub", Re_tau=178.12, model="Chien",
+                  Ny=256)
+    assert chien["N_y = 256"] == f"{ub:.3f}"
+    assert resolved[resolved["Model"] == "Spalart–Allmaras"].iloc[0]["k⁺ peak"] == "–"
+
+
+def test_the_navigation_puts_turbulent_flows_after_non_newtonian_fluids():
+    source = (APP / "streamlit_app.py").read_text()
+    assert source.index('"non_newtonian_page.py"') < source.index('"turbulent_page.py"')
+    assert 'url_path="turbulent-flows"' in source
+
+
 # ── verification ─────────────────────────────────────────────────────────────
 
 def verification_page():

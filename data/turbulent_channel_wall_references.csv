@@ -1,0 +1,6 @@
+# Lee & Moser (2015), J. Fluid Mech. 774, 395-415: the DNS's bulk velocity U_b+ = 1/u_tau, U_b being 1; and Dean (1978), J. Fluids Eng.
+# 100, 215-223: U_b+ from his correlation C_f = 0.073 Re_m^(-1/4)
+Re_tau,Ub_dns,Ub_dean
+1000.512,19.98976524,19.64058439
+1994.756,21.79627458,21.67524651
+5185.897,24.10381997,24.84507696

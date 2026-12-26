@@ -323,3 +323,85 @@ def test_the_exact_flows_converge_at_second_order_on_mac2_and_p_plus_1_on_the_dg
     ns, errors = va.series(exact, "n", "pressure", solution="MAC2 central", flow="Kovasznay (Re = 40)")
     _, away = va.series(exact, "n", "pressure_away", solution="MAC2 central", flow="Kovasznay (Re = 40)")
     assert va.observed(ns, errors)[-1] < 1.1 and va.observed(ns, away)[-1] > 1.85
+
+
+# ── turbulent flows ──────────────────────────────────────────────────────────
+
+def test_the_log_law_and_the_deviation_of_a_profile_resolved_to_the_wall():
+    assert va.log_law(1 / 9.8) == pytest.approx(0, abs=1e-12)
+    assert va.log_law(100) == pytest.approx(16.7989, abs=1e-4)
+    # Linear between the wall and the cells' centres: a profile on u⁺ = y⁺ deviates by nothing
+    # from the sublayer's, and one 2% higher by 2%
+    ys = [1.0, 10.0, 100.0]
+    assert va.channel_deviation(ys, ys, [0.5, 5.0, 50.0], [0.5, 5.0, 50.0]) == pytest.approx(0)
+    assert va.channel_deviation(ys, [1.02 * y for y in ys], [0.5, 5.0], [0.5, 5.0]) == \
+        pytest.approx(0.02)
+
+
+@pytest.mark.parametrize("re_tau", sorted(va.CHANNEL_DNS))
+def test_each_dns_profile_runs_from_the_sublayer_to_the_centreline(re_tau):
+    dns = va.read(va.CHANNEL_DNS[re_tau])
+    assert va.source(dns).endswith(("(2015), J. Fluid Mech. 774, 395-415",
+                                    "(1999), Phys. Fluids 11, 943-945"))
+    assert f"Re_tau = {re_tau}" in dns.comments[0]
+    y, u = dns.column("y_plus"), dns.column("U_plus")
+    assert len(y) >= 20 and y[0] < 1.2 and u[0] == pytest.approx(y[0], rel=0.01)
+    assert dns.column("y_delta")[-1] > 0.99 and y == sorted(y)
+    assert abs(va.nominal(re_tau) / re_tau - 1) < 0.02
+    # The low-Re_τ runs carry k⁺, which peaks between 4 and 5 in the buffer layer
+    if re_tau < 1000:
+        k = dns.column("k_plus")
+        assert 4 < max(k) < 5 and 12 < y[k.index(max(k))] < 20
+
+
+def test_the_wall_functions_put_the_bulk_velocity_above_the_dns_whatever_the_grid():
+    runs = va.read("turbulent_channel_wall.csv")
+    references = va.read("turbulent_channel_wall_references.csv")
+    for re_tau in references.column("Re_tau"):
+        found = va.rows(runs, Re_tau=re_tau)
+        assert [row["Ny"] * row["y_plus_p"] for row in found] == pytest.approx([re_tau] * 3)
+        dns = va.value(references, "Ub_dns", Re_tau=re_tau)
+        assert all(0.015 < va.relative(row["Ub"], dns) < 0.035 for row in found)
+        assert all(row["max_deviation"] < 0.04 for row in found)
+        # Moving the first centres from y⁺ ≈ 100 to 30 changes the bulk velocity by under 0.3%
+        ub = [row["Ub"] for row in found]
+        assert (max(ub) - min(ub)) / min(ub) < 0.003
+    # Dean's correlation lies below the DNS at the two lower Re_τ, above it at the highest
+    dean = [va.relative(a, b) for a, b in zip(references.column("Ub_dean"),
+                                               references.column("Ub_dns"))]
+    assert dean[0] < 0 and dean[1] < 0 and dean[2] > 0
+    profiles = va.read("turbulent_channel_wall_profiles.csv")
+    for re_tau in references.column("Re_tau"):
+        first = va.rows(profiles, Re_tau=re_tau)[0]
+        # The first cell lies on the log law, near y⁺ = 50
+        assert first["y_plus"] == pytest.approx(50, rel=0.01)
+        assert first["U_plus"] == pytest.approx(va.log_law(first["y_plus"]), rel=0.02)
+
+
+def test_the_models_that_resolve_the_sublayer_bracket_the_dns_s_bulk_velocity():
+    runs = va.read("turbulent_channel_low_re.csv")
+    references = va.read("turbulent_channel_low_re_references.csv")
+    profiles = va.read("turbulent_channel_low_re_profiles.csv")
+    assert sorted({row["model"] for row in va.rows(runs)}) == sorted(va.CHANNEL_MODELS)
+    for re_tau in references.column("Re_tau"):
+        dns = va.value(references, "Ub_dns", Re_tau=re_tau)
+        reference = va.read(va.CHANNEL_DNS[re_tau])
+        for model in va.CHANNEL_MODELS:
+            found = va.rows(runs, Re_tau=re_tau, model=model)
+            assert [row["Ny"] for row in found] == [64, 128, 256]
+            # The first centres lie in the sublayer, ever closer to the wall
+            assert all(row["y_plus_1"] < 1 for row in found)
+            bias = va.relative(found[-1]["Ub"], dns)
+            # The k-ε models over-predict the bulk velocity; the others come within 3.5%
+            if model in ("Chien", "Launder-Sharma"):
+                assert 0.03 < bias < 0.08
+            else:
+                assert abs(bias) < 0.035
+            profile = va.rows(profiles, Re_tau=re_tau, model=model)
+            ys, us = [row["y_plus"] for row in profile], [row["U_plus"] for row in profile]
+            assert len(profile) == 128 and us[0] == pytest.approx(ys[0], rel=1e-3)
+            assert va.channel_deviation(ys, us, reference.column("y_plus"),
+                                        reference.column("U_plus")) < 0.09
+        # Chien's model converges at second order
+        ub = [row["Ub"] for row in va.rows(runs, Re_tau=re_tau, model="Chien")]
+        assert va.richardson(*ub)[0] == pytest.approx(2, abs=0.15)

@@ -297,3 +297,37 @@ def observed(sizes: list, errors: list[float]) -> list[float | None]:
     return [None if k and (errors[k - 1] < ROUNDING or errors[k] < ROUNDING
                            or errors[k] != errors[k]) else order
             for k, order in enumerate(found)][1:]
+
+
+# ── turbulent flows ──────────────────────────────────────────────────────────
+
+#: The models that resolve the channel's viscous sublayer, as its tables name them, and as
+#: the page does.
+CHANNEL_MODELS = {"Chien": "Chien", "Launder-Sharma": "Launder–Sharma", "k-omega": "k-ω",
+                  "SST": "SST", "Spalart-Allmaras": "Spalart–Allmaras"}
+#: The DNS profiles of the channel, by their Re_τ: Lee & Moser's (2015) at high Re_τ, against
+#: the wall functions, and Moser, Kim & Mansour's (1999) and Lee & Moser's at low Re_τ.
+CHANNEL_DNS = {1000.512: "lee_moser_retau1000.csv", 1994.756: "lee_moser_retau2000.csv",
+               5185.897: "lee_moser_retau5200.csv", 178.12: "moser_kim_mansour_retau180.csv",
+               392.24: "moser_kim_mansour_retau395.csv", 543.496: "lee_moser_retau550.csv",
+               587.19: "moser_kim_mansour_retau590.csv"}
+
+
+def nominal(re_tau: float) -> int:
+    """The Re_τ a DNS is known by, as its file names it: 1000 for Lee & Moser's 1000.512."""
+    return int(CHANNEL_DNS[re_tau].split("retau")[1].removesuffix(".csv"))
+
+
+def log_law(y_plus: float, kappa: float = 0.41, e: float = 9.8) -> float:
+    """The log law the wall functions take, u⁺ = ln(E y⁺)/κ."""
+    return math.log(e * y_plus) / kappa
+
+
+def channel_deviation(y_plus: list[float], u: list[float], reference_y_plus: list[float],
+                      reference_u: list[float]) -> float:
+    """The largest relative deviation of a profile of U⁺ resolved to the wall from the DNS's
+    at its points, the profile linear in y⁺ between its cells' centres, and between the wall,
+    where it vanishes, and the first: as the package's example scores it."""
+    ys, us = [0.0, *y_plus], [0.0, *u]
+    return max(abs(interpolate(ys, us, y) / found - 1)
+               for y, found in zip(reference_y_plus, reference_u))
