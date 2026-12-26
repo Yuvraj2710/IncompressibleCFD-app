@@ -2,7 +2,8 @@
 
 The scripts in julia/results/ write them, the fast ones in julia/results/fast/ and the slow
 ones in julia/results/slow/, and data/manifest.toml says which script wrote each, the
-SHA-256 of julia/results/common.jl and the script then, and the package's version. CI's
+SHA-256 of julia/results/common.jl and the script then, and the package's version: the
+fast ones' the package's as installed, the slow ones' it or an earlier one. CI's
 Julia job runs julia/results/check.jl, which runs the fast scripts again; these tests
 check what can be checked without running them.
 """
@@ -54,9 +55,21 @@ def test_each_result_was_written_by_its_script_as_it_stands(name):
     assert entry["sources_sha256"] == hashlib.sha256(sources).hexdigest()
 
 
-def test_each_script_has_results_and_all_by_one_version_of_the_package():
+def version(text):
+    """A package version, such as 0.9.0, as a tuple of numbers to compare."""
+    assert re.fullmatch(r"\d+\.\d+\.\d+", text)
+    return tuple(int(part) for part in text.split("."))
+
+
+def test_each_script_has_results_the_fast_by_one_version_and_the_slow_by_it_or_earlier():
+    # A slow result, hours long, keeps the version it ran while its script does not change;
+    # check.jl holds the fast ones to the package's version as installed
     assert {entry["script"] for entry in MANIFEST.values()} == set(scripts("fast") + scripts("slow"))
-    assert len({entry["package_version"] for entry in MANIFEST.values()}) == 1
+    fast = {entry["package_version"] for entry in MANIFEST.values()
+            if entry["script"].startswith("fast/")}
+    assert len(fast) == 1
+    latest = version(fast.pop())
+    assert all(version(entry["package_version"]) <= latest for entry in MANIFEST.values())
 
 
 @pytest.mark.parametrize("name", sorted(MANIFEST))

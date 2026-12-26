@@ -100,6 +100,9 @@ release notes.
 
 ### Changed
 
+- A slow result keeps the package's version it ran while its script does not change: CI holds
+  only the fast results to the package's current version, so that a release no longer asks
+  for hours of slow runs before a pull request can pass.
 - CI runs the tests in parallel, a worker for each of the runner's cores, and measures
   their coverage through Python's sys.monitoring, which takes the Tests job from over an
   hour and a half to minutes.

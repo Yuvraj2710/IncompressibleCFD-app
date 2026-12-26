@@ -172,9 +172,9 @@ julia --project=julia julia/results/run.jl slow
 ```
 
 CI runs the fast scripts again and checks that they write the committed results to within
-rounding, and that every result was written by its script as it stands and by the
-package's current version, so that a change to either asks for the results to be run
-again:
+rounding, and that every result was written by its script as it stands, a fast one by the
+package's current version and a slow one by it or an earlier one, so that a change to a
+script, or to the package for the fast ones, asks for its results to be run again:
 
 ```sh
 julia --project=julia julia/results/check.jl
@@ -184,8 +184,8 @@ The Follow the package workflow (`.github/workflows/follow.yml`) runs daily: whe
 package's newest master has changed the dump or the fast results, it writes them again and
 opens a pull request with them, on whose branch, `follow-package`, it starts CI, as a pull
 request opened with a workflow's own token starts none. While that branch is there, it opens
-no other. The slow results stay to be run by hand: when the package's version changes, CI
-fails on the pull request until they are. A workflow may open a pull request only where the
+no other. The slow results stay to be run by hand, and
+keep the version they ran until their scripts change. A workflow may open a pull request only where the
 repository allows it, in its settings: Actions, General, Workflow permissions.
 
 ## The site
