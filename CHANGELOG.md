@@ -27,6 +27,11 @@ release notes.
   four grids and with the free streams' eddy viscosity, and their profiles, against the
   rates NASA TM 110446 recommends (Liepmann & Laufer 1947, Bradbury 1965) and its own
   similarity solutions.
+- The turbulent tall cavity on the **Turbulent flows** page: Betts & Bokhari's (2000)
+  cavity at Ra = 0.86 × 10⁶ and 1.43 × 10⁶ with the models that resolve the sublayer, their
+  profiles of v and θ and the hot plate's Nusselt number, with the measured peaks and the
+  runs' largest deviations from ERCOFTAC's case 79, whose profiles, licensed CC BY-NC-SA
+  4.0, the app does not store.
 - The run page maps a run's fields: its speed, with arrows along the velocity, its pressure
   and each scalar, on the run's cells, or on equal cells at whose centres the DGSEM's
   polynomials are taken.

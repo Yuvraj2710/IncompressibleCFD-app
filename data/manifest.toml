@@ -382,3 +382,28 @@ sources_sha256 = "8caa25d8eb2efbdfdd2903f035c8a2e0ccf7195c95d7dcb25b40e61eb0215e
 package_version = "0.8.0"
 script = "slow/turbulent_step.jl"
 sources_sha256 = "8caa25d8eb2efbdfdd2903f035c8a2e0ccf7195c95d7dcb25b40e61eb0215e11"
+
+["turbulent_tall_cavity.csv"]
+package_version = "0.8.0"
+script = "slow/turbulent_tall_cavity.jl"
+sources_sha256 = "c5e4735ee7c0ef6b41b437de45064a4f4798df65f55c53138edfa11ab3fb027a"
+
+["turbulent_tall_cavity_heights.csv"]
+package_version = "0.8.0"
+script = "slow/turbulent_tall_cavity.jl"
+sources_sha256 = "c5e4735ee7c0ef6b41b437de45064a4f4798df65f55c53138edfa11ab3fb027a"
+
+["turbulent_tall_cavity_measured_peaks.csv"]
+package_version = "0.8.0"
+script = "slow/turbulent_tall_cavity.jl"
+sources_sha256 = "c5e4735ee7c0ef6b41b437de45064a4f4798df65f55c53138edfa11ab3fb027a"
+
+["turbulent_tall_cavity_nusselt.csv"]
+package_version = "0.8.0"
+script = "slow/turbulent_tall_cavity.jl"
+sources_sha256 = "c5e4735ee7c0ef6b41b437de45064a4f4798df65f55c53138edfa11ab3fb027a"
+
+["turbulent_tall_cavity_profiles.csv"]
+package_version = "0.8.0"
+script = "slow/turbulent_tall_cavity.jl"
+sources_sha256 = "c5e4735ee7c0ef6b41b437de45064a4f4798df65f55c53138edfa11ab3fb027a"

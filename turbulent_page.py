@@ -21,6 +21,13 @@ EXAMPLE = f"{REPOSITORY}/tree/master/examples/turbulent_channel"
 STEP_EXAMPLE = f"{REPOSITORY}/tree/master/examples/turbulent_backward_step"
 TMR = "https://turbmodels.larc.nasa.gov/backstep_val.html"
 SHEAR_EXAMPLE = f"{REPOSITORY}/tree/master/examples/free_shear_flows"
+CAVITY_EXAMPLE = f"{REPOSITORY}/tree/master/examples/turbulent_tall_cavity"
+ERCOFTAC = "http://cfd.mace.manchester.ac.uk/ercoftac/doku.php?id=cases:case079"
+LICENCE = "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+#: The tall cavity's Rayleigh numbers, as its tables name them.
+CAVITY_CASES = {"lo": "Ra = 0.86 × 10⁶", "hi": "Ra = 1.43 × 10⁶"}
+#: The heights whose profiles the page charts.
+CAVITY_HEIGHTS = (0.1, 0.5, 0.9)
 #: The models of the free shear flows, as their tables name them, and as the page does.
 SHEAR_MODELS = {"k-epsilon": "k-ε", "k-omega": "k-ω", "SST": "SST",
                 "Spalart-Allmaras": "Spalart–Allmaras"}
@@ -485,6 +492,95 @@ def free_shear_flows() -> None:
     provenance("free_shear_flows.csv")
 
 
+def tall_cavity() -> None:
+    """Betts & Bokhari's (2000) tall cavity with the models that resolve the sublayer."""
+    runs = va.read("turbulent_tall_cavity.csv")
+    heights = va.read("turbulent_tall_cavity_heights.csv")
+    peaks = va.read("turbulent_tall_cavity_measured_peaks.csv")
+    st.header("Turbulent tall cavity")
+    st.markdown(
+        "Betts & Bokhari's (2000) experiment, [case 79]({ERCOFTAC}) of the ERCOFTAC classic "
+        "database: air in a cavity 2.18 m high and 76.2 mm wide, between vertical plates held "
+        "19.6 K and 39.9 K apart, so that Ra = 0.86 × 10⁶ and 1.43 × 10⁶ on the width. Its "
+        "roof and floor conduct partially, which `DifferentiallyHeatedCavity(ends = "
+        ":conducting)` idealizes as $\\theta = 1/2 - x$, and its core is fully turbulent. In "
+        "free-fall units, with the hot plate at $x = 0$: the models that resolve the viscous "
+        "sublayer, with the buoyancy's production of turbulence, on MAC2 with 32 × 256 cells "
+        "clustered toward all four sides, RK3CN with steps of 0.02 from rest to a residual of "
+        "$10^{-5}$, as the package's [example]({CAVITY_EXAMPLE}) runs them. The measurements "
+        "are licensed [CC BY-NC-SA 4.0]({LICENCE}), so the app does not reproduce them: it "
+        "shows what they make of the runs, their peaks and the runs' largest deviations from "
+        "them, and the database serves the profiles themselves."
+        .replace("{ERCOFTAC}", ERCOFTAC).replace("{CAVITY_EXAMPLE}", CAVITY_EXAMPLE)
+        .replace("{LICENCE}", LICENCE))
+    left, right = st.columns(2)
+    with left:
+        case = st.selectbox("Rayleigh number", list(CAVITY_CASES), format_func=CAVITY_CASES.get,
+                            key="cavity_case")
+    with right:
+        model = st.selectbox("Model", list(va.CHANNEL_MODELS), format_func=va.CHANNEL_MODELS.get,
+                             key="cavity_model")
+    mid = {row["model"]: row for row in va.rows(heights, case=case, y_H=0.5)}
+    measured_mid = va.rows(peaks, case=case, y_H=0.5)[0]
+    def largest(model: str, column: str) -> str:
+        return f"{max(row[column] for row in va.rows(heights, case=case, model=model)):.3f}"
+
+    rows = [{"Model": va.CHANNEL_MODELS[row["model"]], "Steps": str(row["steps"]),
+             "Nu": f"{row['Nu']:.2f}",
+             "v at y/H = 0.5": f"+{mid[row['model']]['up']:.3f}, {mid[row['model']]['down']:.3f}",
+             "max |Δv|": largest(row["model"], "dv"),
+             "max |Δθ|": largest(row["model"], "dtheta")}
+            for row in va.rows(runs, case=case)]
+    rows.append({"Model": "Betts & Bokhari", "Steps": "–", "Nu": "–",
+                 "v at y/H = 0.5": f"+{measured_mid['up']:.3f}, {measured_mid['down']:.3f}",
+                 "max |Δv|": "–", "max |Δθ|": "–"})
+    st.markdown(
+        f"At {CAVITY_CASES[case]}: each model's steps to the steady state, the hot plate's "
+        "mean Nusselt number, the peaks of $v$ at mid-height, and the largest deviations of "
+        "$v$ and $\\theta$ from the measured profiles at the nine measured heights:")
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+    name = va.CHANNEL_MODELS[model]
+    profiles = va.read("turbulent_tall_cavity_profiles.csv")
+    label = f"{name}, 32 × 256 cells"
+    for tab, h in zip(st.tabs([f"y/H = {h}" for h in CAVITY_HEIGHTS]), CAVITY_HEIGHTS):
+        with tab:
+            found = va.rows(profiles, case=case, model=model, y_H=h)
+            xs = [row["x"] for row in found]
+            left, right = st.columns(2)
+            with left:
+                profile("v", "x", (xs, [row["v"] for row in found]), None, label, None,
+                        f"y/H = {h}", upright=False)
+            with right:
+                profile("θ", "x", (xs, [row["theta"] for row in found]), None, label, None,
+                        f"y/H = {h}", upright=False)
+    plate = va.rows(va.read("turbulent_tall_cavity_nusselt.csv"), case=case, model=model)
+    profile("Nu", "y/H", ([row["y_H"] for row in plate], [row["Nu"] for row in plate]), None,
+            label, None, "the hot plate", upright=True)
+    st.markdown(f"{name}'s peaks of $v$ and its $\\theta$ at mid-width at each measured height, "
+                "against the measured:")
+    st.dataframe(pd.DataFrame([
+        {"y/H": f"{row['y_H']:.2f}", "v up": f"{row['up']:.3f}",
+         "v up, measured": f"{va.value(peaks, 'up', case=case, y_H=row['y_H']):.3f}",
+         "v down": f"{row['down']:.3f}",
+         "v down, measured": f"{va.value(peaks, 'down', case=case, y_H=row['y_H']):.3f}",
+         "θ at mid-width": f"{row['theta_mid']:.3f}",
+         "θ, measured": f"{va.value(peaks, 'theta_mid', case=case, y_H=row['y_H']):.3f}"}
+        for row in va.rows(heights, case=case, model=model)]), hide_index=True)
+    nu = {row["model"]: row["Nu"] for row in va.rows(runs, case=case)}
+    error = {m: va.relative(mid[m]["up"], measured_mid["up"]) for m in mid}
+    st.markdown(
+        "At mid-height the boundary layers along the plates carry the flow. Against the "
+        "measured peak of $v$ there, "
+        + ", ".join(f"{va.CHANNEL_MODELS[m]}'s is {va.percent(error[m])}" for m in mid)
+        + ". The mean Nusselt numbers spread from "
+        f"{min(nu.values()):.2f} ({va.CHANNEL_MODELS[min(nu, key=nu.get)]}) to "
+        f"{max(nu.values()):.2f} ({va.CHANNEL_MODELS[max(nu, key=nu.get)]}), by "
+        f"{100 * (max(nu.values()) / min(nu.values()) - 1):.0f}%: the models differ from each "
+        "other far more than the grid changes them, the package's example finding a finer "
+        "grid moving Launder & Sharma's by a few percent.")
+    provenance("turbulent_tall_cavity.csv")
+
+
 st.title("Turbulent flows")
 st.markdown(
     "The Reynolds-averaged flows of the package's turbulence models, against direct numerical "
@@ -502,3 +598,4 @@ wall_functions()
 resolved()
 turbulent_step()
 free_shear_flows()
+tall_cavity()

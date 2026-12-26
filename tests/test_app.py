@@ -244,23 +244,26 @@ def test_the_turbulent_page_shows_the_channel_from_the_data():
     assert not at.exception
     assert at.title[0].value == "Turbulent flows"
     assert [header.value for header in at.main.header] == [
-        "Turbulent channel", "Turbulent backward-facing step", "Free shear flows"]
+        "Turbulent channel", "Turbulent backward-facing step", "Free shear flows",
+        "Turbulent tall cavity"]
     assert [tab.label for tab in at.main.tabs] == [
         f"Re_τ ≈ {re_tau}" for re_tau in (1000, 2000, 5200, 180, 395, 550, 590)] + [
-        f"x/H = {x}" for x in (-4, 1, 4, 6, 10)] + ["Mixing layer", "Plane jet"]
+        f"x/H = {x}" for x in (-4, 1, 4, 6, 10)] + ["Mixing layer", "Plane jet"] + [
+        f"y/H = {h}" for h in (0.1, 0.5, 0.9)]
     # U⁺ at each Re_τ of the wall functions, U⁺ and k⁺ at each of the sublayer's, and the
     # step's u and −u'v' at each station with its skin friction, and the velocity and the eddy
-    # viscosity across each free shear flow
-    assert len(at.main.get("vega_lite_chart")) == 3 + 2 * 4 + 2 * 5 + 1 + 2 * 2
+    # viscosity across each free shear flow, and the tall cavity's v and θ at three heights
+    # with the hot plate's Nusselt number
+    assert len(at.main.get("vega_lite_chart")) == 3 + 2 * 4 + 2 * 5 + 1 + 2 * 2 + 2 * 3 + 1
     captions = [caption.value for caption in at.main.caption]
-    assert sum(caption.startswith("Worked out beforehand by") for caption in captions) == 4
+    assert sum(caption.startswith("Worked out beforehand by") for caption in captions) == 5
 
 
 def test_spalart_allmaras_carries_no_k_to_chart():
     at = turbulent_page()
     at.selectbox(key="channel_model").select("Spalart-Allmaras").run()
     assert not at.exception
-    assert len(at.main.get("vega_lite_chart")) == 3 + 4 + 2 * 5 + 1 + 2 * 2
+    assert len(at.main.get("vega_lite_chart")) == 3 + 4 + 2 * 5 + 1 + 2 * 2 + 2 * 3 + 1
     assert len(at.main.info) == 4
 
 
@@ -319,6 +322,27 @@ def test_the_free_shear_flows_show_each_model_s_spreading_rates_and_profiles():
     # Another model changes the profiles
     at.selectbox(key="shear_model").select("Spalart-Allmaras").run()
     assert not at.exception
+
+
+def test_the_tall_cavity_shows_each_model_s_nusselt_number_and_profiles():
+    at = turbulent_page()
+    frames = [frame.value for frame in at.main.dataframe]
+    runs, = [frame for frame in frames if "max |Δθ|" in frame]
+    found = va.read("turbulent_tall_cavity.csv")
+    assert list(runs["Model"]) == [*(va.CHANNEL_MODELS[row["model"]]
+                                     for row in va.rows(found, case="lo")), "Betts & Bokhari"]
+    assert list(runs["Nu"])[:5] == [f"{row['Nu']:.2f}" for row in va.rows(found, case="lo")]
+    peaks, = [frame for frame in frames if "v up, measured" in frame]
+    assert len(peaks) == 9
+    # The higher Rayleigh number and another model change the tables
+    at.selectbox(key="cavity_case").select("hi").run()
+    at.selectbox(key="cavity_model").select("SST").run()
+    assert not at.exception
+    runs, = [frame.value for frame in at.main.dataframe if "max |Δθ|" in frame.value]
+    assert list(runs["Nu"])[:5] == [f"{row['Nu']:.2f}" for row in va.rows(found, case="hi")]
+    # The measurements are cited, not reproduced
+    text = " ".join(markdown.value for markdown in at.main.markdown)
+    assert "CC BY-NC-SA 4.0" in text and "does not reproduce them" in text
 
 
 def test_the_navigation_puts_turbulent_flows_after_non_newtonian_fluids():

@@ -46,7 +46,10 @@ Lee & Moser, and Driver & Seegmiller's (1985) backward-facing step with the k-ε
 three grids against their measurements: the boundary layer ahead of the step, the
 profiles, the skin friction and the reattachment, and the self-similar mixing layer and
 plane jet with four models against the spreading rates NASA TM 110446 recommends and its
-own similarity solutions. The solver is Julia,
+own similarity solutions, and Betts & Bokhari's (2000) turbulent tall cavity with the
+models that resolve the viscous sublayer: their profiles and Nusselt numbers, and what the
+measurements, which are licensed CC BY-NC-SA 4.0 and not reproduced, make of them. The
+solver is Julia,
 which does not run in the browser: the gallery shows results worked out beforehand (see
 Precomputed results). Where the app runs locally, the **Run a simulation** page runs the
 setup of the model equations page with the package, on a coarse grid, through juliacall,
