@@ -279,7 +279,7 @@ script = "slow/static_drop.jl"
 sources_sha256 = "6b32e1f2e84fdb1262f92a2782b34efbd5cd94e0b88b03d7053da282395851b6"
 
 ["step_re800_dgsem_points.csv"]
-package_version = "0.8.0"
+package_version = "0.9.0"
 script = "slow/step_re800_dgsem.jl"
 sources_sha256 = "88615575e9c454ff1dd082fb65fba6921bef1f1a1710c1c52cd98d9970be2544"
 
@@ -414,26 +414,26 @@ script = "slow/turbulent_step.jl"
 sources_sha256 = "8caa25d8eb2efbdfdd2903f035c8a2e0ccf7195c95d7dcb25b40e61eb0215e11"
 
 ["turbulent_tall_cavity.csv"]
-package_version = "0.8.0"
+package_version = "0.9.0"
 script = "slow/turbulent_tall_cavity.jl"
 sources_sha256 = "c5e4735ee7c0ef6b41b437de45064a4f4798df65f55c53138edfa11ab3fb027a"
 
 ["turbulent_tall_cavity_heights.csv"]
-package_version = "0.8.0"
+package_version = "0.9.0"
 script = "slow/turbulent_tall_cavity.jl"
 sources_sha256 = "c5e4735ee7c0ef6b41b437de45064a4f4798df65f55c53138edfa11ab3fb027a"
 
 ["turbulent_tall_cavity_measured_peaks.csv"]
-package_version = "0.8.0"
+package_version = "0.9.0"
 script = "slow/turbulent_tall_cavity.jl"
 sources_sha256 = "c5e4735ee7c0ef6b41b437de45064a4f4798df65f55c53138edfa11ab3fb027a"
 
 ["turbulent_tall_cavity_nusselt.csv"]
-package_version = "0.8.0"
+package_version = "0.9.0"
 script = "slow/turbulent_tall_cavity.jl"
 sources_sha256 = "c5e4735ee7c0ef6b41b437de45064a4f4798df65f55c53138edfa11ab3fb027a"
 
 ["turbulent_tall_cavity_profiles.csv"]
-package_version = "0.8.0"
+package_version = "0.9.0"
 script = "slow/turbulent_tall_cavity.jl"
 sources_sha256 = "c5e4735ee7c0ef6b41b437de45064a4f4798df65f55c53138edfa11ab3fb027a"
