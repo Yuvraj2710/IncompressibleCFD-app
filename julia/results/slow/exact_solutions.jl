@@ -3,7 +3,7 @@
 # steady state: the largest velocity and pressure errors (L∞, the pressure's mean removed), and with
 # an inflow the pressure's a quarter of the shorter side away from every corner. MAC2 with central
 # convection and RK3CN on n = 16 to 128, and with van Leer on the flows the example runs it on, and
-# AB2 on the periodic vortex; the DGSEM of degree 3 and 4 on n = 4 to 16, in a quarter of MAC2's steps.
+# AB2 on the periodic vortex; the DGSEM of degree 3 and 4 on n = 4 to 16, in MAC2's steps.
 include(joinpath(@__DIR__, "..", "common.jl"))
 include(joinpath(EXAMPLES, "exact_solutions", "helpers.jl"))
 
@@ -22,7 +22,7 @@ for name in ("Taylor–Green, free-slip walls", "Taylor–Green, periodic", "Poi
     record("MAC2 van Leer", flow(name), convergence(flow(name), NS; scheme = VanLeer()))
 end
 for p in (3, 4), f in FLOWS
-    record("DGSEM p=$p", f, convergence(f, (4, 8, 16); make = (nx, ny) -> DGSEM(nx, ny, p), substeps = 4))
+    record("DGSEM p=$p", f, convergence(f, (4, 8, 16); make = (nx, ny) -> DGSEM(nx, ny, p)))
 end
 write_csv(joinpath(OUT, "exact_solutions.csv"),
           ["The largest velocity and pressure errors (L-infinity) of the flows with exact solutions, n being",
