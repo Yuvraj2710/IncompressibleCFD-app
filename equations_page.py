@@ -18,7 +18,7 @@ import model_equations as me
 
 # The sidebar under its headings. The choices for an option depend only on those above it.
 SIDEBAR = (
-    ("Problem", ("problem", "inlet", "periodic", "ends")),
+    ("Problem", ("problem", "inlet", "periodic", "ends", "two_fluids")),
     ("Boundary conditions", ("south", "east", "north", "west")),
     ("Lid", ("ramp",)),
     ("Scalar", ("scalar", "scalar_south", "scalar_east", "scalar_north", "scalar_west",
@@ -32,8 +32,9 @@ SIDEBAR = (
 LABELS = {
     "problem": "Problem",
     "inlet": "Inlet channel ahead of the step",
-    "periodic": "Periodic along x",
+    "periodic": "Periodic sides",
     "ends": "Floor and ceiling",
+    "two_fluids": "Two fluids of their own density and viscosity",
     "south": "South side, y = 0",
     "east": "East side, x = Lx",
     "north": "North side, y = Ly",
@@ -64,11 +65,16 @@ LABELS = {
 HELP = {
     "problem": "The cavity, whose sides, scalars and fluid you pick, or one of the package's own "
                "problems, whose type sets all of them but the discretization, which is yours to "
-               "pick, and the turbulent channel's turbulence model, which you pick too.",
+               "pick, and the turbulent channel's turbulence model, which you pick too. The "
+               "static drop, the capillary wave, the rising bubble and the Rayleigh–Taylor "
+               "instability are two immiscible fluids, told apart by a phase field.",
     "inlet": "An inlet channel ahead of the step, its floor a solid block, as Erturk (2008) has "
              "it, rather than the inflow at the step, as Gartling (1990) has it.",
-    "periodic": "A layer periodic along x, rather than a box with insulated walls on its east "
-                "and west sides.",
+    "periodic": "Rayleigh–Bénard convection in a layer periodic along x, rather than a box "
+                "with insulated walls on its east and west sides; the static drop in a box "
+                "periodic along x and y, rather than one of no-slip walls.",
+    "two_fluids": "A drop ten times as dense and as viscous as the fluid around it, as "
+                  "TwoFluids gives them, rather than of the same density and viscosity.",
     "ends": "Insulated floor and ceiling, as de Vahl Davis (1983) has them, or conducting ones, "
             "at a temperature linear between the hot wall and the cold one, as nearly as "
             "Betts & Bokhari's (2000) partially conducting ones are.",

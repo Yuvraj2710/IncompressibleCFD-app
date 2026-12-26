@@ -52,11 +52,14 @@ def test_every_setup_has_a_script_that_builds_it_and_runs_it():
         assert bool(step) == (explicit or js._resolves_sublayer(options)
                               or options.turbulent_convection)
         dt = f"dt = {step}, " if step else ""
-        # A model's turbulence decaying away, up to a time; otherwise the
-        # steps a run to the steady state needs where simulate's 400 000 fall short
+        # A model's turbulence decaying away, or a phase field's flow that does not settle,
+        # up to a time; otherwise the steps a run to the steady state needs where simulate's
+        # 400 000 fall short
         maxit = js._maxit(options, step) if step else None
         steps = f"maxit = {maxit:_}, " if maxit else ""
-        end = f"tend = {js._DECAYED_TEND}" if options.decaying else f"{steps}tol = 1e-6"
+        end = (f"tend = {js._DECAYED_TEND}" if options.decaying else
+               f"tend = {js._PHASE_TEND[options.problem]}" if options.problem in js._PHASE_TEND
+               else f"{steps}tol = 1e-6")
         scheme = js._SCHEMES[options.time_scheme]
         assert f"s = simulate(pb, disc, {scheme}; {dt}{end})" in code
         assert ("struct Setup <: Problem" in code) == (options.problem == "cavity"
@@ -585,3 +588,24 @@ def test_the_turbulent_tall_cavity_takes_the_package_s_example_s_cells_and_step(
     assert ("pb = DifferentiallyHeatedCavity(Ra = 1e5, Pr = 0.71, H = 1.0, "
             "ends = :conducting)\n") in laminar
 
+
+
+def test_a_phase_field_s_script_builds_its_problem_with_an_interface_two_cells_wide():
+    code = js.script(me.Options(problem="static_drop", two_fluids=True, periodic=True))
+    assert ("pb = StaticDrop(R = 0.25, L = 1.0, viscosity = 0.1, tension = 1.0,\n"
+            "                width = 2 / 64, mobility = 1e-3, periodic = true,\n"
+            "                fluids = TwoFluids(densities = (1.0, 0.1), viscosities = (0.1, 0.01)))"
+            ) in code
+    assert "disc = MAC2(64, 64)\n" in code
+    assert "s = simulate(pb, disc, RK3CN(); tol = 1e-6)" in code
+    bubble = js.script(me.Options(problem="rising_bubble"), cells=32)
+    assert "pb = RisingBubble(case = 1, width = 2 / 32, mobility = 1e-6, gravity = 0.98)" in bubble
+    assert "disc = MAC2(32, 64)\n" in bubble
+    assert "s = simulate(pb, disc, RK3CN(); tend = 3.0)" in bubble
+    assert "disc = MAC2(64, 192)\n" in js.script(me.Options(problem="capillary_wave"))
+    taylor = js.script(me.Options(problem="rayleigh_taylor", time_scheme="ab2"))
+    assert "disc = MAC2(64, 256)\n" in taylor
+    assert "# Euler and AB2 convect φ by central differences" in taylor
+    assert "# Euler and AB2" not in js.script(me.Options(problem="rayleigh_taylor",
+                                                          time_scheme="ab2",
+                                                          convection="van_leer"))

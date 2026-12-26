@@ -149,17 +149,23 @@ PROBLEM_VARIANTS = ({"problem": "step"}, {"problem": "step", "inlet": True},
                       for model in me.RESOLVING_MODELS),
                     {"problem": "heated_cavity", "ends": "conducting"},
                     *({"problem": "heated_cavity", "viscosity": model, "ends": ends}
-                      for model in me.RESOLVING_MODELS for ends in me.ENDS))
+                      for model in me.RESOLVING_MODELS for ends in me.ENDS),
+                    *({"problem": "static_drop", "periodic": periodic, "two_fluids": two}
+                      for periodic in (False, True) for two in (False, True)),
+                    *({"problem": problem} for problem in me.PHASE_PROBLEMS[1:]))
 
 
 @lru_cache(maxsize=None)
 def problem_setups():
-    """Each of the package's problems on each discretization, and on stretched cells.
+    """Each of the package's problems on each discretization, and on stretched cells, and
+    those of a phase field with each time scheme.
     julia/write_scripts.py takes them as candidates."""
     found = [me.Options(discretization=name, **variant) for variant in PROBLEM_VARIANTS
              for name in me.DISCRETIZATIONS]
     found += [me.Options(x_spacing="both", y_spacing="mapped", **variant)
               for variant in PROBLEM_VARIANTS]
+    found += [me.Options(problem=problem, time_scheme=scheme) for problem in me.PHASE_PROBLEMS
+              for scheme in me.TIME_SCHEMES]
     return tuple(me.normalise(options) for options in found)
 
 
@@ -1590,7 +1596,8 @@ def test_a_problem_of_the_package_sets_all_but_its_discretization():
         own = ({"inlet"} if options.problem == "step" else
                {"periodic"} if options.problem == "rayleigh_benard" else
                {"ends", "viscosity"} if options.problem == "heated_cavity" else
-               {"viscosity"} if options.problem in me.TURBULENT_PROBLEMS else set())
+               {"viscosity"} if options.problem in me.TURBULENT_PROBLEMS else
+               {"periodic", "two_fluids"} if options.problem == "static_drop" else set())
         assert shown == {"problem", *own, "discretization", "convection", "time_scheme",
                          "x_spacing", "y_spacing"}
     # What the cavity's sidebar had goes back to its defaults, and comes back with the cavity
@@ -1639,6 +1646,8 @@ def test_no_problem_is_within_mac4_and_blocks_and_turbulence_are_within_mac2_alo
                          * me.Options(**variant).blocks
                          + ["The DGSEM takes no turbulence model, which MAC2 alone takes."]
                          * me.Options(**variant).turbulent
+                         + ["The DGSEM carries no phase field, which MAC2 alone carries."]
+                         * me.Options(**variant).phase
                          # A model that resolves the channel's sublayer clusters its cells
                          + ["The DGSEM has uniform elements only."]
                          * (variant.get("viscosity") in me.RESOLVING_MODELS))
@@ -1646,6 +1655,73 @@ def test_no_problem_is_within_mac4_and_blocks_and_turbulence_are_within_mac2_alo
         "MAC4 carries no scalar."]
     assert me.unsupported(me.Options(problem="step", discretization="mac4")) == [
         "MAC4 imposes the cavity's walls only."]
+
+
+def test_a_phase_field_obeys_the_cahn_hilliard_equation_and_pulls_on_the_flow():
+    drop = me.Options(problem="static_drop")
+    assert [found.title for found in me.sections(drop)] == [
+        "Mass and momentum", "Phase field", "Initial condition", "Boundary conditions",
+        "Phase field boundary conditions", "Discretization", "Convection", "Time stepping",
+        "Stepping the phase field"]
+    momentum = section(drop, "Mass and momentum")
+    assert momentum.equations[1].endswith(r"\nu \nabla^2 \mathbf{u} + \mu_c \nabla \phi")
+    assert "equation (3)" in momentum.text
+    phase = section(drop, "Phase field")
+    assert phase.equations == (
+        r"\frac{\partial \phi}{\partial t} + \nabla \cdot (\mathbf{u}\, \phi) = M \nabla^2 \mu_c",
+        r"\mu_c = \frac{\lambda}{\varepsilon^2} (\phi^3 - \phi) - \lambda \nabla^2 \phi",
+        r"\lambda = \frac{3 \sigma \varepsilon}{2 \sqrt{2}}")
+    assert "Laplace's law" in phase.after
+    references = {symbol.tex: symbol.julia for symbol in me.symbols(drop)}
+    assert references["M"] == "PhaseField:mobility"
+    assert references[r"\varepsilon"] == "PhaseField:width"
+    assert references[r"\sigma"] == "PhaseField:tension"
+    assert references[r"\phi"] == "StaticDrop.scalars"
+    # The pressure increment and the safety factor give phi and sigma up
+    stepping = section(drop, "Time stepping")
+    assert r"\nabla^2 \delta p" in stepping.equations[1]
+    assert r"\Delta t = C\," in stepping.equations[-1]
+    assert r"\sigma" not in " ".join(stepping.equations)
+    assert "second order" in section(drop, "Stepping the phase field").text
+
+
+def test_two_fluids_have_a_density_and_viscosity_linear_in_the_phase_field():
+    for options in (me.Options(problem="static_drop", two_fluids=True),
+                    me.Options(problem="rising_bubble"), me.Options(problem="rayleigh_taylor")):
+        assert options.fluids
+        momentum = section(options, "Mass and momentum")
+        assert r"\frac{1}{\rho} \left(-\nabla p" in momentum.equations[1]
+        assert r"- \mathbf{J} \cdot \nabla \mathbf{u}\right)" in momentum.equations[1]
+        assert momentum.equations[4] == r"\mathbf{J} = -\frac{\rho_1 - \rho_2}{2}\, M \nabla \mu_c"
+        assert "Dong & Shen (2012)" in momentum.text
+        references = {symbol.tex: symbol.julia for symbol in me.symbols(options)}
+        assert references[r"\rho_1, \rho_2"] == "TwoFluids:densities"
+        assert "Dodd & Ferrante" in section(options, "Time stepping").after
+    assert section(me.Options(problem="rising_bubble"), "Mass and momentum").equations[1].endswith(
+        r" - g\, \mathbf{e}_y")
+    assert not me.Options(problem="static_drop").fluids
+    assert not me.Options(problem="capillary_wave").fluids
+
+
+def test_each_phase_field_problem_has_the_sides_of_its_type():
+    sides = {"static_drop": ("no_slip",) * 4,
+             "capillary_wave": ("free_slip", "periodic", "free_slip", "periodic"),
+             "rising_bubble": ("no_slip", "free_slip", "no_slip", "free_slip"),
+             "rayleigh_taylor": ("no_slip", "periodic", "no_slip", "periodic")}
+    for problem, expected in sides.items():
+        options = me.Options(problem=problem)
+        assert tuple(options.condition(side) for side in me.SIDES) == expected
+    periodic = me.Options(problem="static_drop", periodic=True)
+    assert {periodic.condition(side) for side in me.SIDES} == {"periodic"}
+    assert "Neumann()" not in section(periodic, "Phase field boundary conditions").text
+    assert me.choices("two_fluids", me.Options()) is None
+    assert me.choices("two_fluids", me.Options(problem="static_drop")) == me.BOOLEAN
+    for name in ("mac4", "dgsem"):
+        reasons = me.unsupported(me.Options(problem="capillary_wave", discretization=name))
+        assert any("carries no phase field" in reason for reason in reasons)
+        assert "Stepping the phase field" not in [
+            found.title for found in me.sections(me.Options(problem="static_drop",
+                                                            discretization=name))]
 
 
 def test_the_step_enters_as_a_parabola_and_leaves_through_an_outflow():

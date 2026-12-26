@@ -255,7 +255,7 @@ def _cavity(o: me.Options) -> str:
     return f"LidDrivenCavity(Re = 100.0, ulid = 1.0, tramp = {tramp}, Lx = 1.0, Ly = 1.0)"
 
 
-def _package_problem(o: me.Options) -> list[str]:
+def _package_problem(o: me.Options, cells: int) -> list[str]:
     """The lines that build one of the package's problems, at its type's defaults."""
     if o.problem == "step":
         return ["# The step: Re, the length L of the channel behind it, and that of the inlet "
@@ -277,6 +277,8 @@ def _package_problem(o: me.Options) -> list[str]:
                 "pb = TurbulentBackwardStep(Re = 34300.0, upstream = 100.0, downstream = 50.0, "
                 "Tu = 0.01,",
                 "                           ratio = 10.0, model = KEpsilon())"]
+    if o.phase:
+        return _phase_problem(o, cells)
     ends = ", ends = :conducting" if o.ends == "conducting" else ""
     if o.turbulent_convection:
         return ["# " + line for line in _wrap(
@@ -293,6 +295,54 @@ def _package_problem(o: me.Options) -> list[str]:
             "# and the amplitude of the perturbation the temperature starts with",
             f"pb = RayleighBenard(Ra = 1e4, Pr = 0.71, L = 1.0, "
             f"periodic = {'true' if o.periodic else 'false'}, perturbation = 0.01)"]
+
+
+def _phase_problem(o: me.Options, cells: int) -> list[str]:
+    """The lines that build one of the package's problems of a phase field, its interface two
+    cells wide, as the package's examples have it, and the rest at its type's defaults."""
+    width = f"width = 2 / {_cells(o, cells)[0]}"
+    if o.problem == "static_drop":
+        comment = ("The drop: its radius R, the side L of the box, the fluids' viscosity, the "
+                   "surface tension, the interface's width, two cells, and the mobility"
+                   + (", in a periodic box" if o.periodic else "")
+                   + (", and the two fluids, the drop's density and viscosity first"
+                      if o.two_fluids else ""))
+        rest = [width + ", mobility = 1e-3" + (", periodic = true" if o.periodic else "")]
+        if o.two_fluids:
+            rest.append("fluids = TwoFluids(densities = (1.0, 0.1), viscosities = (0.1, 0.01))")
+        return ["# " + line for line in _wrap(comment, 90)] + [
+            "pb = StaticDrop(R = 0.25, L = 1.0, viscosity = 0.1, tension = 1.0,",
+            *[f"                {line}," for line in rest[:-1]],
+            f"                {rest[-1]})"]
+    if o.problem == "capillary_wave":
+        return ["# The wave: its wavelength λ, the depth H of each fluid, its amplitude, the "
+                "fluids' viscosity,",
+                "# the surface tension, the interface's width, two cells, and the mobility",
+                "pb = CapillaryWave(λ = 1.0, H = 1.5, amplitude = 0.01, viscosity = 1 / "
+                f"sqrt(3000), tension = 1.0,\n                   {width}, mobility = 1e-4)"]
+    if o.problem == "rising_bubble":
+        return ["# Hysing et al.'s bubble: case 1 or 2, the interface's width, two cells, the "
+                "mobility and gravity",
+                f"pb = RisingBubble(case = 1, {width}, mobility = 1e-6, gravity = 0.98)"]
+    return ["# The instability: the Atwood number, the Reynolds number, the wave's amplitude, "
+            "the surface",
+            "# tension, the interface's width, two cells, and the mobility",
+            "pb = RayleighTaylor(atwood = 0.5, reynolds = 3000.0, amplitude = 0.1, tension = "
+            f"1e-3,\n                    {width}, mobility = 1e-4)"]
+
+
+#: How far a run of a phase field's flow that does not settle goes: the capillary wave 25 of its
+#: radians, 25 / √(σk³/2), Hysing et al.'s t = 3, and the instability to t√(Ag) = 3.
+_PHASE_TEND = {"capillary_wave": "2.25", "rising_bubble": "3.0", "rayleigh_taylor": "4.25"}
+#: Why it goes so far.
+_PHASE_TEND_COMMENTS = {
+    "capillary_wave": "The wave oscillates for long: the run goes to 25 of its radians, t = "
+                      "25 / ω₀ with ω₀ = √(σk³/2), as the package's example has it",
+    "rising_bubble": "The bubble rises for ever: the run goes to t = 3, as Hysing et al. "
+                     "have it",
+    "rayleigh_taylor": "The fluids fall for ever: the run goes to t√(Ag) = 3, as the "
+                       "package's example has it",
+}
 
 
 #: The length of the step's inlet channel, as the package's README has it.
@@ -315,16 +365,19 @@ def _cells(o: me.Options, cells: int) -> tuple[int, int]:
     if o.problem == "turbulent_step":
         per_unit = 2 * max(cells // 16, 1)
         return 150 * per_unit, 9 * per_unit
+    if o.phase:
+        return cells, {"static_drop": 1, "capillary_wave": 3, "rising_bubble": 2,
+                       "rayleigh_taylor": 4}[o.problem] * cells
     if o.problem != "step":
         return cells, cells
     across = max(cells // 4, 4)
     return across * round(30.0 + (_INLET if o.inlet else 0.0)), across
 
 
-def _problem(o: me.Options) -> list[str]:
+def _problem(o: me.Options, cells: int) -> list[str]:
     """The lines that build the problem pb, wrapped by its scalar and models."""
     if o.problem != "cavity":
-        return _package_problem(o)
+        return _package_problem(o, cells)
     if o.cavity_walls:
         lines = ["# The cavity: Re, the lid speed ulid, its ramp time tramp and the size Lx × Ly",
                  f"pb = {_cavity(o)}"]
@@ -507,7 +560,7 @@ def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -
         "# IncompressibleCFD app sets out the equations this script solves.",
         "using IncompressibleCFD",
         "",
-        *_problem(o),
+        *_problem(o, cells),
         "",
         *["# " + line for line in _wrap(
             "This setup is beyond the discretization: " + " ".join(me.unsupported(o)), 90)
@@ -528,6 +581,11 @@ def script(options: me.Options, cells: int = CELLS, tend: float | None = None) -
         *(["# RK3CN takes the step of the package's example of the tall cavity: its default "
            "follows", "# the cells at the walls"]
           if o.turbulent_convection else []),
+        *(["# Euler and AB2 convect φ by central differences stably only at a step that the "
+           "phase", "# field's diffusion sets, far shorter than RK3's: a limiter, such as "
+           "MAC2(…; scheme = VanLeer()),", "# lifts that bound"]
+          if o.phase and o.time_scheme in ("euler", "ab2")
+          and o.convection in ("central", "blend") else []),
         *_run(o, scheme, step, tend),
         'println("steps: ", s.iters, ", time: ", s.t, ", max |div u|: ", s.divmax)',
     ]
@@ -552,6 +610,9 @@ def _run(o: me.Options, scheme: str, step: str, tend: float | None) -> list[str]
     dt = f"dt = {step}, " if step else ""
     if tend is not None:
         return [f"s = simulate(pb, disc, {scheme}; {dt}tend = {tend})"]
+    if o.problem in _PHASE_TEND:
+        return ["# " + line for line in _wrap(_PHASE_TEND_COMMENTS[o.problem], 90)] + [
+            f"s = simulate(pb, disc, {scheme}; {dt}tend = {_PHASE_TEND[o.problem]})"]
     if o.decaying:
         fields = _FIELDS.get(o.viscosity, "k and ε")
         decay, their, they = (("decays", "its", "it underflows") if " and " not in fields else
