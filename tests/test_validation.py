@@ -499,3 +499,21 @@ def test_the_tall_cavity_settles_with_each_model_whose_peaks_bracket_the_measure
             high = va.rows(heights, case=case, model=model, y_H=0.9)[0]
             assert low["theta_mid"] == pytest.approx(-high["theta_mid"], abs=1e-6)
             assert low["up"] == pytest.approx(-high["down"], abs=1e-6)
+
+
+def test_mac2_is_second_order_for_every_field_of_every_turbulence_model():
+    turbulence = va.read("mms_turbulence.csv")
+    own = {"k-epsilon": "epsilon", "Launder-Sharma": "epsilon", "Chien": "epsilon",
+           "k-omega": "omega", "SST": "omega", "Spalart-Allmaras": "nu_tilde"}
+    assert list(dict.fromkeys(turbulence.column("model"))) == list(va.TURBULENCE_MODELS)
+    for model, field in own.items():
+        for scalar in ("none", "buoyant"):
+            fields = list(dict.fromkeys(row["field"] for row in va.rows(
+                turbulence, model=model, scalar=scalar)))
+            expected = ["velocity", "pressure", *(["k"] if field != "nu_tilde" else []), field]
+            assert fields == expected + (["c"] if scalar == "buoyant" else [])
+            for name in fields:
+                ns, e = va.series(turbulence, "n", "error", model=model, scalar=scalar,
+                                  field=name)
+                assert ns == [16, 32, 64] and e == sorted(e, reverse=True)
+                assert va.observed(ns, e)[-1] > 1.8

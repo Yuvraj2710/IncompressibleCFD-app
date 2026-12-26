@@ -150,3 +150,50 @@ st.markdown(
     "fluxes with no corner singularity, and reproduces both Poiseuille flows, polynomials of "
     "degree 2, to rounding.")
 provenance("exact_solutions.csv")
+
+st.header("With a turbulence model")
+st.markdown(
+    "The package's `manufactured_turbulence` adds exact fields for each turbulence model, with "
+    "the sources that make them exact along the manufactured flow, whose force balances the "
+    "model's eddy viscosity; with a buoyancy it adds a buoyant scalar too, which diffuses with "
+    "$\\kappa + \\nu_t/\\sigma_t$, pushes the flow and produces or destroys the turbulence. The "
+    "k-ε model's flow is the generic manufactured one, the others' and every one with a "
+    "scalar the channel at Re = 100, whose walls the models that resolve the sublayer take. "
+    "MAC2 from the exact state to t = 0.5 with RK3CN, on 16, 32 and 64 cells across; MAC2 is "
+    "second order for every field:")
+turbulence = va.read("mms_turbulence.csv")
+models = list(dict.fromkeys(turbulence.column("model")))
+for tab, model in zip(st.tabs([va.TURBULENCE_MODELS[m] for m in models]), models):
+    with tab:
+        found = va.rows(turbulence, model=model)
+        frame = pd.DataFrame([{"n": row["n"], "error": row["error"],
+                               "field": va.TURBULENCE_FIELDS[row["field"]]
+                               + (", buoyant" if row["scalar"] == "buoyant" else "")}
+                              for row in found])
+        loglog(frame, "n", "error", "field", va.TURBULENCE_MODELS[model], "n, cells across",
+               f"The largest error of each field with {va.TURBULENCE_MODELS[model]} against n, the "
+               "cells across, on logarithmic axes, one line for each field without a scalar and "
+               "with a buoyant one: lines of slope −2 are second order.", height=440)
+        rows = []
+        for scalar in ("none", "buoyant"):
+            for field in dict.fromkeys(row["field"] for row in va.rows(turbulence, model=model,
+                                                                       scalar=scalar)):
+                ns, e = va.series(turbulence, "n", "error", model=model, scalar=scalar,
+                                  field=field)
+                rows.append({"Scalar": "buoyant" if scalar == "buoyant" else "none",
+                             "Field": va.TURBULENCE_FIELDS[field], "Error, finest": error(e[-1]),
+                             "Orders": listed(va.observed(ns, e))})
+        st.dataframe(pd.DataFrame(rows), hide_index=True)
+last = []
+for model, scalar, field in dict.fromkeys((row["model"], row["scalar"], row["field"])
+                                          for row in va.rows(turbulence)):
+    ns, e = va.series(turbulence, "n", "error", model=model, scalar=scalar, field=field)
+    last.append((va.observed(ns, e)[-1], model, scalar, field))
+low = min(last)
+st.markdown(
+    f"Between 32 and 64 cells every field converges at an order from {low[0]:.2f} to "
+    f"{max(last)[0]:.2f}, the lowest {va.TURBULENCE_FIELDS[low[3]]}'s with "
+    f"{va.TURBULENCE_MODELS[low[1]]}" + (" and a buoyant scalar" if low[2] == "buoyant" else "")
+    + ". On the coarser grids some orders lie further from 2, Spalart–Allmaras's pressure's "
+    "most: there its error is not yet in its asymptotic range.")
+provenance("mms_turbulence.csv")
