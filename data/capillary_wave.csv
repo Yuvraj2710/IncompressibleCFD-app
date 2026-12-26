@@ -1,0 +1,7 @@
+# The capillary wave on N x 3N cells: the interface's width epsilon, the steps to tau = 25, and the
+# largest difference of the amplitude from Prosperetti's (1981) over the run, in units of a_0
+N,epsilon,steps,error
+32,0.0625,924,0.323555834
+64,0.03125,2613,0.1715756196
+128,0.015625,7391,0.05286667287
+256,0.0078125,20903,0.007158656373

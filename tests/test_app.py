@@ -345,6 +345,46 @@ def test_the_tall_cavity_shows_each_model_s_nusselt_number_and_profiles():
     assert "CC BY-NC-SA 4.0" in text and "does not reproduce them" in text
 
 
+# ── two-phase flows ──────────────────────────────────────────────────────────
+
+def two_phase_page():
+    return start().switch_page("two_phase_page.py").run()
+
+
+def test_the_two_phase_page_shows_the_drop_and_the_wave_from_the_data():
+    at = two_phase_page()
+    assert not at.exception
+    assert at.title[0].value == "Two-phase flows"
+    assert [header.value for header in at.main.header] == ["Static drop", "Capillary wave"]
+    assert len(at.main.get("vega_lite_chart")) == 2
+    captions = [caption.value for caption in at.main.caption]
+    assert sum(caption.startswith("Worked out beforehand by") for caption in captions) == 2
+    frames = [frame.value for frame in at.main.dataframe]
+    drop, = [frame for frame in frames if "max |u|, end" in frame]
+    runs = va.read("static_drop.csv")
+    assert list(drop["Δp"]) == [f"{jump:.4f}" for jump in runs.column("jump")]
+    assert list(drop["Order"]).count("–") == 5         # each method's and pair of fluids' first
+    wave, = [frame for frame in frames if "Largest difference / a₀" in frame]
+    assert list(wave["Largest difference / a₀"]) == [
+        f"{e:.4f}" for e in va.read("capillary_wave.csv").column("error")]
+
+
+def test_the_wave_s_chart_follows_its_grid():
+    at = two_phase_page()
+    assert at.selectbox(key="wave_grid").value == 256
+    at.selectbox(key="wave_grid").select(32).run()
+    assert not at.exception
+    error = va.value(va.read("capillary_wave.csv"), "error", N=32)
+    assert any("32 × 96 cells" in caption.value and f"{error:.4f} a₀" in caption.value
+               for caption in at.main.caption)
+
+
+def test_the_navigation_puts_two_phase_flows_after_turbulent_flows():
+    source = (APP / "streamlit_app.py").read_text()
+    assert source.index('"turbulent_page.py"') < source.index('"two_phase_page.py"')
+    assert 'url_path="two-phase-flows"' in source
+
+
 def test_the_navigation_puts_turbulent_flows_after_non_newtonian_fluids():
     source = (APP / "streamlit_app.py").read_text()
     assert source.index('"non_newtonian_page.py"') < source.index('"turbulent_page.py"')

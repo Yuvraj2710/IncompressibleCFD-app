@@ -13,6 +13,10 @@ release notes.
 
 ### Added
 
+- The **Two-phase flows** page of the validation gallery, opening with surface tension: a drop
+  at rest with a phase field, a volume fraction and a conservative level set, its pressure
+  jump against Laplace's law and its spurious currents, and a capillary wave's amplitude
+  against Prosperetti's (1981) solution on four grids.
 - The **Turbulent flows** page of the validation gallery, opening with the turbulent
   channel: U⁺ with the k-ε model's wall functions at Re_τ ≈ 1000 to 5200 against Lee &
   Moser (2015), the log law and Dean's (1978) correlation, and with the models that resolve

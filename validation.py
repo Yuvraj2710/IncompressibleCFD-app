@@ -313,6 +313,11 @@ CHANNEL_DNS = {1000.512: "lee_moser_retau1000.csv", 1994.756: "lee_moser_retau20
                587.19: "moser_kim_mansour_retau590.csv"}
 
 
+def laplace_error(row: dict) -> float:
+    """How far a static drop's pressure jump is from Laplace's sigma/R, relative to it."""
+    return abs(relative(row["jump"], row["laplace"]))
+
+
 def nominal(re_tau: float) -> int:
     """The Re_τ a DNS is known by, as its file names it: 1000 for Lee & Moser's 1000.512."""
     return int(CHANNEL_DNS[re_tau].split("retau")[1].removesuffix(".csv"))
