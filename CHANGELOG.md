@@ -45,6 +45,10 @@ release notes.
   dam break, with the sharp interface's PLIC reconstruction and geometric sweeps, the
   balanced-force surface tension from height functions, two fluids' smoothed density and
   harmonic viscosity, and their scripts.
+- Conservative level sets on the **Model equations** page: the static drop, the rising bubble
+  and the dam break told apart by Olsson & Kreiss's (2005) level set, with its advection in
+  flux form, its reinitialization, the curvature of its inverted profile, two fluids' density
+  and harmonic viscosity in the clamped level set, and their scripts.
 - The run page maps a run's fields: its speed, with arrows along the velocity, its pressure
   and each scalar, on the run's cells, or on equal cells at whose centres the DGSEM's
   polynomials are taken.

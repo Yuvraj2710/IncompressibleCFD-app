@@ -299,27 +299,29 @@ def _package_problem(o: me.Options, cells: int) -> list[str]:
 
 def _phase_problem(o: me.Options, cells: int) -> list[str]:
     """The lines that build one of the package's problems of two fluids: of a phase field, its
-    interface two cells wide, as the package's examples have it, or of a volume fraction, and
-    the rest at its type's defaults."""
+    interface two cells wide, as the package's examples have it, or of a volume fraction or a
+    conservative level set, and the rest at its type's defaults."""
     width = f"width = 2 / {_cells(o, cells)[0]}"
     if o.problem == "dam_break":
         return ["# Martin & Moyce's dam break: the tank's length and height, in units of the "
                 "column's width a,",
                 "# the width a in metres, gravity, and water's and air's densities, viscosities "
                 "and surface",
-                "# tension, in SI units",
+                "# tension, in SI units" + (", and a conservative level set" if o.level_set else ""),
                 "pb = DamBreak(length = 5.0, height = 2.5, a = 0.05715, g = 9.81, "
                 "ρ = (998.2, 1.204),",
-                "              μ = (1.002e-3, 1.81e-5), σ = 0.0728)"]
+                "              μ = (1.002e-3, 1.81e-5), σ = 0.0728"
+                + (", level_set = true)" if o.level_set else ")")]
     if o.problem == "static_drop":
         comment = ("The drop: its radius R, the side L of the box, the fluids' viscosity, the "
                    "surface tension, "
                    + ("the interface's width, two cells, and the mobility" if o.phase else
-                      "and a volume fraction")
+                      "and a volume fraction" if o.vof else "and a conservative level set")
                    + (", in a periodic box" if o.periodic else "")
                    + (", and the two fluids, the drop's density and viscosity first"
                       if o.two_fluids else ""))
-        rest = [(width + ", mobility = 1e-3" if o.phase else "vof = true")
+        rest = [(width + ", mobility = 1e-3" if o.phase else
+                 "vof = true" if o.vof else "level_set = true")
                 + (", periodic = true" if o.periodic else "")]
         if o.two_fluids:
             rest.append("fluids = TwoFluids(densities = (1.0, 0.1), viscosities = (0.1, 0.01))")
@@ -336,6 +338,9 @@ def _phase_problem(o: me.Options, cells: int) -> list[str]:
     if o.problem == "rising_bubble" and o.vof:
         return ["# Hysing et al.'s bubble: case 1 or 2, a volume fraction, and gravity",
                 "pb = RisingBubble(case = 1, vof = true, gravity = 0.98)"]
+    if o.problem == "rising_bubble" and o.level_set:
+        return ["# Hysing et al.'s bubble: case 1 or 2, a conservative level set, and gravity",
+                "pb = RisingBubble(case = 1, level_set = true, gravity = 0.98)"]
     if o.problem == "rising_bubble":
         return ["# Hysing et al.'s bubble: case 1 or 2, the interface's width, two cells, the "
                 "mobility and gravity",

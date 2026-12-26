@@ -621,3 +621,14 @@ def test_a_volume_fraction_s_script_builds_its_problem_on_square_cells():
     assert "pb = DamBreak(length = 5.0, height = 2.5, a = 0.05715, g = 9.81," in dam
     assert "disc = MAC2(32, 16)\n" in dam
     assert "s = simulate(pb, disc, RK3CN(); tend = 2.5)" in dam
+
+
+def test_a_conservative_level_set_s_script_builds_its_problem():
+    drop = js.script(me.Options(problem="static_drop", interface="level_set", periodic=True))
+    assert ("pb = StaticDrop(R = 0.25, L = 1.0, viscosity = 0.1, tension = 1.0,\n"
+            "                level_set = true, periodic = true)") in drop
+    assert "pb = RisingBubble(case = 1, level_set = true, gravity = 0.98)" in js.script(
+        me.Options(problem="rising_bubble", interface="level_set"))
+    dam = js.script(me.Options(problem="dam_break", interface="level_set"))
+    assert "σ = 0.0728, level_set = true)" in dam
+    assert "and a conservative level set\n" in dam
