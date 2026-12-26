@@ -243,20 +243,23 @@ def test_the_turbulent_page_shows_the_channel_from_the_data():
     at = turbulent_page()
     assert not at.exception
     assert at.title[0].value == "Turbulent flows"
-    assert [header.value for header in at.main.header] == ["Turbulent channel"]
+    assert [header.value for header in at.main.header] == [
+        "Turbulent channel", "Turbulent backward-facing step"]
     assert [tab.label for tab in at.main.tabs] == [
-        f"Re_τ ≈ {re_tau}" for re_tau in (1000, 2000, 5200, 180, 395, 550, 590)]
-    # U⁺ at each Re_τ of the wall functions, and U⁺ and k⁺ at each of the sublayer's
-    assert len(at.main.get("vega_lite_chart")) == 3 + 2 * 4
+        f"Re_τ ≈ {re_tau}" for re_tau in (1000, 2000, 5200, 180, 395, 550, 590)] + [
+        f"x/H = {x}" for x in (-4, 1, 4, 6, 10)]
+    # U⁺ at each Re_τ of the wall functions, U⁺ and k⁺ at each of the sublayer's, and the
+    # step's u and −u'v' at each station with its skin friction
+    assert len(at.main.get("vega_lite_chart")) == 3 + 2 * 4 + 2 * 5 + 1
     captions = [caption.value for caption in at.main.caption]
-    assert sum(caption.startswith("Worked out beforehand by") for caption in captions) == 2
+    assert sum(caption.startswith("Worked out beforehand by") for caption in captions) == 3
 
 
 def test_spalart_allmaras_carries_no_k_to_chart():
     at = turbulent_page()
     at.selectbox(key="channel_model").select("Spalart-Allmaras").run()
     assert not at.exception
-    assert len(at.main.get("vega_lite_chart")) == 3 + 4
+    assert len(at.main.get("vega_lite_chart")) == 3 + 4 + 2 * 5 + 1
     assert len(at.main.info) == 4
 
 
@@ -275,6 +278,28 @@ def test_the_turbulent_tables_hold_the_committed_results():
                   Ny=256)
     assert chien["N_y = 256"] == f"{ub:.3f}"
     assert resolved[resolved["Model"] == "Spalart–Allmaras"].iloc[0]["k⁺ peak"] == "–"
+
+
+def test_the_step_shows_each_grid_against_the_measurements():
+    at = turbulent_page()
+    frames = [frame.value for frame in at.main.dataframe]
+    grids, = [frame for frame in frames if "Re_θ" in frame]
+    runs = va.read("turbulent_step.csv")
+    assert list(grids["Level"]) == ["0", "1", "2", "Driver & Seegmiller"]
+    assert list(grids["x_r"])[:3] == [f"{x:.3f}" for x in runs.column("x_r")]
+    assert list(grids["x_r"])[3] == "6.26 ± 0.10"
+    deviations, = [frame for frame in frames if "x/H = −4" in frame]
+    assert list(deviations["x/H = 10"]) == [f"{d:.3f}" for d in runs.column("dev_10")]
+    peaks, = [frame for frame in frames if "k-ε (at y/H)" in frame]
+    assert list(peaks["x/H"]) == ["1", "4", "6", "10"]
+    # The finest grid at first; a coarser one changes the profiles and the peaks
+    level = at.selectbox(key="step_level")
+    assert level.value == 2
+    level.select(0).run()
+    assert not at.exception
+    peaks, = [frame.value for frame in at.main.dataframe if "k-ε (at y/H)" in frame.value]
+    found = va.rows(va.read("turbulent_step_peaks.csv"), level=0)
+    assert list(peaks["k-ε (at y/H)"]) == [f"{row['uv']:.5f} ({row['y_H']:.2f})" for row in found]
 
 
 def test_the_navigation_puts_turbulent_flows_after_non_newtonian_fluids():

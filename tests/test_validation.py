@@ -405,3 +405,35 @@ def test_the_models_that_resolve_the_sublayer_bracket_the_dns_s_bulk_velocity():
         # Chien's model converges at second order
         ub = [row["Ub"] for row in va.rows(runs, Re_tau=re_tau, model="Chien")]
         assert va.richardson(*ub)[0] == pytest.approx(2, abs=0.15)
+
+
+def test_the_step_s_boundary_layer_is_the_experiment_s_and_its_reattachment_falls_short():
+    runs = va.read("turbulent_step.csv")
+    references = va.read("turbulent_step_references.csv")
+    measured_cf = va.read("driver_seegmiller_cf.csv")
+    assert va.source(measured_cf) == "Driver & Seegmiller (1985), AIAA J. 23, 163-171"
+    x_r = va.value(references, "value", quantity="x_r")
+    assert x_r == 6.26 and va.value(references, "error", quantity="x_r") == 0.1
+    found = va.rows(runs)
+    # Each level halves the cells of the one before, and each run is steady
+    assert [row["Ny"] for row in found] == [30, 60, 120]
+    assert all(row["residual"] <= 1e-5 for row in found)
+    for row in found:
+        assert abs(va.relative(row["Re_theta"], 5000)) < 0.03
+        assert abs(va.relative(row["Re_H"], 36000)) < 0.005
+        # Within the measured skin friction's uncertainty of 7%
+        assert 0 < va.relative(row["cf"], measured_cf.column("cf")[0]) < 0.07
+        assert row["dev_m4"] < 0.05
+    # The reattachment moves downstream with the grid, and stays short of the measured
+    x = [row["x_r"] for row in found]
+    assert x == sorted(x) and 4.6 < x[0] and x[-1] < x_r - 0.1
+    assert x[2] - x[1] < x[1] - x[0]
+    # The skin friction is positive ahead of the step and reverses behind it
+    for level in (0, 1, 2):
+        cf = va.rows(va.read("turbulent_step_cf.csv"), level=level)
+        assert all(row["cf"] > 0 for row in cf if row["x_H"] < 0)
+        assert min(row["cf"] for row in cf if 0 < row["x_H"] < x[level]) < 0
+    # Behind the step the model's shear layer carries more stress than the measured
+    for row in va.rows(va.read("turbulent_step_peaks.csv"), level=2):
+        if row["x_H"] > 1:
+            assert row["uv"] > row["measured"]

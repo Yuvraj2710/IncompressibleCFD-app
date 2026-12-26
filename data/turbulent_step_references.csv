@@ -1,0 +1,6 @@
+# Driver & Seegmiller (1985), AIAA J. 23, 163-171: the reattachment by oil-flow interferometry, where the skin friction vanishes, with its
+# uncertainty, Re_theta at x/H = -4 and Re_H on U_ref, as NASA's Turbulence Modeling Resource gives them
+quantity,value,error
+x_r,6.26,0.1
+Re_theta,5000.0,NaN
+Re_H,36000.0,NaN
