@@ -1,6 +1,6 @@
 {
   "package": "IncompressibleCFD",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "names": [
     {
       "name": "AB2",
@@ -664,7 +664,7 @@
     {
       "name": "DGSEM",
       "kind": "type",
-      "doc": "Nodal discontinuous Galerkin spectral element method (DGSEM) on a uniform Kx x Ky mesh of the problem's domain [0, Lx] x [0, Ly] (domain(pb)), the elements Lx/Kx by Ly/Ky, the velocity of degree p at LGL nodes and the pressure of degree p - 1 at Gauss nodes (line.jl): types, mesh, state, and the problem-data side of the Discretization interface (interface.jl). The 1D operators are in line.jl, the 2D ones in operators.jl, and the transported scalars' in scalars.jl.",
+      "doc": "Nodal discontinuous Galerkin spectral element method (DGSEM) on a Kx x Ky mesh of the problem's domain [0, Lx] x [0, Ly] (domain(pb)), the elements Lx/Kx by Ly/Ky, or spaced along x and y as MAC2's cells are (a Spacing, mac/grid.jl: the faces between elements at L s((e-1)/K)), the velocity of degree p at LGL nodes and the pressure of degree p - 1 at Gauss nodes (line.jl): types, mesh, state, and the problem-data side of the Discretization interface (interface.jl). The 1D operators are in line.jl, the 2D ones in operators.jl, and the transported scalars' in scalars.jl.",
       "supertype": "Discretization",
       "fields": [
         {
@@ -696,27 +696,42 @@
           "name": "D",
           "type": "Matrix{Float64}",
           "note": "D[i, j] = l_j'(ξ_i) on the reference element"
+        },
+        {
+          "name": "x",
+          "type": "Spacing",
+          "note": "spacing of the elements along x"
+        },
+        {
+          "name": "y",
+          "type": "Spacing",
+          "note": "and along y"
         }
       ],
       "methods": [
         {
-          "signature": "DGSEM(K::Int64, p::Int64)",
+          "signature": "DGSEM(K::Int64, p::Int64; kw...)",
+          "keywords": [
+            "kw..."
+          ],
+          "doc": ""
+        },
+        {
+          "signature": "DGSEM(Kx, Ky, p, ξ, w, D, x, y)",
           "keywords": [],
           "doc": ""
         },
         {
-          "signature": "DGSEM(Kx, Ky, p, ξ, w, D)",
+          "signature": "DGSEM(Kx::Int64, Ky::Int64, p::Int64, ξ::Vector{Float64}, w::Vector{Float64}, D::Matrix{Float64}, x::Spacing, y::Spacing)",
           "keywords": [],
           "doc": ""
         },
         {
-          "signature": "DGSEM(Kx::Int64, Ky::Int64, p::Int64)",
-          "keywords": [],
-          "doc": ""
-        },
-        {
-          "signature": "DGSEM(Kx::Int64, Ky::Int64, p::Int64, ξ::Vector{Float64}, w::Vector{Float64}, D::Matrix{Float64})",
-          "keywords": [],
+          "signature": "DGSEM(Kx::Int64, Ky::Int64, p::Int64; x, y)",
+          "keywords": [
+            "x",
+            "y"
+          ],
           "doc": ""
         }
       ]
@@ -4142,7 +4157,7 @@
     {
       "name": "mms_temporal_order",
       "kind": "function",
-      "doc": "Temporal order of a time scheme with the transient manufactured solution, whose forcing varies in time: steps dt = T/n against a reference with T/nref on the same discretization, so the spatial error cancels. By default the largest step is the scheme's stable_dt on that discretization. The errors are those of the first velocity component, and of each transported scalar in ec.",
+      "doc": "Temporal order of a time scheme with the transient manufactured solution, whose forcing varies in time: steps dt = T/n against a reference with T/nref on the same discretization, so the spatial error cancels. By default the largest step is the scheme's stable_dt on that discretization. The errors are those of the first velocity component, of the pressure in ep (simulate's, at T; the runs' pressures have the same mean, whatever the step) and of each transported scalar in ec.",
       "supertype": "",
       "fields": [],
       "methods": [
@@ -4154,7 +4169,7 @@
             "ns",
             "pb"
           ],
-          "doc": "Temporal order of a time scheme with the transient manufactured solution, whose forcing varies in time: steps dt = T/n against a reference with T/nref on the same discretization, so the spatial error cancels. By default the largest step is the scheme's stable_dt on that discretization. The errors are those of the first velocity component, and of each transported scalar in ec."
+          "doc": "Temporal order of a time scheme with the transient manufactured solution, whose forcing varies in time: steps dt = T/n against a reference with T/nref on the same discretization, so the spatial error cancels. By default the largest step is the scheme's stable_dt on that discretization. The errors are those of the first velocity component, of the pressure in ep (simulate's, at T; the runs' pressures have the same mean, whatever the step) and of each transported scalar in ec."
         }
       ]
     },
@@ -4306,7 +4321,7 @@
         {
           "signature": "wall_gradient(st::IncompressibleCFD.DGState, name::Symbol, side::Symbol)",
           "keywords": [],
-          "doc": "--- Measures -------------------------------------------------------------------------------- The derivative of the scalar `name` along the outward normal of `side`, at the nodes along it in order: the flux through the side that the scalar's Laplacian takes (line.jl). On a Dirichlet side it is the derivative of the trace less τ times its departure from the side's value (Nitsche's penalty, τ = (p + 1)²/h, h the elements' size across the side), on a Neumann side the side's data. Each is exact for a linear scalar, and what the Laplacian takes out of the scalar is their integral along the sides, Σ ω q (the weights along the side): so at a steady state of a scalar without sources that crosses the sides only by diffusion, as through a box's walls, the fluxes through them balance to rounding. The side data must be up to date, as simulate leaves them."
+          "doc": "--- Measures -------------------------------------------------------------------------------- The derivative of the scalar `name` along the outward normal of `side`, at the nodes along it in order: the flux through the side that the scalar's Laplacian takes (line.jl). On a Dirichlet side it is the derivative of the trace less τ times its departure from the side's value (Nitsche's penalty, τ = (p + 1)²/h, h the size across the side of the elements there), on a Neumann side the side's data. Each is exact for a linear scalar, and what the Laplacian takes out of the scalar is their integral along the sides, Σ ω q (the weights along the side): so at a steady state of a scalar without sources that crosses the sides only by diffusion, as through a box's walls, the fluxes through them balance to rounding. The side data must be up to date, as simulate leaves them."
         }
       ]
     },
