@@ -470,3 +470,32 @@ def test_the_free_shear_flows_reproduce_the_tm_s_solutions_and_spread_the_mixing
         assert max(found) - min(found) < most
     found = [row["rate"] for row in va.rows(free, flow="mixing layer", model="k-omega")]
     assert found == sorted(found) and found[-1] - found[0] > 0.02
+
+
+def test_the_tall_cavity_settles_with_each_model_whose_peaks_bracket_the_measured():
+    runs = va.read("turbulent_tall_cavity.csv")
+    heights = va.read("turbulent_tall_cavity_heights.csv")
+    peaks = va.read("turbulent_tall_cavity_measured_peaks.csv")
+    assert peaks.comments[0].startswith("Betts & Bokhari (2000)")
+    assert "CC BY-NC-SA 4.0" in peaks.comments[0]
+    for case in ("lo", "hi"):
+        found = va.rows(runs, case=case)
+        assert sorted(row["model"] for row in found) == sorted(va.CHANNEL_MODELS)
+        # Every run settles, its first cells in the viscous sublayer
+        assert all(row["residual"] <= 1e-5 and row["y_plus"] < 1 for row in found)
+        nu = {row["model"]: row["Nu"] for row in found}
+        assert min(nu, key=nu.get) == "Spalart-Allmaras" and max(nu, key=nu.get) == "Launder-Sharma"
+        measured = va.rows(peaks, case=case, y_H=0.5)[0]
+        assert 0.6 < measured["up"] < 0.64 and -0.62 < measured["down"] < -0.6
+        mid = {row["model"]: row for row in va.rows(heights, case=case, y_H=0.5)}
+        # The k-ε models put the peaks at mid-height too low, the others too high
+        for model, row in mid.items():
+            assert row["up"] == pytest.approx(-row["down"])
+            assert (row["up"] < measured["up"]) == (model in ("Launder-Sharma", "Chien"))
+            assert abs(row["theta_mid"]) < 1e-6
+        # The flow is anti-symmetric about the centre: θ at mid-width changes sign
+        for model in va.CHANNEL_MODELS:
+            low = va.rows(heights, case=case, model=model, y_H=0.1)[0]
+            high = va.rows(heights, case=case, model=model, y_H=0.9)[0]
+            assert low["theta_mid"] == pytest.approx(-high["theta_mid"], abs=1e-6)
+            assert low["up"] == pytest.approx(-high["down"], abs=1e-6)
