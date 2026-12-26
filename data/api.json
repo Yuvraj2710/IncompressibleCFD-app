@@ -1,6 +1,6 @@
 {
   "package": "IncompressibleCFD",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "names": [
     {
       "name": "AB2",
@@ -4142,7 +4142,7 @@
     {
       "name": "mms_temporal_order",
       "kind": "function",
-      "doc": "Temporal order of a time scheme with the transient manufactured solution, whose forcing varies in time: steps dt = T/n against a reference with T/nref on the same discretization, so the spatial error cancels. By default the largest step is the scheme's stable_dt on that discretization. The errors are those of the first velocity component, and of each transported scalar in ec.",
+      "doc": "Temporal order of a time scheme with the transient manufactured solution, whose forcing varies in time: steps dt = T/n against a reference with T/nref on the same discretization, so the spatial error cancels. By default the largest step is the scheme's stable_dt on that discretization. The errors are those of the first velocity component, of the pressure in ep (simulate's, at T; the runs' pressures have the same mean, whatever the step) and of each transported scalar in ec.",
       "supertype": "",
       "fields": [],
       "methods": [
@@ -4154,7 +4154,7 @@
             "ns",
             "pb"
           ],
-          "doc": "Temporal order of a time scheme with the transient manufactured solution, whose forcing varies in time: steps dt = T/n against a reference with T/nref on the same discretization, so the spatial error cancels. By default the largest step is the scheme's stable_dt on that discretization. The errors are those of the first velocity component, and of each transported scalar in ec."
+          "doc": "Temporal order of a time scheme with the transient manufactured solution, whose forcing varies in time: steps dt = T/n against a reference with T/nref on the same discretization, so the spatial error cancels. By default the largest step is the scheme's stable_dt on that discretization. The errors are those of the first velocity component, of the pressure in ep (simulate's, at T; the runs' pressures have the same mean, whatever the step) and of each transported scalar in ec."
         }
       ]
     },

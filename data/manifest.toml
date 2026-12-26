@@ -59,17 +59,17 @@ script = "slow/cavity_re1000.jl"
 sources_sha256 = "056700be3c346ba7e1c6fbe0e40cc04c1fe03ec79a3df87b11257be54994418e"
 
 ["cavity_re100_deviations.csv"]
-package_version = "0.8.0"
+package_version = "0.9.0"
 script = "fast/cavity_re100.jl"
 sources_sha256 = "c4fed2d948adf29c8a47b61d0ed16bf93228ffb2eaf1288d24d57ede41aca0d6"
 
 ["cavity_re100_u.csv"]
-package_version = "0.8.0"
+package_version = "0.9.0"
 script = "fast/cavity_re100.jl"
 sources_sha256 = "c4fed2d948adf29c8a47b61d0ed16bf93228ffb2eaf1288d24d57ede41aca0d6"
 
 ["cavity_re100_v.csv"]
-package_version = "0.8.0"
+package_version = "0.9.0"
 script = "fast/cavity_re100.jl"
 sources_sha256 = "c4fed2d948adf29c8a47b61d0ed16bf93228ffb2eaf1288d24d57ede41aca0d6"
 
@@ -124,12 +124,12 @@ script = "slow/free_shear_flows.jl"
 sources_sha256 = "dd8fe6c7ce78d5032c614aaf5a32854cd85dd1a94de27aec85814ca6b6ec2a75"
 
 ["ghia_re100_u.csv"]
-package_version = "0.8.0"
+package_version = "0.9.0"
 script = "fast/cavity_re100.jl"
 sources_sha256 = "c4fed2d948adf29c8a47b61d0ed16bf93228ffb2eaf1288d24d57ede41aca0d6"
 
 ["ghia_re100_v.csv"]
-package_version = "0.8.0"
+package_version = "0.9.0"
 script = "fast/cavity_re100.jl"
 sources_sha256 = "c4fed2d948adf29c8a47b61d0ed16bf93228ffb2eaf1288d24d57ede41aca0d6"
 
@@ -204,7 +204,7 @@ script = "slow/mms_time.jl"
 sources_sha256 = "6957a382c22bd2ac95bbf028471f9236e3558922bb60e8a505e98185466a2fd5"
 
 ["mms_turbulence.csv"]
-package_version = "0.8.0"
+package_version = "0.9.0"
 script = "fast/mms_turbulence.jl"
 sources_sha256 = "176eeb7bcaca40dbb5c3c989bd2e2ecfe7c31c1b81fc5289c8a68bcce59ca7b3"
 
@@ -249,7 +249,7 @@ script = "slow/rayleigh_benard_box.jl"
 sources_sha256 = "175eba6034f9b3fdb1730074dd688fae73fddaca0a9ac0b6ceb5a5d6dd4728d0"
 
 ["rayleigh_benard_onset.csv"]
-package_version = "0.8.0"
+package_version = "0.9.0"
 script = "fast/rayleigh_benard_onset.jl"
 sources_sha256 = "9bd9e705ee2f545beedd66550416e1889e0696d8b030483779599c9fbf0166d1"
 
