@@ -23,7 +23,9 @@ PACKAGE = "https://github.com/Yuvraj2710/IncompressibleCFD"
 
 
 def test_the_project_takes_the_package_at_its_master_branch():
-    assert PROJECT["deps"] == {"IncompressibleCFD": UUID}
+    # SpecialFunctions is for the package's helpers of the capillary wave
+    assert PROJECT["deps"] == {"IncompressibleCFD": UUID,
+                               "SpecialFunctions": "276daf66-3868-5448-9aa4-cd146d93841b"}
     assert PROJECT["sources"]["IncompressibleCFD"] == {"url": PACKAGE, "rev": "master"}
     assert feedback.REPOSITORY.removesuffix("-app") == PACKAGE
 

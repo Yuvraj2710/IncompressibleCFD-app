@@ -52,8 +52,9 @@ plane jet with four models against the spreading rates NASA TM 110446 recommends
 own similarity solutions, and Betts & Bokhari's (2000) turbulent tall cavity with the
 models that resolve the viscous sublayer: their profiles and Nusselt numbers, and what the
 measurements, which are licensed CC BY-NC-SA 4.0 and not reproduced, make of them. The
-solver is Julia,
-which does not run in the browser: the gallery shows results worked out beforehand (see
+**Two-phase flows** page sets a drop at rest with a phase field, a volume fraction and a
+conservative level set against Laplace's law, with its spurious currents, and a capillary
+wave against Prosperetti's (1981) solution. The solver is Julia, which does not run in the browser: the gallery shows results worked out beforehand (see
 Precomputed results). Where the app runs locally, the **Run a simulation** page runs the
 setup of the model equations page with the package, on a coarse grid, through juliacall,
 charts its residual after each step, sets the cavity's centreline profiles against their

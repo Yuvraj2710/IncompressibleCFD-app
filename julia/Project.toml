@@ -1,7 +1,9 @@
 # The app's Julia project: the package, followed at its master branch, which the app
 # documents. Without a Manifest.toml in git, each instantiate takes the newest commit.
+# SpecialFunctions is for the package's helpers of the capillary wave (results/slow).
 [deps]
 IncompressibleCFD = "dd2251d0-93a7-489a-a68a-c691db4cf20f"
+SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
 
 [sources]
 IncompressibleCFD = {url = "https://github.com/Yuvraj2710/IncompressibleCFD", rev = "master"}

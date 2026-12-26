@@ -517,3 +517,52 @@ def test_mac2_is_second_order_for_every_field_of_every_turbulence_model():
                                   field=name)
                 assert ns == [16, 32, 64] and e == sorted(e, reverse=True)
                 assert va.observed(ns, e)[-1] > 1.8
+
+
+# ── two-phase flows ──────────────────────────────────────────────────────────
+
+def test_the_drop_s_pressure_jump_converges_to_laplace_s():
+    runs = va.read("static_drop.csv")
+    pairs = dict.fromkeys(zip(runs.column("method"), runs.column("density")))
+    assert list(pairs) == [("phase field", 1.0), ("volume of fluid", 1.0), ("volume of fluid", 0.1),
+                           ("level set", 1.0), ("level set", 0.1)]
+    for method, density in pairs:
+        found = va.rows(runs, method=method, density=density)
+        assert [row["N"] for row in found] == [32, 64, 128]
+        errors = [va.laplace_error(row) for row in found]
+        assert min(va.observed([32, 64, 128], errors)) > 1.9
+        assert all(row["laplace"] == pytest.approx(1 / row["radius"]) for row in found)
+        # The currents: at rounding but the level set's, which the finest grid brings under 1e-6
+        assert all(row["velocity_end"] < (1e-12 if method != "level set" else 1e-3) for row in found)
+        assert found[-1]["velocity_end"] < 1e-6
+    # The level set comes nearest to Laplace's jump
+    finest = {method: va.laplace_error(va.rows(runs, method=method, density=1.0, N=128)[0])
+              for method, _ in pairs}
+    assert finest["level set"] < finest["volume of fluid"] < finest["phase field"] < 0.0011
+
+
+def test_the_pressure_through_the_drop_steps_by_its_jump():
+    pressure, runs = va.read("static_drop_pressure.csv"), va.read("static_drop.csv")
+    for method in ("phase field", "volume of fluid", "level set"):
+        found = va.rows(pressure, method=method)
+        assert len(found) == 128
+        middle = found[64]["p"]
+        assert middle == pytest.approx(va.value(runs, "jump", method=method, density=1.0, N=128),
+                                       rel=1e-3)
+        assert abs(found[0]["p"]) < 1e-3
+
+
+def test_the_capillary_wave_converges_to_prosperetti_s():
+    runs, history = va.read("capillary_wave.csv"), va.read("capillary_wave_history.csv")
+    exact = va.read("prosperetti1981.csv")
+    errors = runs.column("error")
+    assert errors == sorted(errors, reverse=True) and errors[-1] < 0.01
+    taus, amplitudes = exact.column("tau"), exact.column("amplitude")
+    assert (taus[0], taus[-1]) == (0, 25) and amplitudes[0] == pytest.approx(1)
+    for n, error in zip(runs.column("N"), errors):
+        found = va.rows(history, N=n)
+        assert found[-1]["tau"] == pytest.approx(25)
+        # The kept steps' largest difference is the run's, or a little less
+        largest = max(abs(row["amplitude"] - va.interpolate(taus, amplitudes, row["tau"]))
+                      for row in found)
+        assert 0.9 * error < largest < error + 1e-3
